@@ -20,7 +20,7 @@ export function Hud({ game }: { game: Game }) {
       <div className="cross" />
       {game.message && <div className="toast">{game.message.text}</div>}
       <div className="center">
-        {a ? (<><div className="label">{ACTION[a.kind]}</div><div className="bar"><i style={{ width: `${Math.min(100, a.progress * 100)}%` }} /></div></>)
+        {live && p.held > 0 ? <div className="label held">Preso!</div> : a ? (<><div className="label">{ACTION[a.kind]}</div><div className="bar"><i style={{ width: `${Math.min(100, a.progress * 100)}%` }} /></div></>)
           : !live ? null : game.prompt ? <div className="label">{game.prompt}</div>
           : p.medkit > 0 && p.hp < MAX_HP ? <div className="label dim">[Q] Segure para curar</div> : null}
       </div>

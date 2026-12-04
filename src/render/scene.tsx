@@ -10,26 +10,28 @@ import { Dynamic } from './objects';
 import { Flicker } from './flicker';
 import { MonsterView } from './carniceiro';
 import { FogView } from './fogView';
+import { HandsView } from './hands';
 
 const FOG = 0x101417;
 interface Props { game: Game; controls: Controls; audio: AudioEngine; paused: boolean; onEnd: (r: 'dead' | 'escaped') => void }
-interface Rig { flick: Flicker; dyn: Dynamic; mv: MonsterView; fog: FogView; spot: THREE.SpotLight; eye: number; bobT: number; bob: number; shake: number; deathT: number; ended: boolean }
+interface Rig { flick: Flicker; dyn: Dynamic; mv: MonsterView; fog: FogView; hands: HandsView; spot: THREE.SpotLight; eye: number; bobT: number; bob: number; shake: number; deathT: number; ended: boolean }
 
 function Scene({ game, controls, audio, paused, onEnd }: Props) {
   const { scene, camera, gl } = useThree();
   const rig = useRef<Rig | null>(null);
   useEffect(() => {
-    const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex);
+    const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex), hands = new HandsView(game, tex.smoke);
+    gl.localClippingEnabled = true;
     scene.background = new THREE.Color(FOG); scene.fog = new THREE.FogExp2(FOG, 0.095);
     const spot = new THREE.SpotLight(0xfff0d8, 34, 24, 0.5, 0.85, 1.6); spot.position.set(0.22, -0.18, 0.05); spot.target.position.set(0.02, -0.06, -1);
     const near = new THREE.PointLight(0xaab4bd, 0.35, 4.5, 2);
     camera.add(spot, spot.target, near);
-    scene.add(world.group, dyn.group, mv.group, fog.group, camera);
+    scene.add(world.group, dyn.group, mv.group, fog.group, hands.group, camera);
     controls.yaw = game.player.yaw; controls.pitch = 0;
-    rig.current = { flick: new Flicker(), dyn, mv, fog, spot, eye: 1.62, bobT: 0, bob: 0, shake: 0, deathT: 0, ended: false };
+    rig.current = { flick: new Flicker(), dyn, mv, fog, hands, spot, eye: 1.62, bobT: 0, bob: 0, shake: 0, deathT: 0, ended: false };
     (window as unknown as Record<string, unknown>).__dbg = { game, controls, scene, camera, gl, rig };
     return () => {
-      scene.remove(world.group, dyn.group, mv.group, fog.group, camera); camera.remove(spot, spot.target, near);
+      scene.remove(world.group, dyn.group, mv.group, fog.group, hands.group, camera); hands.dispose(); camera.remove(spot, spot.target, near);
       world.dispose(); dyn.dispose(); mv.dispose(); Object.values(tex).forEach((t) => t.dispose()); audio.stopAllLoops(); audio.chaseEnd(0.3); rig.current = null;
     };
   }, [game, scene, camera, gl, controls, audio]);
@@ -48,7 +50,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
       switch (e.type) {
         case 'step': audio.play('step', null, e.kind === 'sneak' ? 0.1 : e.kind === 'run' ? 0.5 : 0.28, rnd(0.9, 1.12)); break;
         case 'glass': audio.play('glass', null, 0.9, rnd(0.9, 1.1)); break;
-        case 'mstep': audio.play('mstep', pos(e, 0.3), 1.1, rnd(0.85, 1.05)); break;
+        case 'mstep': audio.play('mstep', pos(e, 0.3), 0.6, rnd(0.85, 1.05)); break;
         case 'lockerShake': audio.play('locker_shake', pos(e), 1.3); break;
         case 'lockStruggle': audio.play('lock_struggle', pos(e), 1.4); break;
         case 'lockerBurst': audio.play('locker_burst', pos(e), 1.5); audio.play('scream2', pos(e), 1.1); break;
@@ -74,6 +76,10 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
         case 'ceilingArrive': audio.loop('drip', 'drip', pos(e, 3), 1.1); break;
         case 'ceilingDrop': audio.play('scream1', pos(e, 2.5), 1.4); break;
         case 'ceilingLeave': audio.stopLoop('drip'); break;
+        case 'handScratch': audio.play('hand_scratch', pos(e, 0.6), 0.7, rnd(0.85, 1.15)); break;
+        case 'handEmerge': audio.play('hand_scratch', pos(e, 0.6), 0.9, rnd(0.6, 0.75)); break;
+        case 'handGrab': audio.play('hand_grab', null, 1.2, rnd(0.9, 1.05)); r.shake = 0.6; break;
+        case 'handRetract': audio.play('hand_scratch', pos(e, 0.6), 0.8, 1.6); break;
         case 'exitOpen': audio.play('exit_open', null, 1); audio.chaseEnd(1); audio.stopAllLoops(); break;
       }
     }
@@ -92,7 +98,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     camera.rotation.set(controls.pitch + (Math.random() - 0.5) * sh, controls.yaw + (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh * 0.6);
     camera.position.set(p.x + (Math.random() - 0.5) * sh * 0.4, p.y + r.eye + r.bob + lift, p.z + (Math.random() - 0.5) * sh * 0.4);
     const fx = -Math.sin(controls.yaw), fz = -Math.cos(controls.yaw);
-    r.mv.update(dt, m, camera, dead); r.dyn.update(dt, camera);
+    r.mv.update(dt, m, camera, dead); r.dyn.update(dt, camera); r.hands.update(dt);
     r.fog.update(dt, camera, p.y, controls.flashlight, new THREE.Vector3(fx, 0, fz));
     // tension: how close the Carniceiro is (drives the music and the flashlight)
     const d = Math.hypot(m.x - p.x, m.z - p.z) + Math.abs(m.y - p.y) * 3;
