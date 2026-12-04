@@ -9,7 +9,8 @@ export const LOCKER_MAX = 10, LOCKER_FOG = 5, LOCK_DELAY = 2.5, EXIT_BASE = 0.5,
 const BREAK_TIME = 2.2, AVOID_TIME = 4;
 /** metres of slack in favour of going around: with ~14 m loops an exact tie would almost always mean breaking */
 const AROUND_SLACK = 3;
-const SP_PATROL = 2.3, SP_INVEST = 3.6, SP_CHASE = 5.1, SP_SEARCH = 3.2, SP_LUNGE = 6.2;
+/** m/s — player runs at 4.6: in a chase he is slightly slower, so breaking line of sight matters */
+const SP_PATROL = 2.0, SP_INVEST = 3.0, SP_CHASE = 4.4, SP_SEARCH = 2.7, SP_LUNGE = 5.4;
 
 export class Monster {
   x: number; y: number; z: number; yaw = 0;
