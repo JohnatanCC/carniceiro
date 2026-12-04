@@ -1,4 +1,4 @@
-import { idx, FLOOR, B_NONE, H, type GameMap, type Container } from '../../sim/map';
+import { idx, FLOOR, B_NONE, H, type GameMap, type Container, W } from '../../sim/map';
 import type { Monster } from '../../sim/monster';
 import type { Action } from '../../sim/game';
 
@@ -75,7 +75,7 @@ const DIRS: [number, number][] = [[0, 1], [0, -1], [1, 0], [-1, 0]];
 export function containerFront(map: GameLike['map'], c: Container): [number, number] {
   const ok = (dx: number, dz: number) => {
     const x = c.cx + dx, z = c.cz + dz;
-    if (x < 0 || z < 0 || x >= 64 || z >= 64) return false;
+    if (x < 0 || z < 0 || x >= W || z >= W) return false;
     const i = idx(x, z);
     return map.cells[c.level][i] === FLOOR && map.block[c.level][i] === B_NONE;
   };

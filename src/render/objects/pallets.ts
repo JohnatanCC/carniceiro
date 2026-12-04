@@ -9,11 +9,11 @@ import { palletFallAngle, breakingPallet, PALLET_REST, PALLET_FALL, type GameLik
 const LEAN = -0.07, STAND_OFFSET = 0.17, PIECES = 6, SPLINTERS = 40, HIT_EVERY = 0.55, DUST = 16, DUST_LIFE = 1.2;
 const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
 
-interface Body { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; rz: number; sx: number; sy: number; sz: number; life: number; rest: boolean; floor?: number; wx?: number; wz?: number; tx?: number; tz?: number }
+interface Body { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; rz: number; sx: number; sy: number; sz: number; life: number; rest: boolean; shown?: boolean; floor?: number; wx?: number; wz?: number; tx?: number; tz?: number }
 interface PalletState {
   dir: [number, number]; side: [number, number]; yaw: number; c0: [number, number]; y: number;
   fallT: number; falling: boolean; shake: number; hitT: number; broken: boolean; pieces: Body[]; support: boolean;
-  rect: [number, number, number, number];
+  rect: [number, number, number, number]; drawn: string;
 }
 
 /** Barricades: stand leaning on the wall, tip over onto a support, shake while smashed, burst into planks. */
@@ -38,7 +38,7 @@ export class PalletsView {
       const y = p.level * H, c0: [number, number] = [a[0] + 0.5, a[1] + 0.5];
       const support = !firm(b[0] + dx, b[1] + dz); // the crate holds the tip when nothing firm is there
       const xs = p.cells.map((c) => c[0]), zs = p.cells.map((c) => c[1]);
-      this.st.push({ dir: [dx, dz], side: [dz, -dx], yaw: Math.atan2(dx, dz), c0, y, fallT: 0, falling: false, shake: 0, hitT: 0, broken: false, pieces: [], support, rect: [Math.min(...xs), Math.min(...zs), Math.max(...xs) + 1, Math.max(...zs) + 1] });
+      this.st.push({ dir: [dx, dz], side: [dz, -dx], yaw: Math.atan2(dx, dz), c0, y, fallT: 0, falling: false, shake: 0, hitT: HIT_EVERY, broken: false, pieces: [], support, drawn: '', rect: [Math.min(...xs), Math.min(...zs), Math.max(...xs) + 1, Math.max(...zs) + 1] });
       const L = light(c0[0] + dx * 0.5, y + 1, c0[1] + dz * 0.5, 0, 1, 0);
       this.parts.boards.light(p.id, L); this.parts.crates.light(p.id, L);
       for (let k = 0; k < PIECES; k++) this.parts.pieces.light(p.id * PIECES + k, L);
@@ -111,9 +111,13 @@ export class PalletsView {
       if (p.state === 'broken') this.settle(s);
       if (s.falling) { const was = s.fallT; s.fallT += dt; if (was < PALLET_FALL && s.fallT >= PALLET_FALL) this.puff(s); if (s.fallT > 0.5) s.falling = false; }
       // smashing: a hit every HIT_EVERY seconds
-      if (breaking === p.id) { s.hitT += dt; if (s.hitT >= HIT_EVERY || s.shake === 0) { s.hitT = 0; s.shake = 1; const n = 2 + (this.rnd() < 0.5 ? 1 : 0); for (let k = 0; k < n; k++) this.chip(s); } }
-      else s.hitT = 0;
+      if (breaking === p.id) { s.hitT += dt; if (s.hitT >= HIT_EVERY) { s.hitT = 0; s.shake = 1; const n = 2 + (this.rnd() < 0.5 ? 1 : 0); for (let k = 0; k < n; k++) this.chip(s); } }
+      else s.hitT = HIT_EVERY; // the first blow lands at once
       s.shake = Math.max(0, s.shake - dt * 3);
+      // nothing moving and nothing changed: keep the stored matrices
+      const key = `${p.state}|${s.broken}`, flying = s.pieces.some((b) => !b.rest);
+      if (!s.falling && s.shake === 0 && !flying && s.drawn === key) return;
+      s.drawn = s.falling || s.shake > 0 || flying ? '' : key;
 
       if (s.broken) { this.parts.boards.hide(i); this.parts.crates.hide(i); }
       else {
@@ -136,17 +140,18 @@ export class PalletsView {
       }
     });
     this.chips.forEach((c, i) => {
-      if (c.life <= 0) { this.parts.splinters.hide(i); return; }
-      c.life -= dt;
+      if (c.life <= 0) { if (c.shown) { this.parts.splinters.hide(i); c.shown = false; } return; }
+      c.life -= dt; c.shown = true;
       const floor = c.floor ?? 0;
-      c.vy -= 9.8 * dt; c.x += c.vx * dt; c.y = Math.max(floor, c.y + c.vy * dt); c.z += c.vz * dt; c.rx += 9 * dt; c.rz += 6 * dt;
+      c.vy -= 9.8 * dt; c.x += c.vx * dt; c.y = Math.max(floor, c.y + c.vy * dt); c.z += c.vz * dt;
+      if (c.y <= floor) { c.vy = 0; c.vx = 0; c.vz = 0; } else { c.rx += 9 * dt; c.rz += 6 * dt; } // lands and stays
       _e.set(c.rx, c.ry, c.rz); _q.setFromEuler(_e);
       if (c.life <= 0) this.parts.splinters.hide(i); else this.parts.splinters.set(i, _m.compose(_p.set(c.x, c.y, c.z), _q, _s));
     });
     if (cam) _q.copy(cam.quaternion); else _q.identity();
     this.dust.forEach((d, i) => {
-      if (d.life <= 0) { this.parts.dust.hide(i); return; }
-      d.life -= dt; d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt; d.vx *= 1 - 2 * dt; d.vz *= 1 - 2 * dt;
+      if (d.life <= 0) { if (d.shown) { this.parts.dust.hide(i); d.shown = false; } return; }
+      d.life -= dt; d.shown = true; d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt; d.vx *= 1 - 2 * dt; d.vz *= 1 - 2 * dt;
       const k = Math.max(0, d.life / DUST_LIFE), sc = (0.35 + (1 - k) * 1.1) * Math.min(1, k * 2.5);
       if (d.life <= 0 || sc < 0.01) { d.life = 0; this.parts.dust.hide(i); } else this.parts.dust.set(i, _m.compose(_p.set(d.x, d.y - sc * 0.5, d.z), _q, _s.set(sc, sc, sc)));
     });

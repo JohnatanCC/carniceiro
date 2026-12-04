@@ -34,3 +34,15 @@ describe('Dynamic', () => {
     gs.mockRestore(); ms.mockRestore();
   });
 });
+
+describe('Dynamic: variação fixa', () => {
+  it('a mesma escola sempre tem os mesmos amassados e ferrugem', () => {
+    const a = new Dynamic(mkGame(), () => [0.3, 0.3, 0.3], tex), b = new Dynamic(mkGame(), () => [0.3, 0.3, 0.3], tex);
+    a.update(1 / 60); b.update(1 / 60);
+    const ma = new THREE.Matrix4(), mb = new THREE.Matrix4();
+    for (let i = 0; i < 10; i++) { a.lockers.parts.door.mesh.getMatrixAt(i, ma); b.lockers.parts.door.mesh.getMatrixAt(i, mb); expect(ma.equals(mb)).toBe(true); }
+    const la = a.lockers.parts.body.mesh.geometry.getAttribute('ibaked'), lb = b.lockers.parts.body.mesh.geometry.getAttribute('ibaked');
+    const vals = new Set<string>(); for (let i = 0; i < 10; i++) { expect(la.getX(i)).toBe(lb.getX(i)); vals.add(la.getX(i).toFixed(3)); }
+    expect(vals.size).toBeGreaterThan(3); // rust/wear varies from locker to locker
+  });
+});

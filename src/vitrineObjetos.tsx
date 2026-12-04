@@ -67,7 +67,11 @@ function Showcase({ bus, onStats }: { bus: Bus; onStats: (s: Stats) => void }) {
       }
     };
     (window as unknown as Record<string, unknown>).__vitObj = { dyn, g, gl, scene, camera, bus };
-    return () => { orbit.dispose(); scene.remove(floor, wall, side, amb, spot, spot.target, dyn.group); dyn.dispose(); };
+    return () => {
+      orbit.dispose(); scene.remove(floor, wall, side, amb, spot, spot.target, dyn.group); dyn.dispose();
+      for (const m of [floor, wall]) { m.geometry.dispose(); (m.material as THREE.MeshLambertMaterial).dispose(); }
+      floorTex.dispose(); wallTex.dispose(); Object.values(tex).forEach((t) => t.dispose());
+    };
   }, [scene, camera, gl, tex, dyn, g, bus]);
 
   useFrame((_, delta) => {

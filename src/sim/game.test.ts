@@ -162,3 +162,13 @@ describe('jogador', () => {
     run(g, 1, { mz: 1, interact: true, heal: true }); expect(g.player.x).toBe(x); expect(g.player.z).toBe(z);
   });
 });
+
+describe('objetivo', () => {
+  it('ao achar a última chave, manda ir para a saída', () => {
+    const g = new Game(1), c = g.map.containers[0];
+    g.player.keys = 2; c.loot = 'key';
+    (g as unknown as { finishSearch(c: unknown): void }).finishSearch(c);
+    expect(g.player.keys).toBe(3);
+    expect(g.message?.text).toMatch(/saída/i);
+  });
+});

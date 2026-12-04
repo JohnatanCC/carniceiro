@@ -186,7 +186,7 @@ export class Game {
   private finishSearch(c: Container) {
     const p = this.player;
     c.searched = true;
-    if (c.loot === 'key') { c.loot = null; p.keys++; this.emit('pickup', { kind: 'key' }); this.say(`Você achou uma chave (${p.keys}/${KEYS_NEEDED})`); this.monster.onKeyPicked(); }
+    if (c.loot === 'key') { c.loot = null; p.keys++; this.emit('pickup', { kind: 'key' }); this.say(p.keys >= KEYS_NEEDED ? `Você achou a última chave (${p.keys}/${KEYS_NEEDED}). Corra para a saída do saguão!` : `Você achou uma chave (${p.keys}/${KEYS_NEEDED})`); this.monster.onKeyPicked(); }
     else if (c.loot === 'lock') { c.loot = null; p.locks++; this.emit('pickup', { kind: 'lock' }); this.say('Você achou uma tranca'); }
     else if (c.loot === 'medkit') this.takeMedkit(c);
     else { this.emit('pickup', { kind: 'empty' }); this.say('Vazio'); }
