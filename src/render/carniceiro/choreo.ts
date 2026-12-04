@@ -56,7 +56,7 @@ export function transitionTime(to: MState): number {
   switch (to) {
     case 'windup': return 0;
     case 'dropping': case 'stunned': return 0.15;
-    case 'chase': case 'breaking': return 0.2;
+    case 'chase': case 'breaking': return 0.35;
     case 'recover': return 0.3;
     default: return 0.4;
   }

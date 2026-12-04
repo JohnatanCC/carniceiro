@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ArmMode } from './choreo';
 import type { Body } from './body';
+import { springTo, type Spring } from '../anim';
 
 export const ARMS = 5;
 /** upper arm + forearm + palm + 5 fingers × 2 phalanges */
@@ -17,7 +18,7 @@ const TAU = Math.PI * 2;
  * Joint angles for one arm. Bones hang along local -Y: negative shoulderX swings the arm
  * forward (+z), positive swings it back; shoulderZ opens it sideways (the caller mirrors it per side).
  */
-export function armAngles(mode: ArmMode, t: number, phase: number, speed: number): ArmAngles {
+export function armAngles(mode: ArmMode, t: number, phase: number, speed: number, cycle?: number): ArmAngles {
   const ph = phase * TAU;
   switch (mode) {
     case 'hang': return { shoulderX: 0.15 + 0.05 * Math.sin(t * 0.8 + ph), shoulderZ: 0.25, elbow: -0.3, wrist: 0.1, curl: 0.4, reach: 0.9 };
@@ -28,7 +29,7 @@ export function armAngles(mode: ArmMode, t: number, phase: number, speed: number
     case 'reach': return { shoulderX: -1.4 + 0.08 * Math.sin(t * 2 + ph), shoulderZ: 0.15, elbow: -0.15, wrist: 0.15 * Math.sin(t * 3), curl: 0.3 + 0.2 * Math.sin(t * 7 + ph), reach: 1 };
     case 'crawl': {
       // reach out and plant (40% of the cycle), then drag the mass forward (60%)
-      const c = frac(t / (1.2 / Math.max(0.5, speed)) + phase);
+      const c = frac((cycle ?? t / (1.2 / Math.max(0.5, speed))) + phase);
       if (c < 0.4) { const k = ease(c / 0.4); return { shoulderX: lerp(0.3, -1.6, k), shoulderZ: 0.35, elbow: -0.2, wrist: 0.2, curl: lerp(0, 0.6, k), reach: 1 }; }
       const k = (c - 0.4) / 0.6;
       return { shoulderX: lerp(-1.6, 0.3, k), shoulderZ: 0.35, elbow: -0.2 - 0.9 * Math.sin(Math.PI * k), wrist: 0.6, curl: 0.6, reach: 1 };
@@ -36,8 +37,8 @@ export function armAngles(mode: ArmMode, t: number, phase: number, speed: number
     case 'spread': return { shoulderX: 0.9 + 0.05 * Math.sin(t * 9 + ph), shoulderZ: 1.3, elbow: -0.2, wrist: -0.3, curl: 0.02, reach: 1 };
     case 'limp': return { shoulderX: 0.35, shoulderZ: 0.15, elbow: -0.1, wrist: 0.3, curl: 0.4 + 0.05 * Math.sin(t + ph), reach: 0.8 };
     case 'thrash': return {
-      shoulderX: -0.4 + 0.9 * Math.sin(t * 11 + ph) * Math.sin(t * 3.7 + phase), shoulderZ: 0.6 + 0.5 * Math.sin(t * 8.3 + ph), elbow: -0.8 + 0.6 * Math.sin(t * 13 + phase),
-      wrist: Math.sin(t * 17 + ph), curl: 0.5 + 0.5 * Math.sin(t * 9 + ph), reach: 1,
+      shoulderX: -0.4 + 0.9 * Math.sin(t * 7 + ph) * Math.sin(t * 2.9 + phase), shoulderZ: 0.6 + 0.5 * Math.sin(t * 5.3 + ph), elbow: -0.8 + 0.6 * Math.sin(t * 8 + phase),
+      wrist: Math.sin(t * 10 + ph), curl: 0.5 + 0.5 * Math.sin(t * 6 + ph), reach: 1,
     };
     case 'slam': {
       // raise slowly overhead (70%), smash down fast (30%)
@@ -55,10 +56,17 @@ const FINGER_X = [-0.034, -0.017, 0, 0.017, 0.034], FINGER_SPREAD = [-0.25, -0.1
 type Phase = 'out' | 'sink' | 'hidden' | 'emerge';
 
 interface Hand { wrist: THREE.Object3D; f1: THREE.Object3D[]; f2: THREE.Object3D[] }
-interface Arm extends Hand { shoulder: THREE.Object3D; elbow: THREE.Object3D; u: number; v: number; phase: number; life: Phase; lifeT: number; lifeDur: number; reach: number }
+/** the joint angles each arm actually has: springs chasing armAngles(), so mode changes never snap and motion follows through */
+interface Joints { sx: Spring; sz: Spring; el: Spring; wr: Spring; cu: Spring; re: Spring }
+interface Arm extends Hand { shoulder: THREE.Object3D; elbow: THREE.Object3D; u: number; v: number; phase: number; life: Phase; lifeT: number; lifeDur: number; reach: number; j: Joints | null }
 
 const _m = new THREE.Matrix4(), _seg = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0), _side = new THREE.Vector3();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+/** stiffness and damping per mode: calm arms drift and sway, violent ones snap with some whip; the elbow and wrist trail a little looser */
+const SPRING: Record<ArmMode, [number, number]> = {
+  hang: [25, 0.7], grope: [35, 0.75], reach: [60, 0.8], crawl: [130, 0.75], spread: [200, 0.65], limp: [20, 0.6],
+  thrash: [220, 0.5], slam: [260, 0.6], ceiling: [30, 0.8], closeup: [140, 0.8],
+};
 
 /** Every arm of the monster, drawn as segments of one InstancedMesh (1 draw call). */
 export class Arms {
@@ -80,7 +88,7 @@ export class Arms {
       const hand = this.makeHand(); hand.wrist.position.y = -L_FORE; elbow.add(hand.wrist);
       this.root.add(shoulder);
       const [u, v] = BASE_ANCHORS[i % BASE_ANCHORS.length];
-      this.arms.push({ shoulder, elbow, ...hand, u, v, phase: (i % 2) * 0.5 + i * 0.07, life: 'out', lifeT: 0, lifeDur: 4 + rnd() * 10, reach: 1 });
+      this.arms.push({ shoulder, elbow, ...hand, u, v, phase: (i % 2) * 0.5 + i * 0.07, life: 'out', lifeT: 0, lifeDur: 4 + rnd() * 10, reach: 1, j: null });
     }
     for (let k = 0; k < 2; k++) { const h = this.makeHand(); this.root.add(h.wrist); this.gap.push(h); }
   }
@@ -103,7 +111,7 @@ export class Arms {
     a.lifeT += dt;
     if (!calm) { // in action every arm is out
       if (a.life !== 'out') { a.life = 'out'; a.lifeT = 0; a.lifeDur = 4 + this.rnd() * 10; }
-      a.reach = Math.min(1, a.reach + dt * 4); return;
+      a.reach = Math.min(1, a.reach + dt * 2.5); return;
     }
     if (a.lifeT >= a.lifeDur) {
       a.lifeT = 0;
@@ -121,12 +129,18 @@ export class Arms {
   private poseHand(h: Hand, curl: number) {
     for (let f = 0; f < 5; f++) { h.f1[f].rotation.x = curl * 1.2; h.f2[f].rotation.x = curl * 1.4; }
   }
-  update(dt: number, mode: ArmMode, speed: number, time: number) {
+  /** `cycle`: crawl cycle position, advanced by the distance moved (else it runs on the clock) */
+  update(dt: number, mode: ArmMode, speed: number, time: number, cycle?: number) {
     this.t += dt;
+    const [k, z] = SPRING[mode];
     const calm = mode === 'hang' || mode === 'grope' || mode === 'limp' || mode === 'ceiling';
     for (const a of this.arms) {
       this.lifecycle(a, dt, calm);
-      const g = armAngles(mode, time, a.phase, speed), side = Math.sin(a.u * Math.PI * 2) >= 0 ? 1 : -1, r = Math.max(1e-4, a.reach * g.reach);
+      const g0 = armAngles(mode, time, a.phase, speed, cycle);
+      if (!a.j) a.j = { sx: { x: g0.shoulderX, v: 0 }, sz: { x: g0.shoulderZ, v: 0 }, el: { x: g0.elbow, v: 0 }, wr: { x: g0.wrist, v: 0 }, cu: { x: g0.curl, v: 0 }, re: { x: g0.reach, v: 0 } };
+      const j = a.j;
+      springTo(j.sx, g0.shoulderX, dt, k, z); springTo(j.sz, g0.shoulderZ, dt, k, z); springTo(j.el, g0.elbow, dt, k * 0.8, z * 0.8); springTo(j.wr, g0.wrist, dt, k * 0.7, z * 0.7); springTo(j.cu, g0.curl, dt, k, z); springTo(j.re, g0.reach, dt, 40, 1);
+      const g = { shoulderX: j.sx.x, shoulderZ: j.sz.x, elbow: j.el.x, wrist: j.wr.x, curl: j.cu.x, reach: j.re.x }, side = Math.sin(a.u * Math.PI * 2) >= 0 ? 1 : -1, r = Math.max(1e-4, a.reach * g.reach);
       this.body.surface(a.u, a.v, a.shoulder.position);
       a.shoulder.position.multiplyScalar(0.85 + 0.15 * r);
       a.shoulder.rotation.set(g.shoulderX, 0, g.shoulderZ * side);

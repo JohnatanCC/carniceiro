@@ -112,7 +112,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     camera.rotation.set(controls.pitch + (Math.random() - 0.5) * sh, controls.yaw + (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh * 0.6);
     camera.position.set(p.x + (Math.random() - 0.5) * sh * 0.4, p.y + r.eye + r.bob + lift, p.z + (Math.random() - 0.5) * sh * 0.4);
     const fx = -Math.sin(controls.yaw), fz = -Math.cos(controls.yaw);
-    r.mv.update(dt, m, camera, dead); r.dyn.update(dt, camera); r.hands.update(dt); r.tw.update(dt, p);
+    r.mv.update(dt, m, camera, dead); r.dyn.update(dt, camera); r.hands.update(dt); r.tw.update(paused ? 0 : dt, p);
     r.gun.update(dt, game.gun, p.moving && !paused, p.running, !dead && !p.vault);
     r.fog.update(dt, camera, p.y, controls.flashlight, new THREE.Vector3(fx, 0, fz));
     // tension: how close the Carniceiro is (drives the music and the flashlight)
