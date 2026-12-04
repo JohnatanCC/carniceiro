@@ -30,6 +30,13 @@ describe('móveis', () => {
   it('direção sempre em eixo', () => {
     for (const d of map.props.filter((p) => p.kind === 'desk')) { const [dx, dz] = deskFacing(map, d); expect(Math.abs(dx) + Math.abs(dz)).toBe(1); }
   });
+  it('pátio: canteiro com árvore, poste, lixeira e bebedouro são desenhados', () => {
+    const kinds = new Set(furnitureBoxes(map).map((b) => b.kind));
+    for (const k of ['planter', 'post', 'bin', 'fountain']) expect(kinds.has(k), k).toBe(true);
+    const tree = furnitureBoxes(map).filter((b) => b.kind === 'planter');
+    expect(tree.length).toBe(5);
+    for (const t of tree) expect(t.max[1]).toBeGreaterThan(2.5); // a dead tree stands in it
+  });
   it('nenhum móvel sai das suas células', () => {
     const boxes = furnitureBoxes(map);
     expect(boxes.length).toBeGreaterThan(100);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameMap, H, W, CEIL, idx, isOpen, rampHeight } from '../sim/map';
+import { GameMap, H, W, CEIL, SOLID, B_NONE, idx, isOpen, rampHeight } from '../sim/map';
 import { rng } from '../sim/rng';
 import { GeoBuilder, bakedMat, makeLight, LightFn, V3 } from './builder';
 import { Textures } from './textures';
@@ -65,6 +65,23 @@ export function buildWorld(map: GameMap, tex: Textures): World {
       // slab edge between ground ceiling and upper floor
       if (facesPlusZ) wallQuad(cx + 1, edgeZ, cx, edgeZ, CEIL, H, B.concrete); else wallQuad(cx, edgeZ, cx + 1, edgeZ, CEIL, H, B.concrete);
     }
+    // steps over the ramp (the walk stays a smooth slope; a step is never more than one rise above it)
+    const len = r.x1 + 1 - r.x0, n = Math.round(len / 0.5), run = len / n, rise = H / n;
+    for (let k = 0; k < n; k++) {
+      const xa = r.x0 + k * run, top = Math.max(rampHeight(r, xa), rampHeight(r, xa + run)), lowSide = r.rise === 1 ? xa : xa + run;
+      B.concrete.box(xa + run / 2, top - rise / 2, (za + zb) / 2, run, rise, zb - za, 0, 0.5);
+      B.dark.box(lowSide + (r.rise === 1 ? 0.015 : -0.015), top - 0.02, (za + zb) / 2, 0.03, 0.04, zb - za - 0.02); // worn nosing
+    }
+    // handrails on both sides, following the slope; posts where the side is open
+    const slope = Math.atan2(H, len) * r.rise, railLen = Math.hypot(len, H);
+    for (const [zr, open] of [[za + 0.07, isOpen(map, 0, r.x0 + 3, za - 1)], [zb - 0.07, isOpen(map, 0, r.x0 + 3, zb)]] as [number, boolean][]) {
+      const m = new THREE.Matrix4().makeTranslation((r.x0 + r.x1 + 1) / 2, H / 2 + 0.92, zr).multiply(new THREE.Matrix4().makeRotationZ(slope));
+      B.metal.add(new THREE.BoxGeometry(railLen, 0.05, 0.05), m);
+      for (let k = 1; k < len; k += open ? 1.5 : 2.5) {
+        const x = r.x0 + k, h = rampHeight(r, x);
+        B.metal.box(x, h + 0.46, zr + (open ? 0 : (zr < (za + zb) / 2 ? -0.05 : 0.05)), 0.04, open ? 0.92 : 0.12, open ? 0.04 : 0.1);
+      }
+    }
     // railing on the upper floor (the top cell of the ramp stays open)
     const [ra, rb] = r.rise === -1 ? [r.x0 + 1.2, r.x1 + 1] : [r.x0, r.x1 - 0.2];
     B.dark.box((ra + rb) / 2, H + 0.5, edgeZ, rb - ra, 1.0, 0.08);
@@ -91,11 +108,7 @@ export function buildWorld(map: GameMap, tex: Textures): World {
   B.dark.box(map.exit.x, 1.15, map.exit.cz + 0.02, 1.8, 2.3, 0.12);
   B.metal.box(map.exit.x, 1.15, map.exit.cz - 0.03, 1.5, 2.1, 0.06);
   glow.push({ x: map.exit.x, y: 2.6, z: map.exit.cz - 0.05, sx: 0.7, sy: 0.2, sz: 0.04, color: new THREE.Color(0.1, 0.9, 0.3) });
-  // yard: dead trees
-  for (const [tx, tz] of [[17, 27], [28, 16], [26, 29]]) {
-    B.dark.box(tx, 2.0, tz, 0.3, 4.0, 0.3, 0.4);
-    for (let k = 0; k < 4; k++) B.dark.box(tx + R.range(-0.6, 0.6), R.range(2.4, 4.2), tz + R.range(-0.6, 0.6), 1.5, 0.1, 0.1, R.range(0, 3));
-  }
+  yardDetails(map, B, yardId);
   // blood stains
   const all = map.zones.filter((z) => z.kind !== 'stairs').flatMap((z) => z.free.map((c) => ({ c, level: z.level })));
   for (let k = 0; k < 26; k++) {
@@ -109,3 +122,43 @@ export function buildWorld(map: GameMap, tex: Textures): World {
   return { group, light, mats, dispose() { geoms.forEach((g) => g.dispose()); Object.values(mats).forEach((m) => m.dispose()); } };
 }
 export const _unused: V3 | null = null;
+
+/** Concrete paths from every yard door to the others, dark windows on the upper walls, drainpipes in the corners. */
+function yardDetails(map: GameMap, B: Record<string, GeoBuilder>, yardId: number) {
+  const inYard = (x: number, z: number) => x >= 0 && z >= 0 && x < W && z < W && map.zoneOf[0][idx(x, z)] === yardId && map.cells[0][idx(x, z)] !== SOLID;
+  const zone = map.zones[yardId], path = new Set<number>();
+  // north/south doors first (they cross the whole yard), then the side doors walk in until they meet a path
+  const doors = [...zone.doors].sort((a, b) => Math.abs(b.cz - b.oz) - Math.abs(a.cz - a.oz));
+  for (const d of doors) {
+    const dx = Math.sign(d.cx - d.ox), dz = Math.sign(d.cz - d.oz);
+    let x = d.cx + dx, z = d.cz + dz;
+    while (inYard(x, z) && map.block[0][idx(x, z)] === B_NONE && !(path.has(idx(x, z)) && (dx ? true : false))) { path.add(idx(x, z)); x += dx; z += dz; }
+  }
+  for (const i of path) {
+    const cx = i % W, cz = Math.floor(i / W), y = 0.008;
+    B.concrete.quad([cx, y, cz + 1], [cx + 1, y, cz + 1], [cx + 1, y, cz], [cx, y, cz], [[cx / 2, cz / 2 + 0.5], [cx / 2 + 0.5, cz / 2 + 0.5], [cx / 2 + 0.5, cz / 2], [cx / 2, cz / 2]]);
+  }
+  for (let cz = zone.z0; cz <= zone.z1; cz++) for (let cx = zone.x0; cx <= zone.x1; cx++) {
+    if (!inYard(cx, cz)) continue;
+    const walls = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as [number, number][]).filter(([dx, dz]) => !isOpen(map, 0, cx + dx, cz + dz) && map.cells[0][idx(cx + dx, cz + dz)] === SOLID);
+    for (const [dx, dz] of walls) {
+      const along = dx ? cz : cx;
+      if (along % 3 !== 1) continue;
+      // a dark upper-floor window on the wall face
+      const fx = cx + 0.5 + dx * 0.5 - dx * 0.03, fz = cz + 0.5 + dz * 0.5 - dz * 0.03, rot = dx ? Math.PI / 2 : 0, y = H + 1.55;
+      B.dark.box(fx, y, fz, 0.86, 1.3, 0.03, rot);
+      B.wood.box(fx, y + 0.68, fz, 0.98, 0.07, 0.06, rot); B.wood.box(fx, y - 0.68, fz, 0.98, 0.07, 0.06, rot);
+      B.wood.box(fx, y, fz, 0.98, 0.04, 0.05, rot);
+      for (const s of [-0.47, 0, 0.47]) B.wood.box(fx + (dx ? 0 : s), y, fz + (dx ? s : 0), 0.05, 1.42, 0.05, rot);
+      B.concrete.box(fx - dx * 0.05, y - 0.76, fz - dz * 0.05, dx ? 0.16 : 1.04, 0.06, dx ? 1.04 : 0.16);
+    }
+    // inner corner of the yard walls: a drainpipe from the roof to the ground
+    for (const [ax, az] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      if (walls.some(([dx]) => dx === ax) && walls.some(([, dz]) => dz === az)) {
+        const px = cx + 0.5 + ax * 0.42, pz = cz + 0.5 + az * 0.42;
+        B.metal.box(px, H, pz, 0.1, 2 * H, 0.1);
+        B.metal.box(px - ax * 0.08, 0.06, pz - az * 0.08, 0.2, 0.08, 0.2);
+      }
+    }
+  }
+}

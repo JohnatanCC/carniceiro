@@ -228,6 +228,47 @@ function pillarCluster(c: Cluster): Item {
   return { cells: c.cells, level: c.level, pieces: f.pieces };
 }
 
+/** Raised concrete planter, dry soil and a dead tree whose branches stay over the planter. */
+function planter(c: Cluster, R: Rng): Item {
+  const w = c.x1 - c.x0 + 1, d = c.z1 - c.z0 + 1, f = new Frame(c.x0 + w / 2, c.level * H, c.z0 + d / 2, 0);
+  const t = 0.12, hw = w / 2 - 0.04, hd = d / 2 - 0.04;
+  for (const s of [-1, 1]) { f.box('concrete', s * (hw - t / 2), 0.22, 0, t, 0.44, hd * 2); f.box('concrete', 0, 0.22, s * (hd - t / 2), hw * 2 - 2 * t, 0.44, t); }
+  f.box('dark', 0, 0.36, 0, hw * 2 - 2 * t, 0.06, hd * 2 - 2 * t);
+  const big = Math.min(w, d) > 1, h = big ? 4.4 : 3.0, reach = Math.min(hw, hd) - 0.08;
+  f.box('dark', 0, 0.39 + h / 2, 0, big ? 0.26 : 0.16, h, big ? 0.26 : 0.16, new THREE.Matrix4().makeRotationY(R.range(0, 3)));
+  for (let k = 0; k < (big ? 7 : 4); k++) {
+    // a branch from the trunk, tilted up and out; its length keeps the tip over the planter
+    const yaw = R.range(0, Math.PI * 2), tilt = R.range(0.5, 1.1), len = reach / Math.sin(tilt), y = 0.39 + h * R.range(0.45, 0.92);
+    const rot = new THREE.Matrix4().makeRotationY(yaw).multiply(new THREE.Matrix4().makeRotationX(tilt));
+    f.box('dark', 0, 0, 0, 0.06, len, 0.06, new THREE.Matrix4().makeTranslation(0, y, 0).multiply(rot).multiply(new THREE.Matrix4().makeTranslation(0, len / 2, 0)));
+  }
+  return { cells: c.cells, level: c.level, pieces: f.pieces, kind: 'planter' };
+}
+/** Concrete footing of a yard lamp post (the pole and lamp are drawn with the lights). */
+function post(p: Prop): Item {
+  const f = new Frame(p.cx + 0.5, p.level * H, p.cz + 0.5, 0);
+  f.box('concrete', 0, 0.2, 0, 0.42, 0.4, 0.42); f.box('metal', 0, 0.46, 0, 0.2, 0.12, 0.2);
+  return { cells: [[p.cx, p.cz]], level: p.level, pieces: f.pieces, kind: 'post' };
+}
+/** Side of the cell that has a wall (back of a fountain), else +z. */
+function wallSide(map: GameMap, p: Prop): [number, number] {
+  return DIRS.find(([dx, dz]) => !isOpen(map, p.level, p.cx + dx, p.cz + dz)) ?? [0, 1];
+}
+function bin(map: GameMap, p: Prop, R: Rng): Item {
+  const [dx, dz] = wallSide(map, p), f = new Frame(p.cx + 0.5 + dx * 0.15, p.level * H, p.cz + 0.5 + dz * 0.15, R.range(0, 3));
+  f.leg('metal', 0, 0, 0, 0.78, 0.24); f.leg('dark', 0, 0.78, 0, 0.04, 0.26);
+  if (R.next() < 0.6) f.box('cloth', R.range(-0.25, 0.1), 0.02, 0.32, 0.18, 0.03, 0.14); // litter on the floor
+  return { cells: [[p.cx, p.cz]], level: p.level, pieces: f.pieces, kind: 'bin' };
+}
+/** Drinking fountain: steel basin on a pedestal, back to the wall. */
+function fountain(map: GameMap, p: Prop): Item {
+  const [dx, dz] = wallSide(map, p), f = new Frame(p.cx + 0.5, p.level * H, p.cz + 0.5, yawOf(-dx, -dz));
+  f.box('concrete', 0, 0.4, -0.3, 0.5, 0.8, 0.36);
+  f.box('metal', 0, 0.86, -0.22, 0.6, 0.12, 0.5); f.box('dark', 0, 0.92, -0.2, 0.46, 0.02, 0.36);
+  f.leg('metal', 0.12, 0.92, -0.38, 0.1, 0.02);
+  return { cells: [[p.cx, p.cz]], level: p.level, pieces: f.pieces, kind: 'fountain' };
+}
+
 const isRect = (c: Cluster) => c.cells.length === (c.x1 - c.x0 + 1) * (c.z1 - c.z0 + 1);
 /** Non-rectangular blocks fall apart into one-cell clusters so nothing spills into a cell that isn't theirs. */
 const rects = (cs: Cluster[]) => cs.flatMap((c) => (isRect(c) ? [c] : c.cells.map(([x, z]) => ({ ...c, cells: [[x, z]] as [number, number][], x0: x, x1: x, z0: z, z1: z }))));
@@ -241,6 +282,12 @@ function layout(map: GameMap, R: Rng): Item[] {
   for (const c of rects(clusters(map, ['bench']))) items.push(...benchCluster(c));
   for (const c of rects(clusters(map, ['pillar']))) items.push(pillarCluster(c));
   for (const c of rects(clusters(map, ['piano']))) items.push(piano(map, c));
+  for (const c of rects(clusters(map, ['planter']))) items.push(planter(c, R));
+  for (const p of map.props) {
+    if (p.kind === 'post') items.push(post(p));
+    else if (p.kind === 'bin') items.push(bin(map, p, R));
+    else if (p.kind === 'fountain') items.push(fountain(map, p));
+  }
   return items;
 }
 
