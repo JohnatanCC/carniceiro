@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { GameMap, Prop, H, CEIL, idx, isOpen } from '../sim/map';
+import { GameMap, Prop, H, CEIL, B_NONE, idx, isOpen } from '../sim/map';
 import { rng, type Rng } from '../sim/rng';
 import type { GeoBuilder } from './builder';
 
 /** School furniture, drawn once into the baked world: desks with chairs, teacher's desks, big tables, shelves, beds, piano, benches, pillars. */
 
-type Mat = 'wood' | 'metal' | 'concrete' | 'cloth' | 'dark';
+type Mat = 'wood' | 'metal' | 'concrete' | 'cloth' | 'dark' | 'cabinet' | 'glass';
 interface Piece { mat: Mat; cyl: boolean; size: [number, number, number]; m: THREE.Matrix4 }
 interface Item { cells: [number, number][]; level: number; pieces: Piece[]; kind?: string }
 export interface Cluster { kind: string; level: number; cells: [number, number][]; x0: number; z0: number; x1: number; z1: number }
@@ -269,6 +269,85 @@ function fountain(map: GameMap, p: Prop): Item {
   return { cells: [[p.cx, p.cz]], level: p.level, pieces: f.pieces, kind: 'fountain' };
 }
 
+/** Along-wall block (sofa, counter, cabinets, showcase): centre, length, and the yaw that puts its back to the wall. */
+function againstWall(map: GameMap, c: Cluster): { x: number; z: number; len: number; yaw: number } {
+  const w = c.x1 - c.x0 + 1, d = c.z1 - c.z0 + 1, alongX = w >= d;
+  const sides: [number, number][] = alongX ? [[0, -1], [0, 1]] : [[-1, 0], [1, 0]];
+  const blocked = ([dx, dz]: [number, number]) => c.cells.filter(([x, z]) => !isOpen(map, c.level, x + dx, z + dz) || map.block[c.level][idx(x + dx, z + dz)] !== B_NONE).length;
+  const back = blocked(sides[0]) >= blocked(sides[1]) ? sides[0] : sides[1];
+  return { x: c.x0 + w / 2, z: c.z0 + d / 2, len: Math.max(w, d), yaw: yawOf(-back[0], -back[1]) };
+}
+/** Low steel filing cabinets, one per cell. */
+function cabinets(map: GameMap, c: Cluster, R: Rng): Item {
+  const a = againstWall(map, c), f = new Frame(a.x, c.level * H, a.z, a.yaw);
+  for (let k = 0; k < a.len; k++) {
+    const x = -a.len / 2 + k + 0.5, h = R.next() < 0.5 ? 1.3 : 1.0;
+    f.box('cabinet', x, h / 2, -0.18, 0.9, h, 0.6);
+    for (let d = 0; d < (h > 1.1 ? 4 : 3); d++) { f.box('dark', x, 0.18 + d * 0.31, 0.125, 0.84, 0.01, 0.01); f.box('metal', x, 0.3 + d * 0.31, 0.13, 0.14, 0.025, 0.02); }
+    if (R.next() < 0.4) f.box('cabinet', x, 0.3 + R.int(2) * 0.31, 0.16, 0.8, 0.26, 0.1); // a drawer left open
+  }
+  return { cells: c.cells, level: c.level, pieces: f.pieces, kind: 'cabinet' };
+}
+/** Dead pot plant. */
+function plant(p: Prop, R: Rng): Item {
+  const f = new Frame(p.cx + 0.5, p.level * H, p.cz + 0.5, R.range(0, 3));
+  f.leg('concrete', 0, 0, 0, 0.42, 0.2); f.leg('dark', 0, 0.4, 0, 0.03, 0.18);
+  for (let k = 0; k < 5; k++) {
+    const len = R.range(0.5, 1.0), rot = new THREE.Matrix4().makeRotationY(R.range(0, 6.3)).multiply(new THREE.Matrix4().makeRotationX(R.range(0.1, 0.4)));
+    f.box('dark', 0, 0, 0, 0.025, len, 0.025, new THREE.Matrix4().makeTranslation(0, 0.43, 0).multiply(rot).multiply(new THREE.Matrix4().makeTranslation(0, len / 2, 0)));
+  }
+  return { cells: [[p.cx, p.cz]], level: p.level, pieces: f.pieces, kind: 'plant' };
+}
+/** Worn sofa, back to the wall. */
+function sofa(map: GameMap, c: Cluster): Item {
+  const a = againstWall(map, c), f = new Frame(a.x, c.level * H, a.z, a.yaw), L = a.len - 0.1;
+  f.box('dark', 0, 0.12, 0, L, 0.16, 0.8); f.box('cloth', 0, 0.3, 0.04, L - 0.3, 0.2, 0.7);
+  f.box('cloth', 0, 0.62, -0.32, L - 0.1, 0.5, 0.18);
+  for (const s of [-1, 1]) f.box('cloth', s * (L / 2 - 0.09), 0.45, 0, 0.18, 0.4, 0.8);
+  for (let k = 0; k < Math.round(L); k++) f.box('cloth', -L / 2 + 0.15 + (k + 0.5) * ((L - 0.3) / Math.round(L)), 0.43, 0.06, (L - 0.3) / Math.round(L) - 0.04, 0.08, 0.6);
+  return { cells: c.cells, level: c.level, pieces: f.pieces, kind: 'sofa' };
+}
+/** Counter / lab bench: cupboards under a top, back to the wall; a sink every few metres. */
+function counter(map: GameMap, c: Cluster): Item {
+  const a = againstWall(map, c), f = new Frame(a.x, c.level * H, a.z, a.yaw), L = a.len - 0.04;
+  f.box('cabinet', 0, 0.45, -0.1, L, 0.86, 0.66); f.box('wood', 0, 0.92, -0.08, L, 0.05, 0.74);
+  for (let k = 0; k < a.len; k++) { const x = -a.len / 2 + k + 0.5; f.box('dark', x, 0.45, 0.235, 0.012, 0.7, 0.01); f.box('metal', x + 0.15, 0.7, 0.245, 0.1, 0.02, 0.02); }
+  for (let k = 1; k < a.len; k += 4) { const x = -a.len / 2 + k + 0.5; f.box('metal', x, 0.95, -0.08, 0.5, 0.02, 0.4); f.box('dark', x, 0.955, -0.08, 0.4, 0.012, 0.3); f.leg('metal', x, 0.95, -0.3, 0.3, 0.015); }
+  return { cells: c.cells, level: c.level, pieces: f.pieces, kind: 'counter' };
+}
+/** Glass trophy case. */
+function showcase(map: GameMap, c: Cluster, R: Rng): Item {
+  const a = againstWall(map, c), f = new Frame(a.x, c.level * H, a.z, a.yaw), L = a.len - 0.1;
+  f.box('wood', 0, 0.35, -0.15, L, 0.7, 0.6); f.box('wood', 0, 1.97, -0.15, L, 0.06, 0.6);
+  for (const s of [-1, 1]) f.box('wood', s * (L / 2 - 0.03), 1.33, -0.15, 0.06, 1.22, 0.6);
+  f.box('wood', 0, 1.33, -0.43, L, 1.22, 0.04); f.box('glass', 0, 1.33, 0.14, L - 0.1, 1.2, 0.01);
+  for (const y of [0.71, 1.3]) { f.box('glass', 0, y, -0.15, L - 0.1, 0.02, 0.55); for (let k = 0; k < 5; k++) if (R.next() < 0.7) f.leg('metal', -L / 2 + 0.25 + k * (L - 0.5) / 4, y + 0.01, -0.15, R.range(0.15, 0.32), 0.05); }
+  return { cells: c.cells, level: c.level, pieces: f.pieces, kind: 'showcase' };
+}
+/** Anatomy skeleton on its stand. */
+function skeleton(p: Prop, R: Rng): Item {
+  const f = new Frame(p.cx + 0.5, p.level * H, p.cz + 0.5, R.range(0, 6.3));
+  f.box('dark', 0, 0.03, 0, 0.5, 0.06, 0.5); f.leg('metal', 0, 0, -0.12, 1.75, 0.015);
+  f.box('cabinet', 0, 1.68, 0, 0.15, 0.2, 0.17); f.box('dark', 0, 1.66, 0.075, 0.1, 0.04, 0.03);
+  f.box('cabinet', 0, 1.25, 0, 0.03, 0.6, 0.03);
+  for (let k = 0; k < 6; k++) f.box('cabinet', 0, 1.47 - k * 0.07, 0.03, 0.3 - Math.abs(k - 2) * 0.03, 0.025, 0.18);
+  f.box('cabinet', 0, 0.95, 0, 0.3, 0.1, 0.14);
+  for (const s of [-1, 1]) {
+    f.box('cabinet', s * 0.2, 1.3, 0, 0.03, 0.32, 0.03); f.box('cabinet', s * 0.22, 0.98, 0.02, 0.025, 0.3, 0.025);
+    f.box('cabinet', s * 0.09, 0.68, 0, 0.035, 0.42, 0.035); f.box('cabinet', s * 0.09, 0.27, 0, 0.03, 0.4, 0.03);
+  }
+  return { cells: [[p.cx, p.cz]], level: p.level, pieces: f.pieces, kind: 'skeleton' };
+}
+/** Music stand. */
+function stand(p: Prop, R: Rng): Item {
+  const f = new Frame(p.cx + 0.5, p.level * H, p.cz + 0.5, R.range(-0.4, 0.4) + Math.PI);
+  for (let k = 0; k < 3; k++) f.box('metal', 0, 0.06, 0, 0.02, 0.02, 0.36, new THREE.Matrix4().makeRotationY(k * 2.1));
+  f.leg('metal', 0, 0, 0, 1.1, 0.012);
+  const tilt = new THREE.Matrix4().makeTranslation(0, 1.15, 0).multiply(new THREE.Matrix4().makeRotationX(-0.35));
+  f.box('dark', 0, 0, 0, 0.5, 0.34, 0.01, tilt); f.box('cloth', 0.02, 0.01, 0.01, 0.42, 0.28, 0.004, tilt);
+  return { cells: [[p.cx, p.cz]], level: p.level, pieces: f.pieces, kind: 'stand' };
+}
+
 const isRect = (c: Cluster) => c.cells.length === (c.x1 - c.x0 + 1) * (c.z1 - c.z0 + 1);
 /** Non-rectangular blocks fall apart into one-cell clusters so nothing spills into a cell that isn't theirs. */
 const rects = (cs: Cluster[]) => cs.flatMap((c) => (isRect(c) ? [c] : c.cells.map(([x, z]) => ({ ...c, cells: [[x, z]] as [number, number][], x0: x, x1: x, z0: z, z1: z }))));
@@ -287,7 +366,14 @@ function layout(map: GameMap, R: Rng): Item[] {
     if (p.kind === 'post') items.push(post(p));
     else if (p.kind === 'bin') items.push(bin(map, p, R));
     else if (p.kind === 'fountain') items.push(fountain(map, p));
+    else if (p.kind === 'plant') items.push(plant(p, R));
+    else if (p.kind === 'skeleton') items.push(skeleton(p, R));
+    else if (p.kind === 'stand') items.push(stand(p, R));
   }
+  for (const c of rects(clusters(map, ['cabinet']))) items.push(cabinets(map, c, R));
+  for (const c of rects(clusters(map, ['sofa']))) items.push(sofa(map, c));
+  for (const c of rects(clusters(map, ['counter']))) items.push(counter(map, c));
+  for (const c of rects(clusters(map, ['showcase']))) items.push(showcase(map, c, R));
   return items;
 }
 

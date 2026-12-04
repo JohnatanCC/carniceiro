@@ -4,12 +4,13 @@ import { rng } from '../sim/rng';
 import { GeoBuilder, bakedMat, makeLight, LightFn, V3 } from './builder';
 import { Textures } from './textures';
 import { buildFurniture } from './furniture';
+import { buildDecor } from './decor';
 
 export interface World { group: THREE.Group; light: LightFn; mats: Record<string, THREE.Material>; dispose(): void }
 
 export function buildWorld(map: GameMap, tex: Textures): World {
   const light = makeLight(map);
-  const names = ['wall', 'floor', 'ceil', 'yard', 'wood', 'metal', 'cabinet', 'concrete', 'cloth', 'dark', 'glass', 'blood'] as const;
+  const names = ['wall', 'floor', 'ceil', 'yard', 'wood', 'metal', 'cabinet', 'concrete', 'cloth', 'dark', 'glass', 'blood', 'board', 'paper', 'cork', 'red'] as const;
   const B = Object.fromEntries(names.map((n) => [n, new GeoBuilder(light)])) as Record<(typeof names)[number], GeoBuilder>;
   const glow: { x: number; y: number; z: number; sx: number; sy: number; sz: number; color: THREE.Color }[] = [];
   const mats: Record<string, THREE.Material> = {
@@ -17,6 +18,8 @@ export function buildWorld(map: GameMap, tex: Textures): World {
     wood: bakedMat({ map: tex.wood }), metal: bakedMat({ map: tex.metal }), cabinet: bakedMat({ map: tex.metal, color: 0xb9b4a2 }),
     concrete: bakedMat({ map: tex.concrete }), cloth: bakedMat({ map: tex.cloth }), dark: bakedMat({ map: tex.wood, color: 0x2a2623 }),
     glass: bakedMat({ map: tex.glass, transparent: true, alphaTest: 0.3, polygonOffset: true, polygonOffsetFactor: -2 }),
+    board: bakedMat({ map: tex.concrete, color: 0x3d5a46 }), paper: bakedMat({ map: tex.ceil, color: 0xcfc6ad }),
+    cork: bakedMat({ map: tex.wood, color: 0xa8774a }), red: bakedMat({ map: tex.metal, color: 0x9a2a1e }),
     blood: bakedMat({ map: tex.blood, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }),
   };
   const yardId = map.zones.find((z) => z.kind === 'yard')!.id;
@@ -88,6 +91,7 @@ export function buildWorld(map: GameMap, tex: Textures): World {
   }
   // furniture (search containers are dynamic now: objects/containers.ts); rubble stays here
   buildFurniture(map, B, rng(4242));
+  buildDecor(map, B, rng(5151));
   const R = rng(4242);
   for (const p of map.props) {
     const x = p.cx + 0.5, z = p.cz + 0.5, y = p.level * H;
