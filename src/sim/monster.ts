@@ -195,7 +195,7 @@ export class Monster {
   private directorPush() {
     const g = this.g, p = g.player;
     for (let tries = 0; tries < 30; tries++) {
-      const a = g.R.range(0, 6.28), r = g.R.range(8, 16), x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, y = levelOf(p.y) * H;
+      const a = g.R.range(0, 6.28), r = g.R.range(10, 20), x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, y = levelOf(p.y) * H;
       if (g.nav.node(x, z, y) < 0 || g.nav.cost(g.nav.node(x, z, y)) === Infinity) continue;
       if (g.nav.los({ x, y, z }, p)) continue;
       if (this.goTo(x, z, y) && this.path.length) { if (this.state !== 'patrol') this.set('patrol'); return; }
@@ -256,7 +256,7 @@ export class Monster {
     if (this.chasing || ['windup', 'recover', 'breaking', 'stunned', 'dropping'].includes(this.state)) return;
     const lvl = levelOf(p.y), zid = zoneAt(g.map, p.x, p.z, p.y), zone = zid >= 0 ? g.map.zones[zid] : null;
     const spots = zone && zone.kind === 'room' ? zone.doors.filter((d) => Math.hypot(d.ox + 0.5 - p.x, d.oz + 0.5 - p.z) >= 2.5) : [];
-    const lockers = g.map.lockers.filter((l) => { if (l.level !== lvl) return false; const d = Math.hypot(l.cx + 0.5 + l.dx - p.x, l.cz + 0.5 + l.dz - p.z); return d >= 3.5 && d <= 14; })
+    const lockers = g.map.lockers.filter((l) => { if (l.level !== lvl) return false; const d = Math.hypot(l.cx + 0.5 + l.dx - p.x, l.cz + 0.5 + l.dz - p.z); return d >= 3.5 && d <= 18; })
       .sort((a, b) => Math.hypot(a.cx - p.x, a.cz - p.z) - Math.hypot(b.cx - p.x, b.cz - p.z));
     const useCeiling = spots.length > 0 && (lockers.length === 0 || g.R.next() < 0.5);
     if (useCeiling) {

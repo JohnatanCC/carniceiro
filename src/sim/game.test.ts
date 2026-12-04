@@ -55,7 +55,7 @@ describe('jogador', () => {
     expect(g.prompt).toBe('Tranca destruída');
   });
   it('saída: recusa com menos de 3 chaves, abre com 3 depois de 3 s', () => {
-    const g = quiet(); g.player.x = 23.5; g.player.z = 44.0; g.player.yaw = Math.PI;
+    const g = quiet(); g.player.x = g.map.exit.x; g.player.z = g.map.exit.z - 0.5; g.player.yaw = Math.PI;
     g.player.keys = 2; run(g, 5, { interact: true }); expect(g.status).toBe('playing');
     g.player.keys = 3; run(g, 2.9, { interact: true }); expect(g.status).toBe('playing');
     run(g, 0.2, { interact: true }); expect(g.status).toBe('escaped');
@@ -78,31 +78,43 @@ describe('jogador', () => {
   });
   it('vidro: andar faz barulho de 28 m, agachado não', () => {
     const g = quiet(); const heard: number[] = []; g.monster.hear = (n) => { heard.push(n.radius); };
-    g.player.x = 10.5; g.player.z = 18.5; g.player.yaw = 0;
+    g.player.x = 12.5; g.player.z = 19.5; g.player.yaw = 0; // vidro no corredor da escada noroeste
     run(g, 2, { mz: 1, sneak: true }); expect(heard).not.toContain(28);
-    g.player.z = 18.5; run(g, 1.5, { mz: 1 }); expect(heard).toContain(28);
+    g.player.z = 19.5; run(g, 1.5, { mz: 1 }); expect(heard).toContain(28);
   });
   it('barricada: derrubar bloqueia o corredor, pular atravessa, parede segura o jogador', () => {
-    const g = quiet(); const pl = g.map.pallets[0];
-    g.player.x = 18.4; g.player.z = 10.5; face(g, 19.5, 10.5);
+    const g = quiet(); const pl = g.map.pallets.find((q) => q.level === 0 && q.alongX)!; const [cx, cz] = pl.cells[0];
+    g.player.x = cx + 0.5; g.player.z = cz - 0.6; face(g, cx + 0.5, cz + 0.5);
     g.update(0.05, { ...noInput(), yaw: g.player.yaw, interact: true, interactPressed: true });
-    expect(pl.state).toBe('down'); expect(g.map.block[0][idx(19, 10)]).toBe(B_PALLET);
-    run(g, 2, { mz: 1, run: true }); expect(g.player.x).toBeLessThan(19);
+    expect(pl.state).toBe('down'); expect(g.map.block[0][idx(cx, cz)]).toBe(B_PALLET);
+    run(g, 2, { mz: 1, run: true }); expect(g.player.z).toBeLessThan(cz);
     g.update(0.05, { ...noInput(), yaw: g.player.yaw, interact: true, interactPressed: true });
-    run(g, 1, {}); expect(g.player.x).toBeGreaterThan(20);
+    run(g, 1, {}); expect(g.player.z).toBeGreaterThan(cz + 1);
+  });
+  it('derrubar barricada com o jogador em cima empurra para um lado livre', () => {
+    for (const pl of quiet().map.pallets) {
+      const g = quiet(); const p = g.map.pallets[pl.id], [cx, cz] = p.cells[1];
+      g.player.x = cx + 0.5; g.player.z = cz + 0.5; g.player.y = p.level * H; g.player.yaw = 0;
+      g.update(0.05, { ...noInput(), yaw: 0, interact: true, interactPressed: true });
+      if (p.state !== 'down') { (g as unknown as { dropPallet(q: typeof p): void }).dropPallet(p); }
+      expect(surface(g.map, g.player.x, g.player.z, g.player.y), `barricada ${p.id}`).not.toBeNull();
+      expect(g.map.block[p.level][idx(Math.floor(g.player.x), Math.floor(g.player.z))], `barricada ${p.id}`).not.toBe(B_PALLET);
+    }
   });
   it('janela: pular leva ao outro lado', () => {
-    const g = quiet(); g.player.x = 36.4; g.player.z = 31.5; face(g, 37.5, 31.5);
+    const g = quiet(); const w = g.map.windows.find((q) => q.level === 0 && q.passX)!;
+    g.player.x = w.cx - 0.6; g.player.z = w.cz + 0.5; face(g, w.cx + 0.5, w.cz + 0.5);
     g.update(0.05, { ...noInput(), yaw: g.player.yaw, interact: true, interactPressed: true });
-    run(g, 1, {}); expect(g.player.x).toBeGreaterThan(38);
+    run(g, 1, {}); expect(g.player.x).toBeGreaterThan(w.cx + 1);
   });
   it('nunca atravessa parede nem sobe degrau impossível', () => {
     const g = quiet();
     for (let k = 0; k < 40; k++) { const yaw = k * 1.3; run(g, 3, { mz: 1, run: true, yaw }); expect(surface(g.map, g.player.x, g.player.z, g.player.y)).not.toBeNull(); }
   });
   it('sobe a escada sudeste andando', () => {
-    const g = quiet(); g.player.x = 38.5; g.player.z = 43.5; g.player.y = 0.25;
+    const g = quiet(); const r = g.map.ramps[1]; g.player.x = r.x0 - 0.5; g.player.z = r.z0 + 0.5; g.player.y = 0;
     run(g, 4, { mz: 1, run: true, yaw: -Math.PI / 2 });
+    expect(r.rise).toBe(1);
     expect(g.player.y).toBeGreaterThan(H - 0.4);
   });
   it('morto ou em fuga: comandos são ignorados', () => {

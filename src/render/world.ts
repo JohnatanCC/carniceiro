@@ -79,6 +79,7 @@ export function buildWorld(map: GameMap, tex: Textures): World {
       case 'bed': B.metal.box(x, y + 0.3, z, 0.95, 0.08, 0.98); B.cloth.box(x, y + 0.45, z, 0.9, 0.22, 0.95); break;
       case 'piano': B.dark.box(x, y + 0.6, z, 1.0, 1.2, 0.75); B.cloth.box(x, y + 0.78, z + 0.42, 0.96, 0.05, 0.16); break;
       case 'bench': B.wood.box(x, y + 0.42, z, 1.0, 0.07, 0.42); B.dark.box(x, y + 0.2, z, 0.9, 0.4, 0.06); break;
+      case 'pillar': B.concrete.box(x, y + CEIL / 2, z, 0.9, CEIL, 0.9); B.dark.box(x, y + 0.08, z, 1.0, 0.16, 1.0); break;
       case 'rubble':
         for (let k = 0; k < 5; k++) { const s = R.range(0.3, 0.75); B.concrete.box(x + R.range(-0.3, 0.3), y + s * 0.4 + R.range(0, 0.9), z + R.range(-0.3, 0.3), s, s * R.range(0.5, 1.1), s * R.range(0.6, 1.2), R.range(0, 3)); }
         B.concrete.box(x, y + 1.5, z, 1.02, 3.0 + R.range(0, 0.4), 1.02, 0, 0.7);
