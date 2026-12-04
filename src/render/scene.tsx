@@ -6,7 +6,7 @@ import type { Controls } from '../controls';
 import type { AudioEngine } from '../audio';
 import { makeTextures } from './textures';
 import { buildWorld } from './world';
-import { Dynamic } from './dynamic';
+import { Dynamic } from './objects';
 import { MonsterView } from './carniceiro';
 import { FogView } from './fogView';
 
@@ -18,7 +18,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
   const { scene, camera, gl } = useThree();
   const rig = useRef<Rig | null>(null);
   useEffect(() => {
-    const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex);
+    const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex);
     scene.background = new THREE.Color(FOG); scene.fog = new THREE.FogExp2(FOG, 0.095);
     const spot = new THREE.SpotLight(0xfff0d8, 34, 24, 0.5, 0.85, 1.6); spot.position.set(0.22, -0.18, 0.05); spot.target.position.set(0.02, -0.06, -1);
     const near = new THREE.PointLight(0xaab4bd, 0.35, 4.5, 2);
@@ -29,7 +29,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     (window as unknown as Record<string, unknown>).__dbg = { game, controls, scene, camera, gl, rig };
     return () => {
       scene.remove(world.group, dyn.group, mv.group, fog.group, camera); camera.remove(spot, spot.target, near);
-      world.dispose(); mv.dispose(); Object.values(tex).forEach((t) => t.dispose()); audio.stopAllLoops(); audio.chaseEnd(0.3); rig.current = null;
+      world.dispose(); dyn.dispose(); mv.dispose(); Object.values(tex).forEach((t) => t.dispose()); audio.stopAllLoops(); audio.chaseEnd(0.3); rig.current = null;
     };
   }, [game, scene, camera, gl, controls, audio]);
 
@@ -43,14 +43,14 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     const pos = (e: GameEvent, up = 1): [number, number, number] => [e.x ?? p.x, (e.y ?? p.y) + up, e.z ?? p.z];
     const rnd = (a: number, b: number) => a + Math.random() * (b - a);
     for (const e of game.events) {
-      r.mv.onEvent(e);
+      r.mv.onEvent(e); r.dyn.onEvent(e);
       switch (e.type) {
         case 'step': audio.play('step', null, e.kind === 'sneak' ? 0.1 : e.kind === 'run' ? 0.5 : 0.28, rnd(0.9, 1.12)); break;
         case 'glass': audio.play('glass', null, 0.9, rnd(0.9, 1.1)); break;
         case 'mstep': audio.play('mstep', pos(e, 0.3), 1.1, rnd(0.85, 1.05)); break;
-        case 'lockerShake': audio.play('locker_shake', pos(e), 1.3); r.dyn.shake(e.id!, 0.9, 0.05); break;
-        case 'lockStruggle': audio.play('lock_struggle', pos(e), 1.4); r.dyn.shake(e.id!, 3.0, 0.09); break;
-        case 'lockerBurst': audio.play('locker_burst', pos(e), 1.5); audio.play('scream2', pos(e), 1.1); r.dyn.shake(e.id!, 0.5, 0.16); break;
+        case 'lockerShake': audio.play('locker_shake', pos(e), 1.3); break;
+        case 'lockStruggle': audio.play('lock_struggle', pos(e), 1.4); break;
+        case 'lockerBurst': audio.play('locker_burst', pos(e), 1.5); audio.play('scream2', pos(e), 1.1); break;
         case 'lockBreak': audio.play('lock_break', pos(e), 1.2); break;
         case 'lockPlace': audio.play('lock_place', null, 0.8); break;
         case 'growlStart': audio.loop('growl', 'growl', pos(e), 1.5); break;
@@ -91,7 +91,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     camera.rotation.set(controls.pitch + (Math.random() - 0.5) * sh, controls.yaw + (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh * 0.6);
     camera.position.set(p.x + (Math.random() - 0.5) * sh * 0.4, p.y + r.eye + r.bob + lift, p.z + (Math.random() - 0.5) * sh * 0.4);
     const fx = -Math.sin(controls.yaw), fz = -Math.cos(controls.yaw);
-    r.mv.update(dt, m, camera, dead); r.dyn.update(dt);
+    r.mv.update(dt, m, camera, dead); r.dyn.update(dt, camera);
     r.fog.update(dt, camera, p.y, controls.flashlight, new THREE.Vector3(fx, 0, fz));
     r.spot.intensity = controls.flashlight ? 34 * (0.94 + Math.random() * 0.06) : 0;
     // audio

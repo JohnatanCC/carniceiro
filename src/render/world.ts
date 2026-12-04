@@ -87,11 +87,6 @@ export function buildWorld(map: GameMap, tex: Textures): World {
         break;
     }
   }
-  for (const c of map.containers) {
-    const x = c.cx + 0.5, z = c.cz + 0.5, y = c.level * H;
-    if (c.kind === 'gaveta') { B.wood.box(x, y + 0.42, z, 0.9, 0.84, 0.9); B.dark.box(x, y + 0.86, z, 0.96, 0.05, 0.96); }
-    else B.cabinet.box(x, y + 0.9, z, 0.9, 1.8, 0.9);
-  }
   // lamps: fixture + glow
   for (const L of map.lamps) {
     if (L.y > 4 && L.level === 0) { B.dark.box(L.x, 2.1, L.z, 0.12, 4.2, 0.12); glow.push({ x: L.x, y: L.y, z: L.z, sx: 0.4, sy: 0.18, sz: 0.4, color: new THREE.Color(L.color[0], L.color[1], L.color[2]) }); }
