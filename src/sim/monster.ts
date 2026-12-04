@@ -45,7 +45,10 @@ export class Monster {
   avoidingPallet(): number { return this.avoidT > 0 ? this.avoidPallet : -1; }
   private avoidArg() { const pl = this.avoidT > 0 ? this.g.map.pallets[this.avoidPallet] : undefined; return pl && pl.state === 'down' ? { level: pl.level, cells: pl.cells } : undefined; }
   private goTo(x: number, z: number, y: number): boolean {
-    const path = this.g.nav.findPath({ x: this.x, y: this.y, z: this.z }, { x, y, z }, this.avoidArg());
+    const from = { x: this.x, y: this.y, z: this.z }, avoid = this.avoidArg();
+    let path = this.g.nav.findPath(from, { x, y, z }, avoid);
+    // the way around got cut off: drop the go-around and take the direct route (he will break the barricade)
+    if (!path && avoid) { this.avoidT = 0; path = this.g.nav.findPath(from, { x, y, z }); }
     this.path = path ?? [];
     return path !== null;
   }

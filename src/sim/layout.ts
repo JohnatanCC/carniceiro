@@ -19,7 +19,8 @@ export interface LayoutDef {
   infirmaryMedkit: [level: number, cx: number, cz: number];
 }
 
-export const WARM: [number, number, number] = [1, 0.9, 0.72], COLD: [number, number, number] = [0.72, 0.85, 1];
+import { WARM, COLD } from './colors';
+export { WARM, COLD };
 const LAMP_POWER = 0.7;
 const PROPS: Record<string, string> = { k: 'desk', t: 'table', s: 'shelf', b: 'bench', B: 'bed', p: 'piano', o: 'pillar' };
 const FLOORISH = new Set(['.', 'D', 'g', '*', '+']);
@@ -94,6 +95,16 @@ export function parseLayout(def: LayoutDef): GameMap {
       const cells: [number, number][] = alongX ? [[x, z], [x + 1, z]] : [[x, z], [x, z + 1]];
       map.pallets.push({ id: map.pallets.length, level, cells, alongX, state: 'up' });
     }
+  }
+  // every P cell belongs to exactly one 2-cell barricade (catches L and T shapes)
+  const claimed = new Set<string>();
+  for (const pl of map.pallets) for (const [x, z] of pl.cells) {
+    const k = `${pl.level},${x},${z}`;
+    if (claimed.has(k)) throw new Error(`layout: barricadas se cruzam no andar ${pl.level}, linha ${z}, coluna ${x}`);
+    claimed.add(k);
+  }
+  for (let level = 0; level < 2; level++) for (let z = 0; z < W; z++) for (let x = 0; x < W; x++) {
+    if (ch(level, x, z) === 'P' && !claimed.has(`${level},${x},${z}`)) throw new Error(`layout: barricada precisa de 2 células em linha (andar ${level}, linha ${z}, coluna ${x})`);
   }
   // zones
   for (const d of def.zones) {

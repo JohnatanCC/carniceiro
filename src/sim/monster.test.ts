@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Game, noInput } from './game';
-import { zoneAt } from './map';
+import { zoneAt, B_RUBBLE } from './map';
 import { LOCKER_MAX } from './monster';
 
 const mk = (seed = 1) => new Game(seed, { skillChecks: false });
@@ -117,6 +117,12 @@ describe('Carniceiro', () => {
       const { g, pl } = setup(); tick(g, 0.5); expect(g.monster.chasing).toBe(true);
       g.monster.palletRounds.set(pl.id, 2); at(g.player, M(g, 'longe2')); tick(g, 6);
       expect(g.monster.chasing).toBe(false); expect(g.monster.palletRounds.size).toBe(0);
+    });
+    it('volta fechada no meio do contorno: ele não congela, volta a quebrar', () => {
+      const { g, pl, cz } = setup(); tick(g, 0.6); expect(g.monster.avoidingPallet()).toBe(pl.id);
+      for (let x = 16; x <= 21; x++) g.map.block[0][x + (cz + 2) * 64] = B_RUBBLE; // fecha o caminho em volta do bloco
+      let broke = false; tick(g, 1.5, () => { if (g.monster.state === 'breaking') broke = true; });
+      expect(broke).toBe(true);
     });
     it('jogador pula para o lado dele: ele decide de novo', () => {
       const { g, pl, cx, cz } = setup(); tick(g, 0.6); expect(g.monster.avoidingPallet()).toBe(pl.id);

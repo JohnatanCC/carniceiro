@@ -1,5 +1,5 @@
 import type { LayoutDef } from './layout';
-import { COLD } from './layout';
+import { COLD } from './colors';
 
 /*
  * A escola, desenhada em texto: 64×64 células de 1 m por andar. Linha = z (norte em cima), coluna = x.

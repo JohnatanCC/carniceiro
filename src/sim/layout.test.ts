@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseLayout, LayoutDef } from './layout';
 import { W, H, rampHeight, Ramp } from './map';
+import { ESCOLA } from './layoutData';
 
 /** Pads a small sketch with walls up to the full W×W grid. */
 const pad = (rows: string[]): string[] => {
@@ -67,6 +68,14 @@ describe('parseLayout', () => {
     const s = [...SKETCH]; s[6] = '#...PPP..#';
     expect(() => parseLayout(def(s))).toThrow(/barricada/);
   });
+  it('barricada em L dá erro', () => {
+    const s = [...SKETCH]; s[6] = '#...PP...#'; s[7] = '#..W.P...#';
+    expect(() => parseLayout(def(s))).toThrow(/barricada/);
+  });
+  it('barricada em T dá erro', () => {
+    const s = [...SKETCH]; s[6] = '#....P...#'; s[7] = '#..WPP...#';
+    expect(() => parseLayout(def(s))).toThrow(/barricada/);
+  });
   it('armário sem chão na frente dá erro', () => {
     const s = [...SKETCH]; s[8] = '##########L';
     expect(() => parseLayout(def(s))).toThrow(/armário/);
@@ -78,4 +87,10 @@ describe('rampHeight', () => {
   const up: Ramp = { x0: 38, z0: 43, x1: 44, z1: 44, rise: 1, closeZ: 43 };
   it('rampa que desce em X', () => { expect(rampHeight(down, 1)).toBeCloseTo(H); expect(rampHeight(down, 8)).toBeCloseTo(0); });
   it('rampa que sobe em X', () => { expect(rampHeight(up, 38)).toBeCloseTo(0); expect(rampHeight(up, 45)).toBeCloseTo(H); });
+});
+
+describe('ordem de carregamento', () => {
+  it('carregar layout.ts antes da planta não perde a cor da luz do pátio', () => {
+    expect(ESCOLA.extraLamps![0].color).toEqual([0.72, 0.85, 1]);
+  });
 });

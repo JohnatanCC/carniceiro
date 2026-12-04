@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Game, noInput, Input } from './game';
+import { Game, noInput, Input, RADIUS } from './game';
 import { H, surface, idx, B_PALLET } from './map';
 
 const quiet = (seed = 1) => { const g = new Game(seed, { skillChecks: false }); g.monster.update = () => {}; g.monster.hear = () => {}; return g; };
@@ -99,6 +99,22 @@ describe('jogador', () => {
       if (p.state !== 'down') { (g as unknown as { dropPallet(q: typeof p): void }).dropPallet(p); }
       expect(surface(g.map, g.player.x, g.player.z, g.player.y), `barricada ${p.id}`).not.toBeNull();
       expect(g.map.block[p.level][idx(Math.floor(g.player.x), Math.floor(g.player.z))], `barricada ${p.id}`).not.toBe(B_PALLET);
+    }
+  });
+  it('barricada cai na beirada do corpo (centro 0,1 m fora): o jogador não fica preso', () => {
+    for (const pl of quiet().map.pallets) for (const side of [-1, 1]) {
+      const g = quiet(); const p = g.map.pallets[pl.id], [cx, cz] = p.cells[0], y = p.level * H;
+      // centro do jogador 0,1 m fora da célula, do lado `side`
+      if (p.alongX) { g.player.x = cx + 0.5; g.player.z = side < 0 ? cz - 0.1 : cz + 1.1; }
+      else { g.player.z = cz + 0.5; g.player.x = side < 0 ? cx - 0.1 : cx + 1.1; }
+      g.player.y = y; (g as unknown as { dropPallet(q: typeof p): void }).dropPallet(p);
+      const pp = g.player, tag = `barricada ${p.id} lado ${side}`;
+      for (const [ax, az] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) expect(surface(g.map, pp.x + ax * RADIUS, pp.z + az * RADIUS, pp.y), tag).not.toBeNull();
+      const x0 = pp.x, z0 = pp.z;
+      // anda para longe da barricada por 1 s
+      const away = p.alongX ? (side < 0 ? 0 : Math.PI) : (side < 0 ? Math.PI / 2 : -Math.PI / 2);
+      run(g, 1, { mz: 1, yaw: away });
+      expect(Math.hypot(pp.x - x0, pp.z - z0), tag).toBeGreaterThan(0.5);
     }
   });
   describe('deslize nas quinas', () => {

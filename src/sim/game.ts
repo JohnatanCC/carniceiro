@@ -239,7 +239,13 @@ export class Game {
       if (pl.alongX) { if (Math.floor(e.z) === c0z) e.z = e.z < c0z + 0.5 ? c0z - margin : c0z + 1 + margin; }
       else if (Math.floor(e.x) === c0x) e.x = e.x < c0x + 0.5 ? c0x - margin : c0x + 1 + margin;
     };
-    if (pl.cells.some(([cx, cz]) => cx === Math.floor(p.x) && cz === Math.floor(p.z))) push(p, RADIUS + 0.02);
+    // the player's body (not only its centre) overlapping the fallen barricade is pushed to the nearer side
+    const xs = pl.cells.map(([cx]) => cx), zs = pl.cells.map(([, cz]) => cz);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs) + 1, z0 = Math.min(...zs), z1 = Math.max(...zs) + 1;
+    if (p.x > x0 - RADIUS && p.x < x1 + RADIUS && p.z > z0 - RADIUS && p.z < z1 + RADIUS) {
+      if (pl.alongX) p.z = p.z < c0z + 0.5 ? c0z - RADIUS - 0.02 : c0z + 1 + RADIUS + 0.02;
+      else p.x = p.x < c0x + 0.5 ? c0x - RADIUS - 0.02 : c0x + 1 + RADIUS + 0.02;
+    }
     const mo = this.monster;
     if (levelOf(mo.y) === pl.level && pl.cells.some(([cx, cz]) => Math.hypot(cx + 0.5 - mo.x, cz + 0.5 - mo.z) < 1.2)) { push(mo, 0.5); mo.stun(2); }
     const mid = pl.cells[1] ?? pl.cells[0];
