@@ -1,4 +1,4 @@
-import { GameMap, buildMap, surface, levelOf, idx, H, B_NONE, B_PALLET, Container, Locker, Pallet, WindowV } from './map';
+import { GameMap, buildMap, surface, levelOf, idx, H, STEP, FLOOR, B_NONE, B_PALLET, Container, Locker, Pallet, WindowV } from './map';
 import { Nav } from './nav';
 import { rng, Rng } from './rng';
 import { Monster } from './monster';
@@ -53,9 +53,17 @@ export class Game {
     if (this.status === 'playing') this.monster.update(dt);
   }
 
+  /**
+   * The centre has ground at the player's height, and so does each corner of his body, except that on a stair
+   * ramp a corner may hang over the lower floor beside it (else hugging the side of a ramp traps him once he is
+   * higher than one step above that floor).
+   */
   private canStand(x: number, z: number): boolean {
     const y = this.player.y, m = this.map;
-    return surface(m, x - RADIUS, z - RADIUS, y) !== null && surface(m, x + RADIUS, z - RADIUS, y) !== null && surface(m, x - RADIUS, z + RADIUS, y) !== null && surface(m, x + RADIUS, z + RADIUS, y) !== null;
+    if (surface(m, x, z, y) === null) return false;
+    const onRamp = m.ramp[idx(Math.floor(x), Math.floor(z))] !== 0;
+    const corner = (cx: number, cz: number) => surface(m, cx, cz, y) !== null || (onRamp && overhangs(m, cx, cz, y));
+    return corner(x - RADIUS, z - RADIUS) && corner(x + RADIUS, z - RADIUS) && corner(x - RADIUS, z + RADIUS) && corner(x + RADIUS, z + RADIUS);
   }
   private updatePlayer(dt: number, input: Input) {
     const p = this.player;
@@ -296,4 +304,12 @@ export class Game {
     if ((n >= 2 && p.hp <= 2) || p.hp - n <= 0) { p.hp = 0; this.status = 'dead'; this.emit('death'); return; }
     p.hp -= n; p.boost = 1.8; p.invuln = 1.2; this.emit('hit');
   }
+}
+
+/** (x,z) is clear flat floor lower than y by more than a step: a body standing higher may hang over it. */
+function overhangs(m: GameMap, x: number, z: number, y: number): boolean {
+  const i = idx(Math.floor(x), Math.floor(z));
+  if (m.ramp[i]) return false;
+  for (const l of [0, 1]) if (m.cells[l][i] === FLOOR && m.block[l][i] === B_NONE && l * H < y - STEP) return true;
+  return false;
 }
