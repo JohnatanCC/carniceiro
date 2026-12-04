@@ -3,6 +3,7 @@ import { GameMap, H, W, CEIL, idx, isOpen, rampHeight } from '../sim/map';
 import { rng } from '../sim/rng';
 import { GeoBuilder, bakedMat, makeLight, LightFn, V3 } from './builder';
 import { Textures } from './textures';
+import { buildFurniture } from './furniture';
 
 export interface World { group: THREE.Group; light: LightFn; mats: Record<string, THREE.Material>; dispose(): void }
 
@@ -68,18 +69,12 @@ export function buildWorld(map: GameMap, tex: Textures): World {
     const [ra, rb] = r.rise === -1 ? [r.x0 + 1.2, r.x1 + 1] : [r.x0, r.x1 - 0.2];
     B.dark.box((ra + rb) / 2, H + 0.5, edgeZ, rb - ra, 1.0, 0.08);
   }
-  // furniture and containers
+  // furniture (search containers are dynamic now: objects/containers.ts); rubble stays here
+  buildFurniture(map, B, rng(4242));
   const R = rng(4242);
   for (const p of map.props) {
     const x = p.cx + 0.5, z = p.cz + 0.5, y = p.level * H;
     switch (p.kind) {
-      case 'desk': B.wood.box(x, y + 0.72, z, 0.72, 0.05, 0.5, R.range(-0.25, 0.25)); B.dark.box(x, y + 0.36, z, 0.6, 0.7, 0.04, R.range(-0.2, 0.2)); B.dark.box(x, y + 0.24, z + 0.42, 0.36, 0.46, 0.36, R.range(-0.5, 0.5)); break;
-      case 'table': B.wood.box(x, y + 0.78, z, 1.0, 0.07, 0.96); B.dark.box(x, y + 0.38, z, 0.9, 0.76, 0.06); break;
-      case 'shelf': B.wood.box(x, y + 1.05, z, 0.5, 2.1, 1.0); for (const h of [0.5, 1.0, 1.5]) B.cloth.box(x, y + h + 0.12, z, 0.56, 0.22, 0.9); break;
-      case 'bed': B.metal.box(x, y + 0.3, z, 0.95, 0.08, 0.98); B.cloth.box(x, y + 0.45, z, 0.9, 0.22, 0.95); break;
-      case 'piano': B.dark.box(x, y + 0.6, z, 1.0, 1.2, 0.75); B.cloth.box(x, y + 0.78, z + 0.42, 0.96, 0.05, 0.16); break;
-      case 'bench': B.wood.box(x, y + 0.42, z, 1.0, 0.07, 0.42); B.dark.box(x, y + 0.2, z, 0.9, 0.4, 0.06); break;
-      case 'pillar': B.concrete.box(x, y + CEIL / 2, z, 0.9, CEIL, 0.9); B.dark.box(x, y + 0.08, z, 1.0, 0.16, 1.0); break;
       case 'rubble':
         for (let k = 0; k < 5; k++) { const s = R.range(0.3, 0.75); B.concrete.box(x + R.range(-0.3, 0.3), y + s * 0.4 + R.range(0, 0.9), z + R.range(-0.3, 0.3), s, s * R.range(0.5, 1.1), s * R.range(0.6, 1.2), R.range(0, 3)); }
         B.concrete.box(x, y + 1.5, z, 1.02, 3.0 + R.range(0, 0.4), 1.02, 0, 0.7);
