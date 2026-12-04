@@ -49,6 +49,7 @@ export default function App() {
             <li><b>E</b> procurar, trancar armário, derrubar ou pular barricada, pular janela</li>
             <li><b>Q</b> ou botão direito: curar com o kit médico · <b>Espaço</b> teste de perícia</li>
             <li><b>F</b> lanterna · <b>Esc</b> pausar</li>
+            <li>Mãos nas paredes e no chão: passe agachado ou segure a lanterna nelas</li>
           </ul>
           <p className="tip">Armário que treme: ele entrou. Névoa e rosnado: ele está lá dentro. Use fones de ouvido.</p>
           <button onClick={start}>Entrar na escola</button>

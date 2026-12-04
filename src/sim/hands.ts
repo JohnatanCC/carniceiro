@@ -7,7 +7,7 @@ export const HAND_COUNT = 6, MAX_SPOTS = 20, SPOT_GAP = 4, SAFE_R = 8;
 export const GRAB_R = 0.8, EMERGE_R = 4, SCRATCH_R = 6, LIGHT_R = 6, LIGHT_TIME = 1.5, LIGHT_COS = 0.9;
 export const GONE_TIME = 25, REGROW_TIME = 5, RETRACT_TIME = 0.6, HOLD = 1, HOLD_RUN = 1.4, NOISE_R = 30;
 /** distance from the wall face of a wall hand (m) */
-const WALL_OFF = 0.35;
+export const WALL_OFF = 0.35;
 
 export interface Spot { level: number; x: number; z: number; mount: 'wall' | 'floor'; nx: number; nz: number }
 export type HandState = 'hidden' | 'emerging' | 'grab' | 'retract' | 'gone';

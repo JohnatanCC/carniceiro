@@ -30,6 +30,9 @@ export class AudioEngine {
         this.buf.set(n, await ctx.decodeAudioData(await r.arrayBuffer()));
       } catch { /* som ausente: o jogo segue sem ele */ }
     }));
+    // A Mão has no recorded sounds: build them here
+    if (!this.buf.has('hand_scratch')) this.buf.set('hand_scratch', scratchBuffer(ctx));
+    if (!this.buf.has('hand_grab')) this.buf.set('hand_grab', grabBuffer(ctx));
     this.ready = true;
     this.startAmbient();
   }
@@ -107,4 +110,33 @@ export class AudioEngine {
     c.gain.gain.cancelScheduledValues(ctx.currentTime); c.gain.gain.setValueAtTime(c.gain.gain.value, ctx.currentTime);
     c.gain.gain.linearRampToValueAtTime(0, ctx.currentTime + fade); c.src.stop(ctx.currentTime + fade + 0.1);
   }
+}
+
+/** Nails on plaster: a few short bright bursts of noise. */
+function scratchBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const sr = ctx.sampleRate, b = ctx.createBuffer(1, Math.floor(sr * 0.9), sr), d = b.getChannelData(0);
+  let last = 0;
+  for (let k = 0; k < 6; k++) {
+    const start = Math.floor(sr * (0.03 + k * 0.13 + Math.random() * 0.04)), len = Math.floor(sr * (0.04 + Math.random() * 0.05));
+    for (let i = 0; i < len && start + i < d.length; i++) {
+      const n = Math.random() * 2 - 1, hi = n - last; last = n; // differentiated noise: brighter, scratchier
+      const env = Math.sin((Math.PI * i) / len) * (0.5 + 0.5 * Math.random());
+      d[start + i] += hi * env * 0.35;
+    }
+  }
+  return b;
+}
+/** A thud, a wet squelch and a crack: the grab. */
+function grabBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const sr = ctx.sampleRate, b = ctx.createBuffer(1, Math.floor(sr * 0.8), sr), d = b.getChannelData(0);
+  let lp = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr;
+    const thud = Math.sin(2 * Math.PI * (70 - 30 * t) * t) * Math.exp(-t * 9);
+    lp += ((Math.random() * 2 - 1) - lp) * 0.08;
+    const squelch = lp * 2.2 * Math.exp(-t * 5) * (0.6 + 0.4 * Math.sin(t * 60));
+    const crack = t < 0.03 ? (Math.random() * 2 - 1) * (1 - t / 0.03) : 0;
+    d[i] = Math.max(-1, Math.min(1, thud * 0.8 + squelch + crack * 0.7));
+  }
+  return b;
 }
