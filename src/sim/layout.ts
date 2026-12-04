@@ -1,0 +1,120 @@
+import {
+  GameMap, Lamp, Ramp, Zone, ZoneKind, W, H, CEIL, FLOOR, VOID, SOLID, idx,
+  B_NONE, B_LOCKER, B_CONTAINER, B_PROP, B_RUBBLE, B_WINDOW, B_TALL,
+} from './map';
+
+export interface ZoneDef { level: number; name: string; kind: ZoneKind; type: string; x0: number; z0: number; x1: number; z1: number }
+export interface LayoutDef {
+  /** one string per row (z), one char per cell (x); W×W per floor */
+  floors: [string[], string[]];
+  zones: ZoneDef[];
+  ramps: Ramp[];
+  marks: Record<string, [level: number, x: number, z: number]>;
+  /** "level,x,z" → lamp power, for lamps that differ from the default */
+  lampPower?: Record<string, number>;
+  extraLamps?: Lamp[];
+  spawn: { x: number; z: number; yaw: number };
+  monsterSpawn: { level: number; x: number; z: number };
+  exit: { x: number; z: number; cx: number; cz: number };
+  infirmaryMedkit: [level: number, cx: number, cz: number];
+}
+
+export const WARM: [number, number, number] = [1, 0.9, 0.72], COLD: [number, number, number] = [0.72, 0.85, 1];
+const LAMP_POWER = 0.7;
+const PROPS: Record<string, string> = { k: 'desk', t: 'table', s: 'shelf', b: 'bench', B: 'bed', p: 'piano', o: 'pillar' };
+const FLOORISH = new Set(['.', 'D', 'g', '*', '+']);
+const KNOWN = new Set(['#', '~', 'R', 'L', 'c', 'C', 'P', 'W', '^', ...FLOORISH, ...Object.keys(PROPS)]);
+const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+/** Builds the map structure (no loot) from the text layout. Throws on malformed layouts. */
+export function parseLayout(def: LayoutDef): GameMap {
+  const N = W * W;
+  const map: GameMap = {
+    cells: [new Uint8Array(N), new Uint8Array(N)], block: [new Uint8Array(N), new Uint8Array(N)],
+    glass: [new Uint8Array(N), new Uint8Array(N)], zoneOf: [new Int16Array(N).fill(-1), new Int16Array(N).fill(-1)],
+    ramp: new Uint8Array(N), ramps: def.ramps.map((r) => ({ ...r })), marks: {}, doorways: [],
+    zones: [], lockers: [], containers: [], pallets: [], windows: [], lamps: [], props: [],
+    spawn: { x: def.spawn.x, z: def.spawn.z, y: 0, yaw: def.spawn.yaw },
+    monsterSpawn: { x: def.monsterSpawn.x, z: def.monsterSpawn.z, y: def.monsterSpawn.level * H },
+    exit: { ...def.exit },
+  };
+  // validate
+  def.floors.forEach((rows, level) => {
+    if (rows.length !== W) throw new Error(`layout: andar ${level} tem ${rows.length} linhas, esperado ${W}`);
+    rows.forEach((row, z) => {
+      if (row.length !== W) throw new Error(`layout: andar ${level}, linha ${z} tem ${row.length} caracteres, esperado ${W}`);
+      for (let x = 0; x < W; x++) if (!KNOWN.has(row[x])) throw new Error(`layout: caractere '${row[x]}' desconhecido no andar ${level}, linha ${z}, coluna ${x}`);
+    });
+  });
+  const ch = (level: number, x: number, z: number) => (x < 0 || z < 0 || x >= W || z >= W ? '#' : def.floors[level][z][x]);
+  // ramps
+  def.ramps.forEach((r, k) => {
+    for (let z = r.z0; z <= r.z1; z++) for (let x = r.x0; x <= r.x1; x++) {
+      map.ramp[idx(x, z)] = k + 1; map.cells[0][idx(x, z)] = VOID; map.cells[1][idx(x, z)] = VOID;
+    }
+  });
+  // cells, blocks and objects
+  for (let level = 0; level < 2; level++) for (let z = 0; z < W; z++) for (let x = 0; x < W; x++) {
+    const c = ch(level, x, z), i = idx(x, z);
+    if (c === '^') { if (!map.ramp[i]) throw new Error(`layout: '^' fora de rampa no andar ${level}, linha ${z}, coluna ${x}`); continue; }
+    if (map.ramp[i]) continue;
+    map.cells[level][i] = c === '#' ? SOLID : c === '~' ? VOID : FLOOR;
+    if (c === 'g') map.glass[level][i] = 1;
+    if (c === 'D') map.doorways.push({ level, cx: x, cz: z });
+    if (c === '*' || c === '+') {
+      const power = def.lampPower?.[`${level},${x},${z}`] ?? LAMP_POWER;
+      map.lamps.push({ level, x: x + 0.5, z: z + 0.5, y: level * H + CEIL - 0.15, color: c === '+' ? COLD : WARM, power });
+    }
+    if (c === 'R') { map.block[level][i] = B_RUBBLE; map.props.push({ level, cx: x, cz: z, kind: 'rubble' }); }
+    if (PROPS[c]) { map.block[level][i] = c === 's' || c === 'o' ? B_TALL : B_PROP; map.props.push({ level, cx: x, cz: z, kind: PROPS[c] }); }
+  }
+  const open = (level: number, x: number, z: number) => x >= 0 && z >= 0 && x < W && z < W && (map.cells[level][idx(x, z)] === FLOOR || map.ramp[idx(x, z)] !== 0);
+  const free = (level: number, x: number, z: number) => FLOORISH.has(ch(level, x, z)) && !map.ramp[idx(x, z)];
+  for (let level = 0; level < 2; level++) for (let z = 0; z < W; z++) for (let x = 0; x < W; x++) {
+    const c = ch(level, x, z), i = idx(x, z);
+    if (c === 'L') {
+      const fronts = DIRS.filter(([dx, dz]) => free(level, x + dx, z + dz));
+      if (!fronts.length) throw new Error(`layout: armário sem chão na frente no andar ${level}, linha ${z}, coluna ${x}`);
+      const [dx, dz] = fronts.find(([fx, fz]) => ch(level, x - fx, z - fz) === '#') ?? fronts[0];
+      map.block[level][i] = B_LOCKER;
+      map.lockers.push({ id: map.lockers.length, level, cx: x, cz: z, dx, dz, locked: false, lockUsed: false });
+    } else if (c === 'c' || c === 'C') {
+      map.block[level][i] = B_CONTAINER;
+      map.containers.push({ id: map.containers.length, level, cx: x, cz: z, kind: c === 'c' ? 'gaveta' : 'armario', loot: null, searched: false, zone: -1 });
+    } else if (c === 'W') {
+      map.block[level][i] = B_WINDOW;
+      map.windows.push({ id: map.windows.length, level, cx: x, cz: z, passX: open(level, x - 1, z) && open(level, x + 1, z) });
+    } else if (c === 'P') {
+      const startX = ch(level, x - 1, z) !== 'P', startZ = ch(level, x, z - 1) !== 'P';
+      if (!startX || !startZ) continue;
+      let lx = 0; while (ch(level, x + lx, z) === 'P') lx++;
+      let lz = 0; while (ch(level, x, z + lz) === 'P') lz++;
+      const alongX = lx >= lz, len = Math.max(lx, lz);
+      if (len !== 2 || (lx > 1 && lz > 1)) throw new Error(`layout: barricada precisa de 2 células em linha (andar ${level}, linha ${z}, coluna ${x})`);
+      const cells: [number, number][] = alongX ? [[x, z], [x + 1, z]] : [[x, z], [x, z + 1]];
+      map.pallets.push({ id: map.pallets.length, level, cells, alongX, state: 'up' });
+    }
+  }
+  // zones
+  for (const d of def.zones) {
+    const z: Zone = { id: map.zones.length, name: d.name, level: d.level, kind: d.kind, type: d.type, x0: d.x0, z0: d.z0, x1: d.x1, z1: d.z1, doors: [], free: [] };
+    map.zones.push(z);
+    for (let cz = d.z0; cz <= d.z1; cz++) for (let cx = d.x0; cx <= d.x1; cx++) if (map.zoneOf[d.level][idx(cx, cz)] < 0) map.zoneOf[d.level][idx(cx, cz)] = z.id;
+    if (d.kind !== 'room' && d.kind !== 'yard') continue;
+    for (let cz = d.z0 - 1; cz <= d.z1 + 1; cz++) for (let cx = d.x0 - 1; cx <= d.x1 + 1; cx++) {
+      const inside = cx >= d.x0 && cx <= d.x1 && cz >= d.z0 && cz <= d.z1;
+      if (inside || ch(d.level, cx, cz) !== 'D') continue;
+      const ox = cx < d.x0 ? cx - 1 : cx > d.x1 ? cx + 1 : cx, oz = cz < d.z0 ? cz - 1 : cz > d.z1 ? cz + 1 : cz;
+      z.doors.push({ cx, cz, ox, oz });
+      map.zoneOf[d.level][idx(cx, cz)] = z.id;
+    }
+  }
+  for (const c of map.containers) c.zone = map.zoneOf[c.level][idx(c.cx, c.cz)];
+  for (const z of map.zones) for (let cz = z.z0; cz <= z.z1; cz++) for (let cx = z.x0; cx <= z.x1; cx++) {
+    const i = idx(cx, cz);
+    if (map.cells[z.level][i] === FLOOR && map.block[z.level][i] === B_NONE && map.zoneOf[z.level][i] === z.id) z.free.push(i);
+  }
+  for (const l of def.extraLamps ?? []) map.lamps.push({ ...l });
+  for (const [name, [level, x, z]] of Object.entries(def.marks)) map.marks[name] = { x: x + 0.5, y: level * H, z: z + 0.5 };
+  return map;
+}

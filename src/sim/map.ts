@@ -13,16 +13,23 @@ export interface Pallet { id: number; level: number; cells: [number, number][]; 
 export interface WindowV { id: number; level: number; cx: number; cz: number; passX: boolean }
 export interface Lamp { level: number; x: number; z: number; y: number; color: [number, number, number]; power: number }
 export interface Prop { level: number; cx: number; cz: number; kind: string }
+/** Stair ramp along X: rise 1 = height 0 at x0 up to H at x1+1; rise -1 = the opposite. closeZ is the z of the under-ramp wall. */
+export interface Ramp { x0: number; z0: number; x1: number; z1: number; rise: 1 | -1; closeZ: number }
 export interface GameMap {
-  cells: Uint8Array[]; block: Uint8Array[]; glass: Uint8Array[]; zoneOf: Int16Array[]; ramp: Uint8Array;
+  cells: Uint8Array[]; block: Uint8Array[]; glass: Uint8Array[]; zoneOf: Int16Array[];
+  /** ramp index + 1 per cell, 0 = no ramp */
+  ramp: Uint8Array; ramps: Ramp[]; marks: Record<string, { x: number; y: number; z: number }>;
+  /** every doorway cell (drawn with a lintel) */
+  doorways: { level: number; cx: number; cz: number }[];
   zones: Zone[]; lockers: Locker[]; containers: Container[]; pallets: Pallet[]; windows: WindowV[]; lamps: Lamp[]; props: Prop[];
   spawn: { x: number; z: number; y: number; yaw: number }; monsterSpawn: { x: number; z: number; y: number };
   exit: { x: number; z: number; cx: number; cz: number };
 }
 export const idx = (cx: number, cz: number) => cx + cz * W;
 export const levelOf = (y: number) => (y > H * 0.5 ? 1 : 0);
-export function rampHeight(kind: number, x: number): number {
-  const h = kind === 1 ? (H * (8 - x)) / 7 : (H * (x - 38)) / 7;
+export function rampHeight(r: Ramp, x: number): number {
+  const len = r.x1 + 1 - r.x0;
+  const h = r.rise === 1 ? (H * (x - r.x0)) / len : (H * (r.x1 + 1 - x)) / len;
   return Math.max(0, Math.min(H, h));
 }
 /** True when the cell is open space on that level (floor or stair ramp). */
@@ -37,7 +44,7 @@ export function surface(map: GameMap, x: number, z: number, y: number): number |
   if (cx < 0 || cz < 0 || cx >= W || cz >= W) return null;
   const i = idx(cx, cz);
   const r = map.ramp[i];
-  if (r) { const h = rampHeight(r, x); return Math.abs(h - y) <= STEP ? h : null; }
+  if (r) { const h = rampHeight(map.ramps[r - 1], x); return Math.abs(h - y) <= STEP ? h : null; }
   if (map.cells[0][i] === FLOOR && map.block[0][i] === B_NONE && Math.abs(y) <= STEP) return 0;
   if (map.cells[1][i] === FLOOR && map.block[1][i] === B_NONE && Math.abs(y - H) <= STEP) return H;
   return null;
@@ -138,7 +145,8 @@ export function buildMap(seed: number): GameMap {
   const map: GameMap = {
     cells: [new Uint8Array(N), new Uint8Array(N)], block: [new Uint8Array(N), new Uint8Array(N)],
     glass: [new Uint8Array(N), new Uint8Array(N)], zoneOf: [new Int16Array(N).fill(-1), new Int16Array(N).fill(-1)],
-    ramp: new Uint8Array(N), zones: [], lockers: [], containers: [], pallets: [], windows: [], lamps: [], props: [],
+    ramp: new Uint8Array(N), zones: [], marks: {}, doorways: [],
+    ramps: [{ x0: 1, z0: 1, x1: 7, z1: 2, rise: -1, closeZ: 3 }, { x0: 38, z0: 43, x1: 44, z1: 44, rise: 1, closeZ: 43 }], lockers: [], containers: [], pallets: [], windows: [], lamps: [], props: [],
     spawn: { x: 23.5, z: 42.5, y: 0, yaw: 0 }, monsterSpawn: { x: 30.5, z: 10.5, y: H },
     exit: { x: 23.5, z: 44.5, cx: 23, cz: 45 },
   };
@@ -184,6 +192,8 @@ export function buildMap(seed: number): GameMap {
       z.doors.push({ cx, cz, ox, oz });
     }
   }
+  for (let level = 0; level < 2; level++) for (const [cx, cz] of [[8, 5], [8, 6], [37, 39], [37, 40]]) map.doorways.push({ level, cx, cz });
+  for (const z of map.zones) for (const d of z.doors) map.doorways.push({ level: z.level, cx: d.cx, cz: d.cz });
   for (const [level, x0, z0, x1, z1] of RUBBLE) for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) {
     map.block[level][idx(cx, cz)] = B_RUBBLE; map.props.push({ level, cx, cz, kind: 'rubble' });
   }

@@ -45,9 +45,7 @@ export function buildWorld(map: GameMap, tex: Textures): World {
       if (map.glass[level][i] && !ramp) B.glass.quad([cx, y0 + 0.02, cz + 1], [cx + 1, y0 + 0.02, cz + 1], [cx + 1, y0 + 0.02, cz], [cx, y0 + 0.02, cz], [[0, 0], [1, 0], [1, 1], [0, 1]]);
     }
     // door lintels
-    const doors: [number, number][] = [[8, 5], [8, 6], [37, 39], [37, 40]];
-    for (const z of map.zones) if (z.level === level) for (const d of z.doors) doors.push([d.cx, d.cz]);
-    for (const [cx, cz] of doors) B.wall.box(cx + 0.5, y0 + (2.3 + H) / 2, cz + 0.5, 1, H - 2.3, 1, 0, 0.5);
+    for (const { cx, cz } of map.doorways.filter((d) => d.level === level)) B.wall.box(cx + 0.5, y0 + (2.3 + H) / 2, cz + 0.5, 1, H - 2.3, 1, 0, 0.5);
     for (const w of map.windows) if (w.level === level) {
       B.wall.box(w.cx + 0.5, y0 + 0.475, w.cz + 0.5, 1, 0.95, 1, 0, 0.5);
       B.wall.box(w.cx + 0.5, y0 + (2.15 + H) / 2, w.cz + 0.5, 1, H - 2.15, 1, 0, 0.5);
@@ -55,19 +53,20 @@ export function buildWorld(map: GameMap, tex: Textures): World {
     }
   }
   // stairs
-  for (const kind of [1, 2]) {
-    const xa = kind === 1 ? 1 : 38, za = kind === 1 ? 1 : 43, zb = za + 2, edgeZ = kind === 1 ? 3 : 43;
-    for (let cx = xa; cx < xa + 7; cx++) {
-      const h0 = rampHeight(kind, cx), h1 = rampHeight(kind, cx + 1);
-      B.concrete.quad([cx, h0, zb], [cx + 1, h1, zb], [cx + 1, h1, za], [cx, h0, za], [[cx, 0], [cx + 1, 0], [cx + 1, 2], [cx, 2]]);
+  for (const r of map.ramps) {
+    const za = r.z0, zb = r.z1 + 1, edgeZ = r.closeZ, facesPlusZ = r.closeZ === r.z1 + 1;
+    for (let cx = r.x0; cx <= r.x1; cx++) {
+      const h0 = rampHeight(r, cx), h1 = rampHeight(r, cx + 1);
+      B.concrete.quad([cx, h0, zb], [cx + 1, h1, zb], [cx + 1, h1, za], [cx, h0, za], [[cx, 0], [cx + 1, 0], [cx + 1, zb - za], [cx, zb - za]]);
       // closing wall under the ramp, seen from the ground-floor landing
-      if (kind === 1) B.concrete.quad([cx, 0, edgeZ], [cx + 1, 0, edgeZ], [cx + 1, h1, edgeZ], [cx, h0, edgeZ], [[cx, 0], [cx + 1, 0], [cx + 1, h1], [cx, h0]]);
+      if (facesPlusZ) B.concrete.quad([cx, 0, edgeZ], [cx + 1, 0, edgeZ], [cx + 1, h1, edgeZ], [cx, h0, edgeZ], [[cx, 0], [cx + 1, 0], [cx + 1, h1], [cx, h0]]);
       else B.concrete.quad([cx + 1, 0, edgeZ], [cx, 0, edgeZ], [cx, h0, edgeZ], [cx + 1, h1, edgeZ], [[cx + 1, 0], [cx, 0], [cx, h0], [cx + 1, h1]]);
       // slab edge between ground ceiling and upper floor
-      if (kind === 1) wallQuad(cx + 1, edgeZ, cx, edgeZ, CEIL, H, B.concrete); else wallQuad(cx, edgeZ, cx + 1, edgeZ, CEIL, H, B.concrete);
+      if (facesPlusZ) wallQuad(cx + 1, edgeZ, cx, edgeZ, CEIL, H, B.concrete); else wallQuad(cx, edgeZ, cx + 1, edgeZ, CEIL, H, B.concrete);
     }
     // railing on the upper floor (the top cell of the ramp stays open)
-    if (kind === 1) B.dark.box(5.1, H + 0.5, 3.0, 5.8, 1.0, 0.08); else B.dark.box(40.9, H + 0.5, 43.0, 5.8, 1.0, 0.08);
+    const [ra, rb] = r.rise === -1 ? [r.x0 + 1.2, r.x1 + 1] : [r.x0, r.x1 - 0.2];
+    B.dark.box((ra + rb) / 2, H + 0.5, edgeZ, rb - ra, 1.0, 0.08);
   }
   // furniture and containers
   const R = rng(4242);

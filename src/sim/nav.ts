@@ -12,7 +12,7 @@ export class Nav {
   constructor(public map: GameMap) {
     for (let c = 0; c < N; c++) {
       const r = map.ramp[c];
-      if (r) { this.nodeH[2 * N + c] = rampHeight(r, (c % W) + 0.5); continue; }
+      if (r) { this.nodeH[2 * N + c] = rampHeight(map.ramps[r - 1], (c % W) + 0.5); continue; }
       if (map.cells[0][c] === FLOOR) this.nodeH[c] = 0;
       if (map.cells[1][c] === FLOOR) this.nodeH[N + c] = H;
     }
