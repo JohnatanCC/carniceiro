@@ -26,7 +26,7 @@ const TABLE: Record<MState, Pose> = {
   recover: { body: B(0.3, 0.85, 1.05, 0.5, 0, 0.08), face: F(0.3, 'rare', 0.2, 0.2, 0.8), arms: 'limp', visible: true },
   stunned: { body: B(0.1, 0.8, 1.2, 1.0, 1, 0.22, 2.4, 2), face: F(0.4, 'frantic', 0, 0.5, 0.4), arms: 'thrash', visible: true },
   breaking: { body: B(0.45, 1, 1, 1.4, 0.2, 0.14, 2, 1.2), face: F(0.5, 'often', 0, 0.4, 0), arms: 'slam', visible: true },
-  toLocker: HIDDEN,
+  toLocker: { ...CALM, arms: 'hang' }, // he walks the corridor to the locker
   inLocker: HIDDEN,
   exitLocker: HIDDEN,
   ceiling: { body: B(0, 0.4, 1.5, 0.4, 0, 0.12, 1.4, 0.4), face: F(1, 'normal', 0, 0.5, 0.3), arms: 'ceiling', visible: true },

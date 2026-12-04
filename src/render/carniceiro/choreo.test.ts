@@ -16,7 +16,10 @@ describe('poseFor', () => {
     expect(poseFor('search', true).arms).toBe('crawl');
   });
   it('dentro do armário fica invisível', () => {
-    for (const s of ['toLocker', 'inLocker', 'exitLocker'] as const) expect(poseFor(s, false).visible).toBe(false);
+    for (const s of ['inLocker', 'exitLocker'] as const) expect(poseFor(s, false).visible).toBe(false);
+  });
+  it('andando até o armário continua visível (ele anda e faz barulho no corredor)', () => {
+    expect(poseFor('toLocker', false).visible).toBe(true);
   });
   it('teto achata e alarga; queda estica', () => {
     expect(poseFor('ceiling', false).body.stretchY).toBeLessThan(0.6);
