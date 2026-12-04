@@ -3,6 +3,8 @@ import type { Input } from './sim/game';
 /** Keyboard + mouse look. Edges (E, Space, F) are consumed by read(). */
 export class Controls {
   keys = new Set<string>(); yaw = 0; pitch = 0; locked = false; flashlight = true; noLock = false;
+  /** PS2-style filter (P) */
+  ps2 = new URLSearchParams(location.search).get('ps2') !== '0';
   private ePressed = false; private spacePressed = false; private el: HTMLElement | null = null;
   onLock: (locked: boolean) => void = () => {};
 
@@ -14,6 +16,7 @@ export class Controls {
     if (e.code === 'KeyE') this.ePressed = true;
     if (e.code === 'Space') this.spacePressed = true;
     if (e.code === 'KeyF') this.flashlight = !this.flashlight;
+    if (e.code === 'KeyP') this.ps2 = !this.ps2;
   };
   private ku = (e: KeyboardEvent) => { this.keys.delete(e.code); };
   private mm = (e: MouseEvent) => {
