@@ -24,7 +24,9 @@ export class Dynamic {
     const lock = new THREE.MeshLambertMaterial({ color: 0xc9a23a, emissive: 0x3a2c08 });
     const fog = new THREE.MeshBasicMaterial({ map: tex.smoke, color: 0x000000, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
     this.mats = [wood, metal, cabinet, dark, lock, fog];
-    this.pallets = new PalletsView(g, light, { wood, dark });
+    const crate = bakedInstMat({ map: tex.wood, color: 0x8c7a66 });
+    this.mats.push(crate);
+    this.pallets = new PalletsView(g, light, { wood, dark: crate });
     this.lockers = new LockersView(g, light, { metal, lock, fog });
     this.containers = new ContainersView(g, light, { wood, dark, cabinet });
     for (const p of this.allParts()) this.group.add(p.mesh);
