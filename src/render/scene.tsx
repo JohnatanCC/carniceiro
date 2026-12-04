@@ -11,10 +11,11 @@ import { Flicker } from './flicker';
 import { MonsterView } from './carniceiro';
 import { FogView } from './fogView';
 import { HandsView } from './hands';
+import { Ps2Filter } from './ps2';
 
 const FOG = 0x101417;
 interface Props { game: Game; controls: Controls; audio: AudioEngine; paused: boolean; onEnd: (r: 'dead' | 'escaped') => void }
-interface Rig { flick: Flicker; dyn: Dynamic; mv: MonsterView; fog: FogView; hands: HandsView; spot: THREE.SpotLight; eye: number; bobT: number; bob: number; shake: number; deathT: number; ended: boolean }
+interface Rig { flick: Flicker; dyn: Dynamic; mv: MonsterView; fog: FogView; hands: HandsView; ps2: Ps2Filter; spot: THREE.SpotLight; eye: number; bobT: number; bob: number; shake: number; deathT: number; ended: boolean }
 
 function Scene({ game, controls, audio, paused, onEnd }: Props) {
   const { scene, camera, gl } = useThree();
@@ -28,10 +29,10 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     camera.add(spot, spot.target, near);
     scene.add(world.group, dyn.group, mv.group, fog.group, hands.group, camera);
     controls.yaw = game.player.yaw; controls.pitch = 0;
-    rig.current = { flick: new Flicker(), dyn, mv, fog, hands, spot, eye: 1.62, bobT: 0, bob: 0, shake: 0, deathT: 0, ended: false };
+    rig.current = { flick: new Flicker(), dyn, mv, fog, hands, ps2: new Ps2Filter(), spot, eye: 1.62, bobT: 0, bob: 0, shake: 0, deathT: 0, ended: false };
     (window as unknown as Record<string, unknown>).__dbg = { game, controls, scene, camera, gl, rig };
     return () => {
-      scene.remove(world.group, dyn.group, mv.group, fog.group, hands.group, camera); hands.dispose(); camera.remove(spot, spot.target, near);
+      scene.remove(world.group, dyn.group, mv.group, fog.group, hands.group, camera); hands.dispose(); rig.current?.ps2.dispose(); camera.remove(spot, spot.target, near);
       world.dispose(); dyn.dispose(); mv.dispose(); Object.values(tex).forEach((t) => t.dispose()); audio.stopAllLoops(); audio.chaseEnd(0.3); rig.current = null;
     };
   }, [game, scene, camera, gl, controls, audio]);
@@ -108,8 +109,9 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     const cp = Math.cos(controls.pitch);
     audio.setListener([camera.position.x, camera.position.y, camera.position.z], [fx * cp, Math.sin(controls.pitch), fz * cp]);
     audio.setTension(tension, dt);
+    if (controls.ps2) r.ps2.render(gl, scene, camera); else gl.render(scene, camera);
     if (!r.ended && ((dead && r.deathT > 2.3) || game.status === 'escaped')) { r.ended = true; onEnd(game.status === 'escaped' ? 'escaped' : 'dead'); }
-  });
+  }, 1); // priority 1: this callback draws the frame (PS2 filter or plain)
   return null;
 }
 
