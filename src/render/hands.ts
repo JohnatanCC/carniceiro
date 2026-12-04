@@ -1,18 +1,16 @@
 import * as THREE from 'three';
 import { H } from '../sim/map';
-import { WALL_OFF, type Hand } from '../sim/hands';
+import { WALL_OFF, WALL_Y, type Hand } from '../sim/hands';
 
 export interface HandsLike { hands: { list: Hand[] }; player: { x: number; y: number; z: number } }
 
 /** forearm, palm, finger phalanges (m) */
 const L_FORE = 0.5, L_PALM = 0.11, L_F1 = 0.1, L_F2 = 0.08, TOTAL = L_FORE + L_PALM + L_F1 + L_F2;
 const FINGER_X = [-0.036, -0.012, 0.012, 0.036], FINGER_LEN = [0.85, 1.05, 1, 0.8];
-/** height of a wall hand above its floor */
-const WALL_Y = 1.0;
 /** how far out each state pushes the arm (fraction of its length) and how fast it gets there (per s) */
 const OUT: Record<Hand['state'], [number, number]> = { hidden: [-0.06, 0.8], emerging: [0.45, 1.2], grab: [1, 4], retract: [-0.06, 3], gone: [-0.06, 3] };
 const UP = new THREE.Vector3(0, 1, 0);
-const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _inv = new THREE.Quaternion();
+const _e = new THREE.Euler(), _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _inv = new THREE.Quaternion();
 
 interface Finger { j1: THREE.Object3D; j2: THREE.Object3D; phase: number }
 interface View { root: THREE.Group; arm: THREE.Group; fingers: Finger[]; thumb: Finger; tip: THREE.Object3D; pool: THREE.Mesh; poolMat: THREE.MeshBasicMaterial; skin: THREE.MeshLambertMaterial; plane: THREE.Plane; k: number; t: number }
@@ -66,7 +64,7 @@ export class HandsView {
         v.root.quaternion.setFromUnitVectors(UP, _v.set(s.nx, 0, s.nz));
         v.plane.set(_v, -(s.nx * fx + s.nz * fz));
       }
-      v.root.visible = Math.hypot(p.x - s.x, p.z - s.z) < 35 && Math.abs(p.y - y0) < 4;
+      v.root.visible = Math.hypot(p.x - s.x, p.z - s.z) < 35 && Math.abs(p.y - y0) < H * 0.5;
       const [to, rate] = OUT[h.state];
       v.k = approach(v.k, to, rate * dt);
       v.poolMat.opacity = approach(v.poolMat.opacity, h.state === 'gone' ? 0 : 0.85, (h.state === 'gone' ? 2 : 1) * dt);
@@ -74,7 +72,7 @@ export class HandsView {
       v.arm.position.y = TOTAL * v.k - TOTAL;
       // sway while it waits; reach for the player while grabbing
       const t = v.t, grab = Math.max(0, Math.min(1, (v.k - 0.45) / 0.55));
-      _q.setFromEuler(new THREE.Euler(0.22 * Math.sin(t * 0.9 + 1), 0.4 * Math.sin(t * 0.5), 0.25 * Math.sin(t * 1.3)));
+      _q.setFromEuler(_e.set(0.22 * Math.sin(t * 0.9 + 1), 0.4 * Math.sin(t * 0.5), 0.25 * Math.sin(t * 1.3)));
       if (grab > 0) {
         v.root.updateMatrixWorld();
         _inv.copy(v.root.quaternion).invert();

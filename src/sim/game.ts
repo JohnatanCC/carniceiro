@@ -68,7 +68,7 @@ export class Game {
     if (p.vault) {
       const v = p.vault; v.t += dt; const k = Math.min(1, v.t / v.dur);
       p.x = v.fx + (v.tx - v.fx) * k; p.z = v.fz + (v.tz - v.fz) * k;
-      if (k >= 1) p.vault = null;
+      if (k >= 1) { p.vault = null; p.moving = false; p.running = false; }
       this.focus = null; this.prompt = null; return;
     }
     const len = Math.hypot(input.mx, input.mz);

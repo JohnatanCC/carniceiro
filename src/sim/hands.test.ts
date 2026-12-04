@@ -110,3 +110,26 @@ describe('A Mão: avisos e lanterna', () => {
     expect(new Set(after).size).toBe(HAND_COUNT);
   });
 });
+
+describe('A Mão: correções da revisão', () => {
+  it('nenhum ponto fica em cima do pouso de janela ou barricada', () => {
+    const { g } = mk(), spots = handSpots(g.map, rng(5));
+    const lands: [number, number, number][] = [];
+    for (const w of g.map.windows) for (const k of [-1, 1]) lands.push([w.level, w.cx + 0.5 + (w.passX ? k : 0), w.cz + 0.5 + (w.passX ? 0 : k)]);
+    for (const pl of g.map.pallets) for (const [cx, cz] of pl.cells) for (const k of [-1, 1]) lands.push([pl.level, cx + 0.5 + (pl.alongX ? 0 : k), cz + 0.5 + (pl.alongX ? k : 0)]);
+    for (const s of spots) for (const [l, x, z] of lands) if (l === s.level) expect(Math.hypot(s.x - x, s.z - z)).toBeGreaterThan(GRAB_R + 0.3);
+  });
+  it('ao terminar o pulo o jogador não conta como andando', () => {
+    const { g } = mk(); g.player.moving = true; g.player.running = true;
+    g.player.vault = { fx: g.player.x, fz: g.player.z, tx: g.player.x, tz: g.player.z, t: 0, dur: 0.05 };
+    g.update(0.05, { ...noInput(), yaw: g.player.yaw });
+    expect(g.player.vault).toBeNull(); expect(g.player.moving).toBe(false); expect(g.player.running).toBe(false);
+  });
+  it('andando direto até ela com a lanterna ligada, ainda agarra (a luz só conta se você parar para mirar)', () => {
+    const { g } = mk();
+    const clear = (h: Hand) => [...Array(12)].every((_, k) => surface(g.map, h.spot.x + h.spot.nx * (0.5 + k * 0.5), h.spot.z + h.spot.nz * (0.5 + k * 0.5), h.spot.level * H) !== null);
+    const h = g.hands.list.find(clear)!, yaw = near(g, h, 5.5);
+    let grabbed = false; for (let k = 0; k < 60 && !grabbed; k++) { step(g, 0.05, { mz: 1, light: true, yaw }); grabbed = g.player.held > 0; }
+    expect(grabbed).toBe(true);
+  });
+});
