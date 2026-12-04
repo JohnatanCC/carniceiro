@@ -80,3 +80,31 @@ describe('barricadas', () => {
     expect(v.poseOf(0).broken).toBe(false); expect(visible(v.parts.boards.mesh)).toBe(1); expect(visible(v.parts.pieces.mesh)).toBe(0);
   });
 });
+
+describe('barricadas: revisão', () => {
+  it('pedaços não pulam de lugar ao pousar (no máximo 0,1 m por quadro)', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      let s = seed; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+      const g = mkGame(); g.map.pallets[0].state = 'down';
+      const v = new PalletsView(g, () => [0.3, 0.3, 0.3], mats, rnd); v.update(1 / 60);
+      g.map.pallets[0].state = 'broken'; v.onEvent({ type: 'palletBreak', id: 0 });
+      const prev: THREE.Vector3[] = [];
+      for (let f = 0; f < 120; f++) {
+        v.update(1 / 60);
+        for (let i = 0; i < 6; i++) {
+          const m = new THREE.Matrix4(); v.parts.pieces.mesh.getMatrixAt(i, m); const p = new THREE.Vector3().setFromMatrixPosition(m);
+          if (prev[i]) expect(Math.hypot(p.x - prev[i].x, p.z - prev[i].z), `semente ${seed} quadro ${f}`).toBeLessThan(0.1);
+          prev[i] = p;
+        }
+      }
+      for (let i = 0; i < 6; i++) { const b = worldBox(v.parts.pieces.mesh, i); expect(b.max.y).toBeLessThan(0.4); expect(b.min.z).toBeGreaterThanOrEqual(4.9); expect(b.max.z).toBeLessThanOrEqual(6.1); }
+    }
+  });
+  it('levanta poeira quando bate no chão, e ela some', () => {
+    const g = mkGame(), v = mk(g); g.map.pallets[0].state = 'down'; v.onEvent({ type: 'palletDrop', id: 0 });
+    let seen = 0; for (let i = 0; i < 30; i++) { v.update(1 / 60); seen = Math.max(seen, visible(v.parts.dust.mesh)); }
+    expect(seen).toBeGreaterThan(3);
+    for (let i = 0; i < 150; i++) v.update(1 / 60);
+    expect(visible(v.parts.dust.mesh)).toBe(0);
+  });
+});

@@ -78,14 +78,15 @@ export class LockersView {
       if (s.lockFall >= 0) {
         s.lockFall += dt;
         if (s.lockFall < LOCK_FALL + LOCK_GONE) {
-          s.lockVy -= 9.8 * dt; s.lockY = Math.max(-0.9, s.lockY + s.lockVy * dt); s.lockSpin += dt * 9;
-          if (s.lockY <= -0.9) s.lockSpin = Math.round(s.lockSpin / Math.PI) * Math.PI;
-          _d.copy(_m).multiply(_r.makeTranslation(0.35, 0.9 + s.lockY, 0.5 + Math.min(0.3, s.lockFall * 0.5))).multiply(_r.makeRotationZ(s.lockSpin));
+          s.lockVy -= 9.8 * dt; s.lockY = Math.max(-0.89, s.lockY + s.lockVy * dt); s.lockSpin += dt * 9;
+          if (s.lockY <= -0.89) { const flat = Math.round(s.lockSpin / Math.PI) * Math.PI; s.lockSpin += (flat - s.lockSpin) * Math.min(1, dt * 12); s.lockSpin -= dt * 9; } // on the floor: settles flat
+          // spins about its own centre (0.06 up), so lying upside down it still rests on the floor
+          _d.copy(_m).multiply(_r.makeTranslation(0.35, 0.9 + s.lockY + 0.064, 0.5 + Math.min(0.3, s.lockFall * 0.5))).multiply(_r.makeRotationZ(s.lockSpin)).multiply(_r.makeTranslation(0, -0.064, 0));
           this.parts.lock.set(i, _d);
         } else { s.lockFall = -1; this.parts.lock.hide(i); }
       } else if (locked) {
         const jump = s.struggle > 0 ? Math.abs(Math.sin(this.t * 9)) * 0.05 * e : 0;
-        _d.copy(_m).multiply(_r.makeTranslation(0.35, 0.9 + jump, 0.47)).multiply(_r.makeRotationY(-ang));
+        _d.copy(_m).multiply(_r.makeTranslation(-0.45, 0, 0.43)).multiply(_r.makeRotationY(-ang)).multiply(_r.makeTranslation(0.8, 0.9 + jump, 0.04)); // hangs on the door's hasp
         this.parts.lock.set(i, _d);
       } else this.parts.lock.hide(i);
       s.idle = !(s.shake > 0 || s.struggle > 0 || s.spring.angle > 0 || s.lockFall >= 0); s.wasLocked = locked;

@@ -61,3 +61,28 @@ describe('armários do Carniceiro', () => {
     for (let i = 0; i < n; i++) expect(scaleOf(v.parts.fog.mesh, i)).toBe(0);
   });
 });
+
+describe('armários: revisão', () => {
+  it('cadeado acompanha o puxador enquanto luta com a tranca', () => {
+    const g = mkGame(), v = mk(g); g.map.lockers[0].locked = true; v.onEvent({ type: 'lockStruggle', id: 0 });
+    let worst = 0;
+    for (let i = 0; i < 120; i++) {
+      v.update(1 / 60);
+      const d = new THREE.Matrix4(); v.parts.door.mesh.getMatrixAt(0, d); const handle = new THREE.Vector3(0.8, 1, 0.03).applyMatrix4(d);
+      const lock = posOf(v.parts.lock.mesh, 0);
+      worst = Math.max(worst, Math.hypot(handle.x - lock.x, handle.z - lock.z));
+    }
+    expect(worst).toBeLessThan(0.06);
+  });
+  it('cadeado quebrado fica deitado sobre o chão, não dentro dele', () => {
+    for (const dt of [1 / 60, 1 / 30, 0.1]) {
+      const g = mkGame(), v = mk(g); g.map.lockers[0].locked = true; v.update(dt);
+      g.map.lockers[0].locked = false; v.onEvent({ type: 'lockBreak', id: 0 });
+      for (let t = 0; t < 1.2; t += dt) v.update(dt);
+      expect(v.lockVisible(0)).toBe(true);
+      const m = new THREE.Matrix4(); v.parts.lock.mesh.getMatrixAt(0, m); const geo = v.parts.lock.mesh.geometry; geo.computeBoundingBox();
+      const b = geo.boundingBox!.clone().applyMatrix4(m);
+      expect(b.min.y, `dt ${dt}`).toBeGreaterThanOrEqual(-0.01); expect(b.min.y).toBeLessThan(0.05);
+    }
+  });
+});

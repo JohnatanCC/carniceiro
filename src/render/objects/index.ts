@@ -26,7 +26,9 @@ export class Dynamic {
     this.mats = [wood, metal, cabinet, dark, lock, fog];
     const crate = bakedInstMat({ map: tex.wood, color: 0x8c7a66 });
     this.mats.push(crate);
-    this.pallets = new PalletsView(g, light, { wood, dark: crate });
+    const dust = new THREE.MeshBasicMaterial({ map: tex.smoke, color: 0x8a8070, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
+    this.mats.push(dust);
+    this.pallets = new PalletsView(g, light, { wood, dark: crate, dust });
     this.lockers = new LockersView(g, light, { metal, lock, fog });
     this.containers = new ContainersView(g, light, { wood, dark, cabinet });
     for (const p of this.allParts()) this.group.add(p.mesh);
@@ -34,7 +36,7 @@ export class Dynamic {
   private allParts(): Parts[] { return [...Object.values(this.pallets.parts), ...Object.values(this.lockers.parts), ...Object.values(this.containers.parts)]; }
 
   onEvent(e: GameEvent) { this.pallets.onEvent(e); this.lockers.onEvent(e); }
-  update(dt: number, cam?: THREE.Camera) { this.pallets.update(dt); this.lockers.update(dt, cam); this.containers.update(dt); }
+  update(dt: number, cam?: THREE.Camera) { this.pallets.update(dt, cam); this.lockers.update(dt, cam); this.containers.update(dt); }
   /** One draw call per kind of part that has any instance. */
   drawCalls(): number { return this.allParts().filter((p) => p.mesh.count > 0).length; }
   dispose() { this.pallets.dispose(); this.lockers.dispose(); this.containers.dispose(); this.mats.forEach((m) => m.dispose()); }
