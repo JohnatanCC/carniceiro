@@ -66,14 +66,14 @@ describe('Retorcido: fluidez', () => {
   });
   it('no mesmo estado ele se mexe de leve, sem tremedeira', () => {
     for (const s of Object.keys(POSES) as TState[]) {
-      const e = mk(s), v = new TwistedView([e]); run(e, v, 1, MOVING(s));
+      const e = mk(s); e.yaw = s === 'dodge' ? 0 : Math.PI / 2; const v = new TwistedView([e]); run(e, v, 1, MOVING(s)); // forward, or sideways when dodging
       // running legs swing fast (up to ~10 rad/s at the hip); standing still everything stays slow
       expect(run(e, v, 3, MOVING(s)), s).toBeLessThan(MOVING(s) ? 0.2 : 0.1);
     }
   });
   it('os passos acompanham o chão: parado não anda, e o dobro da velocidade dá o dobro de passos', () => {
     const hipSwings = (speed: number) => {
-      const e = mk('chase'), v = new TwistedView([e]); run(e, v, 1, speed);
+      const e = mk('chase'); e.yaw = Math.PI / 2; const v = new TwistedView([e]); run(e, v, 1, speed); // walks forward along +x
       const leg = () => v.group.getObjectByName('legR')!.rotation.x;
       let crossings = 0, last = 0, mean = 0; const vals: number[] = [];
       for (let k = 0; k < 180; k++) { e.x += speed / 60; v.update(1 / 60, { x: 0, y: 0, z: 0 }); vals.push(leg()); }
@@ -89,3 +89,47 @@ describe('Retorcido: fluidez', () => {
   });
 });
 const MOVING = (s: TState) => (s === 'chase' ? 3.6 : s === 'home' ? 1.6 : s === 'dodge' ? 2.4 : 0);
+
+describe('Retorcido: pés e pernas (revisão)', () => {
+  const foot = (v: TwistedView, name: string) => { v.group.updateMatrixWorld(true); return new THREE.Vector3().setFromMatrixPosition(v.group.getObjectByName(name)!.matrixWorld); };
+  it('pé direito fica à direita e o esquerdo à esquerda (pernas não cruzam)', () => {
+    for (const s of ['chase', 'dodge'] as TState[]) {
+      const e = mk(s); e.yaw = 0; const v = new TwistedView([e]);
+      for (let k = 0; k < 90; k++) v.update(1 / 60, { x: 0, y: 0, z: 0 });
+      // model +x is the creature's left when it faces +z… whichever: the two feet sit on their own hip's side
+      expect(foot(v, 'legREnd').x - e.x, s).toBeGreaterThan(0.06);
+      expect(foot(v, 'legLEnd').x - e.x, s).toBeLessThan(-0.06);
+    }
+  });
+  it('andando de lado (desviando), o pé apoiado não escorrega nem entra no chão', () => {
+    const e = mk('dodge'); e.yaw = 0; const v = new TwistedView([e]);
+    let worst = 0, low = 0, prev: THREE.Vector3 | null = null;
+    for (let k = 0; k < 240; k++) {
+      e.x += 2.4 / 60; v.update(1 / 60, { x: e.x, y: 0, z: 0 });
+      const f = foot(v, 'legREnd'); low = Math.min(low, f.y);
+      if (k > 90 && prev && f.y < 0.003 && prev.y < 0.003) worst = Math.max(worst, Math.hypot(f.x - prev.x, f.z - prev.z) * 60);
+      prev = f;
+    }
+    expect(worst).toBeLessThan(0.6); // m/s of slide while planted
+    expect(low).toBeGreaterThan(-0.03);
+  });
+  it('ao parar no meio do passo, os dois pés voltam ao chão', () => {
+    const e = mk('chase'); e.yaw = 0; const v = new TwistedView([e]);
+    for (let k = 0; k < 47; k++) { e.z += 3.6 / 60; v.update(1 / 60, { x: e.x, y: 0, z: e.z }); }
+    for (let k = 0; k < 90; k++) v.update(1 / 60, { x: e.x, y: 0, z: e.z });
+    expect(foot(v, 'legREnd').y).toBeLessThan(0.05); expect(foot(v, 'legLEnd').y).toBeLessThan(0.05);
+  });
+  it('correndo, os braços balançam de verdade', () => {
+    const e = mk('chase'); e.yaw = 0; const v = new TwistedView([e]); const a: number[] = [];
+    for (let k = 0; k < 240; k++) { e.z += 3.6 / 60; v.update(1 / 60, { x: e.x, y: 0, z: e.z }); if (k > 90) a.push(v.group.getObjectByName('armR')!.rotation.x); }
+    expect(Math.max(...a) - Math.min(...a)).toBeGreaterThan(0.5);
+  });
+  it('voltando a aparecer (estava longe), já está na pose do estado atual', () => {
+    const e = mk('asleep'); const v = new TwistedView([e]);
+    for (let k = 0; k < 30; k++) v.update(1 / 60, { x: 3, y: 0, z: 4 });
+    v.update(1 / 60, { x: 100, y: 0, z: 100 }); e.state = 'chase'; e.t = 5;
+    v.update(1 / 60, { x: 3, y: 0, z: 6 });
+    v.group.updateMatrixWorld(true);
+    expect(new THREE.Box3().setFromObject(v.group).max.y).toBeGreaterThan(1.3);
+  });
+});

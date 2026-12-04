@@ -129,3 +129,15 @@ describe('MonsterView: fluidez', () => {
     expect(travel(0)).toBeLessThan(travel(4.4) * 0.5);
   });
 });
+
+describe('MonsterView: inclinação (revisão)', () => {
+  it('trocar de estado andando não faz a inclinação saltar', () => {
+    for (const [a, b] of [['patrol', 'chase'], ['chase', 'recover']] as [MState, MState][]) {
+      const v = view(); let x = 5.5;
+      for (let i = 0; i < 90; i++) { x += 2.5 / 60; v.update(1 / 60, mk(a, { chasing: a === 'chase', x }), cam); }
+      let prev = v.body.uniforms.uLean.value, worst = 0;
+      for (let i = 0; i < 30; i++) { x += 2.5 / 60; v.update(1 / 60, mk(b, { chasing: b === 'chase', x }), cam); const l = v.body.uniforms.uLean.value; worst = Math.max(worst, Math.abs(l - prev)); prev = l; }
+      expect(worst, `${a} → ${b}`).toBeLessThan(0.06);
+    }
+  });
+});

@@ -45,7 +45,7 @@ export const POSES: Record<TState, Pose> = {
 export const TRACKS: Partial<Record<TState, [number, Partial<Pose>][]>> = {
   waking: [[0, POSES.asleep], [0.18, { ...POSES.asleep, spine: 0.1, chest: 0.0, sh: 0.6, elbow: 0.6, knee: 1.0, hipF: 0.5, twitch: 1 }],
     [0.5, { lie: 0.55, spine: 1.3, chest: 0.6, neck: -0.2, sh: 1.7, spread: 0.4, elbow: 0.2, curl: 0.8, hipF: 1.4, knee: 2.0, ik: 0, twitch: 0.7 }],
-    [0.85, { lie: 0, hip: 0.66, spine: 1.15, ik: 0.7, sh: 1.0, twitch: 0.6 }], [1.05, { ik: 1 }]],
+    [0.85, { lie: 0, hip: 0.66, spine: 1.15, ik: 0.7, sh: 1.0, twitch: 0.6 }], [1.0, { ik: 1 }]],
   down: [[0, { lie: 0, hip: 0.5, spine: 0.9, chest: 0.4, neck: 0.9, head: 0.9, sh: -0.4, spread: 0.9, elbow: 0.9, curl: 0.1, ik: 1, twitch: 0.5 }],
     [0.28, { lie: -0.45, hip: 0.4, spine: 0.4, sh: 0.6, spread: 1.0, hipF: 0.9, knee: 1.5, ik: 0, twitch: 0.3 }], [0.6, POSES.down]],
   rising: [[0, POSES.down], [0.55, { lie: -0.7, spine: 1.3, chest: 0.7, neck: 0.4, head: 0.5, sh: 1.2, spread: 0.4, elbow: 0.5, hipF: 1.5, knee: 2.2, ik: 0, twitch: 0.4 }],
@@ -63,16 +63,23 @@ export function blendPose(cur: Pose, to: Pose, k: number): Pose {
   return out;
 }
 /** Pose the body heads for at `t` s into `state`. */
-export function targetPose(state: TState, t: number): Pose {
-  const keys = TRACKS[state], base = POSES[state];
-  if (!keys) return base;
-  const out = { ...base };
+/** Per-value keyframes of each scripted move, built once: a value missing from a key holds the one before; the last key ends on the state's pose. */
+const TRACK_KEYS: Partial<Record<TState, Record<keyof Pose, [number, number][]>>> = {};
+for (const [state, keys] of Object.entries(TRACKS) as [TState, [number, Partial<Pose>][]][]) {
+  const base = POSES[state], per = {} as Record<keyof Pose, [number, number][]>;
   for (const key of KEYS) {
     let last = base[key];
-    const k = keys.map(([time, p]): [number, number] => { last = p[key] ?? (time === keys[keys.length - 1][0] ? base[key] : last); return [time, last]; });
-    out[key] = track(k, t);
+    per[key] = keys.map(([time, p], i): [number, number] => { last = p[key] ?? (i === keys.length - 1 ? base[key] : last); return [time, last]; });
   }
-  return out;
+  TRACK_KEYS[state] = per;
+}
+const _scripted = { ...POSES.chase };
+/** Pose the body heads for at `t` s into `state` (read it before the next call: scripted poses share one object). */
+export function targetPose(state: TState, t: number): Pose {
+  const per = TRACK_KEYS[state];
+  if (!per) return POSES[state];
+  for (const key of KEYS) _scripted[key] = track(per[key], t);
+  return _scripted;
 }
 
 /** thigh, shin (m) */
@@ -82,6 +89,7 @@ const L1 = 0.5, L2 = 0.48;
  * Returns the forward swing of the thigh from straight down, the knee bend, and the sideways roll.
  */
 export function legIK(fx: number, fy: number, fz: number): [number, number, number] {
+  // the roll is applied in the parent frame (Euler order ZXY on the thigh), so it swings the whole leg towards +x
   const roll = Math.atan2(fx, -fy), down = Math.hypot(fx, fy);
   const d = Math.min((L1 + L2) * 0.999, Math.max(0.1, Math.hypot(down, fz)));
   const a1 = Math.acos(Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
@@ -92,6 +100,8 @@ export function legIK(fx: number, fy: number, fz: number): [number, number, numb
 /** metres walked per full step cycle (two steps), slow → fast; feet stay planted for half of it */
 const CYCLE_SLOW = 0.9, CYCLE_FAST = 1.3, STANCE = 0.5;
 const frac = (v: number) => v - Math.floor(v);
+/** metres per step cycle at this speed; side-steps are shorter so the legs never cross */
+const cycleLen = (speed: number, side: number) => (CYCLE_SLOW + (CYCLE_FAST - CYCLE_SLOW) * clamp(speed / 3.6, 0, 1)) * (1 - 0.45 * clamp(Math.abs(side) / Math.max(speed, 1e-3), 0, 1));
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 /** foot displacement along the walk and its lift, at cycle position u (0..1) for a step of length S */
 function footCycle(u: number, S: number, lift: number): [number, number] {
@@ -110,6 +120,8 @@ interface View {
   phase: number; lx: number; lz: number; lastVz: number; acc: Spring; jerkIn: number; state: TState | null;
   /** seconds in the current state, by the view's own clock (kept in step with the sim's) */
   stateT: number;
+  /** the sim's state clock last frame: if it goes back, the state started again */
+  lastEt: number;
 }
 const JERK_KEYS: (keyof Pose)[] = ['neck', 'head', 'sh', 'spread', 'chest', 'elbow', 'curl'];
 
@@ -141,12 +153,13 @@ export class TwistedView {
   /** Two-part limb (upper and lower) of the given lengths, then a hand or a foot. */
   private limb(parent: THREE.Object3D, x: number, y: number, l1: number, l2: number, w: number, hand: boolean, name: string): Limb {
     const a = this.joint(parent, x, y); a.rotation.x = Math.PI; a.name = name; // hangs down
+    if (!hand) a.rotation.order = 'ZXY'; // legs: the IK roll swings the whole leg sideways, in the hip's frame
     this.seg(a, this.skin, w * 1.6, l1, w * 1.5, 0, true);
     this.blob(a, this.skin, 0, l1, 0, w * 0.6, w * 0.6, w * 0.6); // knuckly joint
     const b = this.joint(a, 0, l1); b.name = name + 'Mid'; this.seg(b, this.skin, w * 1.3, l2, w * 1.2, 0, true);
     const c = this.joint(b, 0, l2); c.name = name + 'End'; const fingers: THREE.Object3D[] = [];
     if (hand) for (const fx of [-0.03, -0.01, 0.01, 0.03]) { const f = this.joint(c, fx, 0); f.rotation.x = 0.3; this.seg(f, this.skin, 0.022, 0.2, 0.022, 0, true); fingers.push(f); }
-    else this.seg(c, this.skin, w, 0.04, 0.2, 0).position.z = 0.06;
+    else this.seg(c, this.skin, w, 0.04, 0.2, 0).position.z = -0.06; // toes forward (the limb hangs flipped)
     return { a, b, c, fingers };
   }
   private build(e: Twisted): View {
@@ -181,7 +194,7 @@ export class TwistedView {
     for (const k of KEYS) sp[k] = { x: start[k], v: 0 };
     const z = (): Spring => ({ x: 0, v: 0 });
     return { root, body, hips, spine, chest, neck, head, arms, legs, seed: e.id * 3.1 + 1, t: e.id * 3.1, sp, yaw: { x: e.yaw, v: 0 }, vx: z(), vz: z(), walk: z(), swing: [z(), z()], jig: z(),
-      phase: 0, lx: NaN, lz: NaN, lastVz: 0, acc: z(), jerkIn: 1, state: null, stateT: 0 };
+      phase: 0, lx: NaN, lz: NaN, lastVz: 0, acc: z(), jerkIn: 1, state: null, stateT: 0, lastEt: 0 };
   }
 
   update(dt: number, viewer: { x: number; y: number; z: number }) {
@@ -201,7 +214,13 @@ export class TwistedView {
     const wx = fresh ? 0 : (e.x - v.lx) / dt, wz = fresh ? 0 : (e.z - v.lz) / dt;
     const moved = fresh ? 0 : Math.hypot(e.x - v.lx, e.z - v.lz);
     v.lx = e.x; v.lz = e.z;
-    if (fresh) { v.yaw.x = e.yaw; v.yaw.v = 0; }
+    if (fresh) { // back in view (or first frame): start in the pose of what it is doing now, at rest
+      v.yaw.x = e.yaw; v.yaw.v = 0; v.state = e.state; v.stateT = e.t;
+      const tp = targetPose(e.state, e.t);
+      for (const key of KEYS) { v.sp[key].x = tp[key]; v.sp[key].v = 0; }
+      for (const s of [v.vx, v.vz, v.walk, v.acc, v.jig, ...v.swing]) { s.x = 0; s.v = 0; }
+      v.lastVz = 0;
+    }
     springTo(v.yaw, v.yaw.x + wrapAngle(e.yaw - v.yaw.x), dt, e.state === 'lunge' || e.state === 'windup' ? 160 : 70, 0.9);
     const sy = Math.sin(v.yaw.x), cy = Math.cos(v.yaw.x);
     springTo(v.vz, wx * sy + wz * cy, dt, 60, 1); springTo(v.vx, wx * cy - wz * sy, dt, 60, 1);
@@ -209,11 +228,13 @@ export class TwistedView {
     springTo(v.walk, clamp(speed * 2.5, 0, 1), dt, 60, 1);
     springTo(v.acc, clamp((v.vz.x - v.lastVz) / dt, -12, 12), dt, 40, 1); v.lastVz = v.vz.x;
     // step cycle advances with the distance walked, so the planted foot never slides
-    const C = CYCLE_SLOW + (CYCLE_FAST - CYCLE_SLOW) * clamp(speed / 3.6, 0, 1);
-    v.phase += moved / C;
+    v.phase += moved / cycleLen(speed, v.vx.x);
 
     // pose springs towards the state's pose (or its scripted move)
-    if (v.state !== e.state) { v.state = e.state; v.stateT = e.t; } else v.stateT = Math.max(v.stateT + dt, e.t);
+    if (v.state !== e.state) { v.state = e.state; v.stateT = e.t; }
+    else if (e.t + 0.01 < v.lastEt) { v.stateT = e.t; if (e.state === 'recoil') { v.sp.spine.v -= 5; v.sp.chest.v -= 4; v.sp.neck.v += 4; } } // same state again (shot again while recoiling): flinch anew
+    else v.stateT = Math.max(v.stateT + dt, e.t);
+    v.lastEt = e.t;
     const [k, zeta] = SPRING[e.state] ?? [70, 0.85], tgt = targetPose(e.state, v.stateT), sp = v.sp;
     for (const key of KEYS) springTo(sp[key], tgt[key], dt, k, zeta);
     // sudden jerks: kicks to a joint's velocity that the spring then catches
@@ -242,10 +263,11 @@ export class TwistedView {
     v.body.position.set(-side * 0.85, side * 0.2 + back * 0.1, back * 0.9);
     const breathe = Math.sin(t * 1.5) * 0.025 * (0.3 + flat);
     // hips drop at each footfall (two per cycle) and sway over the standing leg; it lurches on the bad right leg
-    const bob = w * 0.045 * (1 - Math.cos(2 * ph)) / 2 + w * 0.02 * Math.max(0, Math.sin(ph));
+    const bob = w * 0.045 * (1 + Math.cos(2 * ph)) / 2 + w * 0.02 * (1 + Math.sin(ph)) / 2; // lowest at each footfall (ph = 0, π)
     const standY = p.hip - bob;
     const hipY = standY + (0.98 - standY) * (flat * flat * (3 - 2 * flat));
-    v.hips.position.set(w * 0.035 * Math.sin(ph), hipY, 0);
+    const sway = w * 0.035 * Math.sin(ph);
+    v.hips.position.set(sway, hipY, 0);
     // flesh head lags behind the bob and the surges, then wobbles back
     springTo(v.jig, -bob * 3 - v.acc.x * 0.03, dt, 70, 0.28);
 
@@ -258,21 +280,22 @@ export class TwistedView {
     // arms: base pose + a pendulum swing against the legs, the elbow trailing behind
     v.arms.forEach((a, k) => {
       const sd = k ? 1 : -1, legPh = ph + (k ? 0 : Math.PI);
-      springTo(v.swing[k], -w * 0.55 * Math.sin(legPh), dt, 45, 0.45);
-      const sw = v.swing[k].x;
+      // the swing follows the step directly (trailing it a little); the spring only adds a loose overshoot when it speeds up or stops
+      springTo(v.swing[k], -v.acc.x * 0.04, dt, 30, 0.3);
+      const sw = -w * 0.55 * Math.sin(legPh - 0.35) + v.swing[k].x;
       a.a.rotation.set(Math.PI - p.sh - sw + n(12 + k), 0, sd * (p.spread + Math.abs(turn) * 0.5) + n(14 + k) * 0.6);
-      a.b.rotation.set(-p.elbow - Math.max(0, -v.swing[k].v) * 0.08 - w * 0.2 + n(16 + k), 0, 0);
+      a.b.rotation.set(-p.elbow - w * (0.2 + 0.15 * (1 + Math.cos(legPh - 0.9))) + n(16 + k), 0, 0);
       a.c.rotation.set(-0.2 + n(18 + k) * 0.8, 0, 0);
       a.fingers.forEach((f, j) => { f.rotation.x = 0.3 + p.curl + smoothNoise(t * 1.3 + j * 5.1 + k * 11, v.seed + 40) * (0.06 + tw * 0.3); });
     });
 
     // legs: feet planted by IK (stepping along the walk direction), or plain angles while lying / in the air
     const dir = Math.hypot(v.vx.x, v.vz.x) > 1e-3 ? [v.vx.x / speed, v.vz.x / speed] : [0, 1];
-    const S = STANCE * (CYCLE_SLOW + (CYCLE_FAST - CYCLE_SLOW) * clamp(speed / 3.6, 0, 1)) * w;
+    const S = STANCE * cycleLen(speed, v.vx.x) * w;
     v.legs.forEach((l, k) => {
       const sd = k ? 1 : -1, u = frac(v.phase + (k ? 0 : 0.5));
-      const [along, lift] = footCycle(u, S, k ? 0.07 : 0.15); // the right leg barely leaves the floor: it drags
-      const fx = sd * (p.width - 0.1) + dir[0] * along, fz = p.footZ + dir[1] * along;
+      const [along, lift] = footCycle(u, S, (k ? 0.07 : 0.15) * w); // the right leg barely leaves the floor: it drags; stopped, both feet down
+      const fx = sd * (p.width - 0.1) - sway + dir[0] * along, fz = p.footZ + dir[1] * along;
       const [hf, bend, roll] = legIK(fx, -(hipY) + lift, fz);
       const ik = clamp(p.ik, 0, 1) * (1 - flat);
       const hipF = hf * ik + p.hipF * (1 - ik), knee = bend * ik + p.knee * (1 - ik), rl = roll * ik + sd * 0.06 * (1 - ik);

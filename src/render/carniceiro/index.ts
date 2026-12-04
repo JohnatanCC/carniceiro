@@ -90,6 +90,7 @@ export class MonsterView {
     let pose = blendPose(this.from, target, ease(this.blendK)); // eased: no kink at the start or end of a change
     if (dying) { this.deathT += dt; pose = { ...poseFor('windup', true), arms: 'closeup' }; }
     this.pose = pose;
+    pose = { ...pose, body: { ...pose.body } }; // what is drawn: lean, surge and ooze go on this copy, never into the blend
 
     const inLocker = !dying && m.state === 'exitLocker';
     g.visible = dying || target.visible || inLocker; // hiding is never blended
@@ -143,7 +144,7 @@ export class MonsterView {
     const g = this.group, fresh = Number.isNaN(this.lx);
     const moved = fresh ? 0 : Math.hypot(m.x - this.lx, m.z - this.lz);
     this.lx = m.x; this.lz = m.z;
-    if (fresh) { this.yaw.x = m.yaw; this.yaw.v = 0; }
+    if (fresh) { this.yaw.x = g.rotation.y; this.yaw.v = 0; } // e.g. leaving the locker: turn from where it faced
     springTo(this.yaw, this.yaw.x + wrapAngle(m.yaw - this.yaw.x), dt, m.state === 'windup' || m.state === 'dropping' ? 160 : 45, 0.85);
     g.rotation.set(0, this.yaw.x, 0);
     const sp = dt > 0 ? Math.min(8, moved / dt) : 0;
