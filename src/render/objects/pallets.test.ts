@@ -1,0 +1,82 @@
+import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
+import { W, idx, FLOOR, SOLID, type Pallet } from '../../sim/map';
+import { PALLET_REST, type GameLike } from './anim';
+import { PalletsView } from './pallets';
+
+const mkGame = (beyond = FLOOR): GameLike => {
+  const n = W * W, cells = [new Uint8Array(n).fill(SOLID), new Uint8Array(n).fill(SOLID)];
+  for (let x = 3; x <= 7; x++) for (let z = 3; z <= 7; z++) cells[0][idx(x, z)] = FLOOR;
+  cells[0][idx(7, 5)] = beyond;
+  const pallets: Pallet[] = [{ id: 0, level: 0, cells: [[5, 5], [6, 5]], alongX: true, state: 'up' }];
+  return { map: { cells, block: [new Uint8Array(n), new Uint8Array(n)], zoneOf: [new Int16Array(n), new Int16Array(n)], lockers: [], containers: [], pallets, zones: [], props: [] }, monster: { x: 20, y: 0, z: 20, state: 'patrol', fog: false, lockerId: -1 }, player: { action: null } } as unknown as GameLike;
+};
+const seeded = () => { let s = 3; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; };
+const mats = { wood: new THREE.MeshBasicMaterial(), dark: new THREE.MeshBasicMaterial() };
+const mk = (g: GameLike) => new PalletsView(g, () => [0.3, 0.3, 0.3], mats, seeded());
+const visible = (mesh: THREE.InstancedMesh) => {
+  const m = new THREE.Matrix4(), s = new THREE.Vector3(); let n = 0;
+  for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); s.setFromMatrixScale(m); if (s.x > 1e-3) n++; }
+  return n;
+};
+const worldBox = (mesh: THREE.InstancedMesh, i: number) => {
+  const m = new THREE.Matrix4(); mesh.getMatrixAt(i, m); mesh.geometry.computeBoundingBox();
+  return mesh.geometry.boundingBox!.clone().applyMatrix4(m);
+};
+
+describe('barricadas', () => {
+  it('em pé fica de pé; derrubada termina inclinada no ângulo de apoio', () => {
+    const g = mkGame(), v = mk(g); v.update(1 / 60);
+    expect(v.poseOf(0).angle).toBeLessThan(0.1);
+    g.map.pallets[0].state = 'down'; v.onEvent({ type: 'palletDrop', id: 0 });
+    for (let i = 0; i < 30; i++) v.update(1 / 60);
+    expect(v.poseOf(0).angle).toBeCloseTo(PALLET_REST, 2);
+  });
+  it('em pé fica dentro da célula inicial', () => {
+    const v = mk(mkGame()); v.update(1 / 60);
+    const b = worldBox(v.parts.boards.mesh, 0);
+    expect(b.min.x).toBeGreaterThanOrEqual(4.95); expect(b.max.x).toBeLessThanOrEqual(6.0);
+  });
+  it('a inclinada não sai das 2 células', () => {
+    const g = mkGame(), v = mk(g); g.map.pallets[0].state = 'down'; v.onEvent({ type: 'palletDrop', id: 0 });
+    for (let i = 0; i < 40; i++) v.update(1 / 60);
+    const b = worldBox(v.parts.boards.mesh, 0);
+    expect(b.min.x).toBeGreaterThanOrEqual(4.95); expect(b.max.x).toBeLessThanOrEqual(7.05);
+    expect(b.min.z).toBeGreaterThanOrEqual(4.95); expect(b.max.z).toBeLessThanOrEqual(6.05);
+    expect(b.max.y).toBeLessThan(1.3); expect(b.min.y).toBeGreaterThanOrEqual(-0.05);
+  });
+  it('mapa down sem evento: vai direto para o apoio', () => {
+    const g = mkGame(); g.map.pallets[0].state = 'down';
+    const v = mk(g); v.update(1 / 60);
+    expect(v.poseOf(0).angle).toBeCloseTo(PALLET_REST, 2);
+  });
+  it('derrubada e quebrada em menos de 0,25 s termina como entulho baixo nas 2 células', () => {
+    const g = mkGame(), v = mk(g); g.map.pallets[0].state = 'down'; v.onEvent({ type: 'palletDrop', id: 0 });
+    for (let i = 0; i < 3; i++) v.update(1 / 60);
+    g.map.pallets[0].state = 'broken'; v.onEvent({ type: 'palletBreak', id: 0 });
+    for (let i = 0; i < 90; i++) v.update(1 / 60);
+    expect(v.poseOf(0).broken).toBe(true);
+    expect(visible(v.parts.boards.mesh)).toBe(0);
+    expect(visible(v.parts.pieces.mesh)).toBe(6);
+    for (let i = 0; i < 6; i++) { const b = worldBox(v.parts.pieces.mesh, i); expect(b.max.y).toBeLessThan(0.4); expect(b.min.x).toBeGreaterThanOrEqual(4.9); expect(b.max.x).toBeLessThanOrEqual(7.1); expect(b.min.z).toBeGreaterThanOrEqual(4.9); expect(b.max.z).toBeLessThanOrEqual(6.1); }
+  });
+  it('treme enquanto o Carniceiro quebra e solta lascas', () => {
+    const g = mkGame(), v = mk(g); g.map.pallets[0].state = 'down';
+    Object.assign(g.monster, { x: 6, z: 6.2, state: 'breaking' });
+    let shook = 0, chips = 0;
+    for (let i = 0; i < 60; i++) { v.update(1 / 60); shook = Math.max(shook, v.poseOf(0).shake); chips = Math.max(chips, visible(v.parts.splinters.mesh)); }
+    expect(shook).toBeGreaterThan(0.3); expect(chips).toBeGreaterThan(0);
+  });
+  it('apoio só aparece quando não há parede no fim', () => {
+    for (const [beyond, want] of [[SOLID, 0], [FLOOR, 1]] as const) {
+      const g = mkGame(beyond); g.map.pallets[0].state = 'down';
+      const v = mk(g); v.update(1 / 60);
+      expect(visible(v.parts.crates.mesh)).toBe(want);
+    }
+  });
+  it('volta a ficar em pé se o mapa voltar para up (vitrine)', () => {
+    const g = mkGame(), v = mk(g); g.map.pallets[0].state = 'broken'; v.update(1 / 60);
+    g.map.pallets[0].state = 'up'; v.update(1 / 60);
+    expect(v.poseOf(0).broken).toBe(false); expect(visible(v.parts.boards.mesh)).toBe(1); expect(visible(v.parts.pieces.mesh)).toBe(0);
+  });
+});
