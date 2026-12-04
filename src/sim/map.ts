@@ -1,6 +1,6 @@
-import { rng } from './rng';
+import { rng, Rng } from './rng';
 
-export const W = 46, H = 3.5, CEIL = 3.2, STEP = 0.7;
+export const W = 64, H = 3.5, CEIL = 3.2, STEP = 0.7;
 export const SOLID = 0, FLOOR = 1, VOID = 2;
 export const B_NONE = 0, B_LOCKER = 1, B_CONTAINER = 2, B_PROP = 3, B_RUBBLE = 4, B_WINDOW = 5, B_PALLET = 6, B_TALL = 7;
 export type Loot = 'key' | 'medkit' | 'lock';
@@ -229,16 +229,23 @@ export function buildMap(seed: number): GameMap {
     const i = idx(cx, cz);
     if (map.cells[z.level][i] === FLOOR && map.block[z.level][i] === B_NONE && map.zoneOf[z.level][i] === z.id) z.free.push(i);
   }
-  // loot
+  assignLoot(map, R, [0, 32, 40]);
+  return map;
+}
+
+/** 3 keys in 3 different rooms (at least one per floor, never lobby/reception), a medkit at medkitAt plus 2 more, 12 locks. */
+export function assignLoot(map: GameMap, R: Rng, medkitAt: [level: number, cx: number, cz: number]): void {
   const byZone = new Map<number, Container[]>();
   for (const c of map.containers) { if (!byZone.has(c.zone)) byZone.set(c.zone, []); byZone.get(c.zone)!.push(c); }
-  const roomsOn = (level: number) => R.shuffle([...byZone.keys()].filter((id) => map.zones[id].level === level && !['lobby', 'reception'].includes(map.zones[id].type)));
+  const roomsOn = (level: number) => R.shuffle([...byZone.keys()].filter((id) => id >= 0 && map.zones[id].level === level && map.zones[id].kind === "room" && !["lobby", "reception"].includes(map.zones[id].type)));
   const r0 = roomsOn(0), r1 = roomsOn(1);
   const keyRooms = R.next() < 0.5 ? [r0[0], r1[0], r1[1]] : [r0[0], r0[1], r1[0]];
-  map.containers.find((c) => c.level === 0 && c.cx === 32 && c.cz === 40)!.loot = 'medkit';
-  for (const zid of keyRooms) R.pick(byZone.get(zid)!.filter((c) => !c.loot)).loot = 'key';
+  const [ml, mx, mz] = medkitAt;
+  const med = map.containers.find((c) => c.level === ml && c.cx === mx && c.cz === mz);
+  if (!med) throw new Error(`mapa: não há gaveta/armário em ${ml},${mx},${mz} para o kit médico`);
+  med.loot = "medkit";
+  for (const zid of keyRooms) R.pick(byZone.get(zid)!.filter((c) => !c.loot)).loot = "key";
   const rest = R.shuffle(map.containers.filter((c) => !c.loot));
-  rest.slice(0, 2).forEach((c) => (c.loot = 'medkit'));
-  rest.slice(2, 14).forEach((c) => (c.loot = 'lock'));
-  return map;
+  rest.slice(0, 2).forEach((c) => (c.loot = "medkit"));
+  rest.slice(2, 14).forEach((c) => (c.loot = "lock"));
 }
