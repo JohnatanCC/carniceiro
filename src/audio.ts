@@ -33,6 +33,11 @@ export class AudioEngine {
     // A Mão has no recorded sounds: build them here
     if (!this.buf.has('hand_scratch')) this.buf.set('hand_scratch', scratchBuffer(ctx));
     if (!this.buf.has('hand_grab')) this.buf.set('hand_grab', grabBuffer(ctx));
+    // nor does the shotgun
+    if (!this.buf.has('shotgun')) this.buf.set('shotgun', shotBuffer(ctx));
+    if (!this.buf.has('gun_open')) this.buf.set('gun_open', clickBuffer(ctx, [0, 0.05], 900));
+    if (!this.buf.has('gun_close')) this.buf.set('gun_close', clickBuffer(ctx, [0, 0.03, 0.09], 600));
+    if (!this.buf.has('dry_fire')) this.buf.set('dry_fire', clickBuffer(ctx, [0], 1400));
     this.ready = true;
     this.startAmbient();
   }
@@ -122,6 +127,33 @@ function scratchBuffer(ctx: BaseAudioContext): AudioBuffer {
       const n = Math.random() * 2 - 1, hi = n - last; last = n; // differentiated noise: brighter, scratchier
       const env = Math.sin((Math.PI * i) / len) * (0.5 + 0.5 * Math.random());
       d[start + i] += hi * env * 0.35;
+    }
+  }
+  return b;
+}
+/** Shotgun blast: a sharp crack over a low boom, with a noisy tail. */
+function shotBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const sr = ctx.sampleRate, b = ctx.createBuffer(1, Math.floor(sr * 1.4), sr), d = b.getChannelData(0);
+  let lp = 0, lp2 = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, n = Math.random() * 2 - 1;
+    lp += (n - lp) * 0.35; lp2 += (n - lp2) * 0.04;
+    const crack = n * Math.exp(-t * 60);
+    const body = lp * Math.exp(-t * 9) * 0.9;
+    const boom = Math.sin(2 * Math.PI * (55 + 60 * Math.exp(-t * 20)) * t) * Math.exp(-t * 6);
+    const tail = lp2 * 3 * Math.exp(-t * 2.6);
+    d[i] = Math.tanh((crack + body + boom * 0.9 + tail * 0.5) * 1.6) * 0.9;
+  }
+  return b;
+}
+/** Metal clicks at the given times (s), each a short ringing tick around `hz`. */
+function clickBuffer(ctx: BaseAudioContext, at: number[], hz: number): AudioBuffer {
+  const sr = ctx.sampleRate, b = ctx.createBuffer(1, Math.floor(sr * (Math.max(...at) + 0.2)), sr), d = b.getChannelData(0);
+  for (const a of at) {
+    const s0 = Math.floor(a * sr), f = hz * (0.85 + Math.random() * 0.3);
+    for (let i = 0; i < sr * 0.12 && s0 + i < d.length; i++) {
+      const t = i / sr;
+      d[s0 + i] += (Math.sin(2 * Math.PI * f * t) * 0.6 + (Math.random() * 2 - 1) * 0.5) * Math.exp(-t * 70) * 0.7;
     }
   }
   return b;

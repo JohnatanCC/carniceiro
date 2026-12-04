@@ -48,8 +48,10 @@ export default function App() {
             <li><b>W A S D</b> andar · <b>Shift</b> correr · <b>C</b> andar agachado (silencioso)</li>
             <li><b>E</b> procurar, trancar armário, derrubar ou pular barricada, pular janela</li>
             <li><b>Q</b> ou botão direito: curar com o kit médico · <b>Espaço</b> teste de perícia</li>
+            <li><b>Clique esquerdo</b> atirar com a escopeta · <b>R</b> recarregar · cada busca dá 1 cartucho</li>
             <li><b>F</b> lanterna · <b>P</b> filtro PS2 · <b>Esc</b> pausar</li>
             <li>Mãos nas paredes e no chão: passe agachado ou segure a lanterna nelas</li>
+            <li>Corpos dormindo nas salas: passe agachado. O tiro não mata, só derruba por 2 minutos</li>
           </ul>
           <p className="tip">Armário que treme: ele entrou. Névoa e rosnado: ele está lá dentro. Use fones de ouvido.</p>
           <button onClick={start}>Entrar na escola</button>
