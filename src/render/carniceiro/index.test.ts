@@ -96,3 +96,36 @@ describe('MonsterView', () => {
     g.mockRestore(); m.mockRestore();
   });
 });
+
+describe('MonsterView: fluidez', () => {
+  const arms = (v: MonsterView) => Array.from(v.arms.mesh.instanceMatrix.array as Float32Array);
+  const jump = (a: number[], b: number[]) => { let m = 0; for (let i = 0; i < a.length; i += 16) for (const k of [12, 13, 14]) m = Math.max(m, Math.abs(a[i + k] - b[i + k])); return m; };
+  it('trocar de estado não faz os braços saltarem (sem pulo de pose)', () => {
+    // stunned thrashes, breaking smashes down and a chase throws the arms forward: fast strokes on purpose, but continuous (the old snaps were 0.8 m)
+    for (const [a, b, lim] of [['patrol', 'stunned', 0.25], ['chase', 'recover', 0.12], ['investigate', 'patrol', 0.12], ['chase', 'breaking', 0.4], ['patrol', 'chase', 0.2]] as [MState, MState, number][]) {
+      const v = view(), chasing = a === 'chase';
+      for (let i = 0; i < 90; i++) v.update(1 / 60, mk(a, { chasing }), cam);
+      let prev = arms(v), worst = 0;
+      for (let i = 0; i < 40; i++) { v.update(1 / 60, mk(b, { chasing: b === 'chase' || b === 'breaking' }), cam); const cur = arms(v); worst = Math.max(worst, jump(prev, cur)); prev = cur; }
+      expect(worst, `${a} → ${b}`).toBeLessThan(lim);
+    }
+  });
+  it('vira com suavidade: o corpo não gira de uma vez', () => {
+    const v = view();
+    for (let i = 0; i < 30; i++) v.update(1 / 60, mk('patrol', { yaw: 0 }), cam);
+    v.update(1 / 60, mk('patrol', { yaw: Math.PI * 0.9 }), cam);
+    expect(Math.abs(v.group.rotation.y)).toBeLessThan(0.3);
+    for (let i = 0; i < 90; i++) v.update(1 / 60, mk('patrol', { yaw: Math.PI * 0.9 }), cam);
+    expect(v.group.rotation.y).toBeCloseTo(Math.PI * 0.9, 1);
+  });
+  it('rastejando, os braços acompanham a distância: parado quase não rasteja', () => {
+    const travel = (speed: number) => {
+      // arm motion relative to the body: every instance position minus the body's
+      const v = view(); let x = 5.5, total = 0, prev: number[] | null = null;
+      const rel = () => { const a = arms(v); for (let i = 0; i < a.length; i += 16) { a[i + 12] -= v.group.position.x; a[i + 14] -= v.group.position.z; } return a; };
+      for (let i = 0; i < 180; i++) { x += speed / 60; v.update(1 / 60, mk('chase', { chasing: true, x }), cam); const cur = rel(); if (prev && i > 60) total += jump(prev, cur); prev = cur; }
+      return total;
+    };
+    expect(travel(0)).toBeLessThan(travel(4.4) * 0.5);
+  });
+});

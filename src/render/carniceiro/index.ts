@@ -9,6 +9,7 @@ import { makeFaceGeometry, makeFaceMaterial } from './faceGeo';
 import { Body } from './body';
 import { Smoke } from './smoke';
 import { Arms } from './arm';
+import { springTo, wrapAngle, type Spring } from '../anim';
 
 export { ARMS } from './arm';
 export { SMOKE_COUNT } from './smoke';
@@ -18,6 +19,8 @@ export const FACES = 6;
 /** Where each face first surfaces [u around the body from the front, v height] and its size. */
 const FACE_SLOTS: [number, number, number][] = [[0, 0.92, 1.3], [0.9, 0.78, 1.0], [0.12, 0.66, 0.95], [0.95, 0.5, 1.15], [0.06, 0.4, 0.9], [0.5, 0.85, 1.05]];
 const OOZE = 0.3;
+/** metres dragged per crawl cycle; at a standstill the arms still paw slowly */
+const CRAWL_LEN = 2.2, CRAWL_IDLE = 0.15;
 
 const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _cam = new THREE.Vector3(), _fwd = new THREE.Vector3();
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -36,6 +39,9 @@ export class MonsterView {
   private lastState: MState | null = null; private lastChasing = false;
   private time = 0; private drop = 1; private ooze = 0; private oozeDir = new THREE.Vector3();
   private deathT = 0; private struggle = 0;
+  /** smoothed facing, ground speed and forward surge; crawl cycle position; last position (NaN = none) */
+  private yaw: Spring = { x: 0, v: 0 }; private speed: Spring = { x: 0, v: 0 }; private surge: Spring = { x: 0, v: 0 };
+  private cycle = 0; private lx = NaN; private lz = NaN; private lastSpeed = 0;
 
   constructor(tex: Textures, private map: Pick<GameMap, 'lockers'>, private rnd: () => number = Math.random) {
     this.body = new Body(); this.smoke = new Smoke(tex.smoke); this.arms = new Arms(this.body, undefined, rnd);
@@ -81,13 +87,13 @@ export class MonsterView {
     }
     this.blendK = this.blendDur > 0 ? Math.min(1, this.blendK + dt / this.blendDur) : 1;
     const target = poseFor(m.state, m.chasing);
-    let pose = blendPose(this.from, target, this.blendK);
+    let pose = blendPose(this.from, target, ease(this.blendK)); // eased: no kink at the start or end of a change
     if (dying) { this.deathT += dt; pose = { ...poseFor('windup', true), arms: 'closeup' }; }
     this.pose = pose;
 
     const inLocker = !dying && m.state === 'exitLocker';
     g.visible = dying || target.visible || inLocker; // hiding is never blended
-    if (!g.visible) { this.ooze = 0; return; }
+    if (!g.visible) { this.ooze = 0; this.lx = NaN; return; }
 
     // placement
     if (dying) {
@@ -97,15 +103,15 @@ export class MonsterView {
       const d = Math.max(0.9, 2.2 - this.deathT * 5);
       g.position.set(_cam.x + _fwd.x * d, _cam.y - 2.0, _cam.z + _fwd.z * d);
       g.rotation.set(0, Math.atan2(_cam.x - g.position.x, _cam.z - g.position.z), 0);
-      this.drop = 1; inner.scale.set(1, 1, 1); inner.position.set(0, 0, 0);
+      this.drop = 1; inner.scale.set(1, 1, 1); inner.position.set(0, 0, 0); inner.rotation.set(0, 0, 0); this.lx = NaN;
     } else {
       this.drop = m.state === 'ceiling' ? 0 : Math.min(1, this.drop + dt / (m.state === 'dropping' ? 0.6 : 0.01));
       const hang = 1 - this.drop;
       g.position.set(m.x, m.y + hang * (CEIL - 0.05), m.z);
-      if (inLocker) { const l = this.map.lockers[m.lockerId]; g.position.set(l.cx + 0.5, m.y, l.cz + 0.5); g.rotation.set(0, Math.atan2(l.dx, l.dz), 0); }
-      else g.rotation.set(0, m.yaw, 0);
+      if (inLocker) { const l = this.map.lockers[m.lockerId]; g.position.set(l.cx + 0.5, m.y, l.cz + 0.5); g.rotation.set(0, Math.atan2(l.dx, l.dz), 0); this.lx = NaN; }
       inner.scale.set(1, 1 - 2 * hang, 1);
-      inner.position.set(0, 0, 0);
+      inner.position.set(0, 0, 0); inner.rotation.set(0, 0, 0);
+      if (!inLocker) this.locomotion(dt, m, pose);
       if (this.ooze > 0) {
         this.ooze = Math.max(0, this.ooze - dt);
         const k = ease(1 - this.ooze / OOZE);
@@ -125,8 +131,32 @@ export class MonsterView {
       this.arms.setFingersOnly(false);
       this.smoke.update(dt, cam, 1, m.chasing || dying ? 2.2 : 1);
     }
-    this.arms.update(dt, pose.arms, m.chasing ? 2 : 1, dying ? this.deathT : this.time);
+    this.arms.update(dt, pose.arms, m.chasing ? 2 : 1, dying ? this.deathT : this.time, this.cycle);
     this.updateFaces(dt, pose, cam, inLocker, dying);
+  }
+
+  /**
+   * Turning, leaning and dragging: the mass turns with some weight, leans into its speed and into turns,
+   * and surges forward each time the arms pull (the crawl cycle advances with the distance covered).
+   */
+  private locomotion(dt: number, m: MonsterLike, pose: Pose) {
+    const g = this.group, fresh = Number.isNaN(this.lx);
+    const moved = fresh ? 0 : Math.hypot(m.x - this.lx, m.z - this.lz);
+    this.lx = m.x; this.lz = m.z;
+    if (fresh) { this.yaw.x = m.yaw; this.yaw.v = 0; }
+    springTo(this.yaw, this.yaw.x + wrapAngle(m.yaw - this.yaw.x), dt, m.state === 'windup' || m.state === 'dropping' ? 160 : 45, 0.85);
+    g.rotation.set(0, this.yaw.x, 0);
+    const sp = dt > 0 ? Math.min(8, moved / dt) : 0;
+    springTo(this.speed, sp, dt, 30, 1);
+    this.cycle += moved / CRAWL_LEN + dt * CRAWL_IDLE;
+    // drag: the body stretches forward as the arms pull (40–100% of the cycle), then gathers
+    const c = this.cycle - Math.floor(this.cycle), pull = Math.sin(Math.PI * Math.max(0, (c - 0.4) / 0.6));
+    springTo(this.surge, Math.min(1, this.speed.x / 4) * pull, dt, 60, 0.6);
+    const accel = dt > 0 ? (this.speed.x - this.lastSpeed) / dt : 0; this.lastSpeed = this.speed.x;
+    pose.body.lean += Math.min(0.35, this.speed.x * 0.05) + Math.max(-0.2, Math.min(0.2, accel * 0.02)) + this.surge.x * 0.12;
+    pose.body.stretchY *= 1 - this.surge.x * 0.05; pose.body.squash *= 1 + this.surge.x * 0.04;
+    this.inner.rotation.z = Math.max(-0.2, Math.min(0.2, -this.yaw.v * this.speed.x * 0.03)); // banks into turns
+    this.inner.position.z = this.surge.x * 0.06;
   }
 
   private updateFaces(dt: number, pose: Pose, cam: THREE.Camera, hidden: boolean, dying: boolean) {
