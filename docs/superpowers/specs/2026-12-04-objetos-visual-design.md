@@ -142,6 +142,22 @@ Escolha do usuário: **tudo por código**, como o Carniceiro.
   - Contagem de draw calls dos objetos dinâmicos.
 - **Verificação visual:** capturas da vitrine `?vitrine=objetos` e do jogo (barricada em pé, caindo, quebrando, quebrada; armário tremendo, trancado, estourando; gaveta abrindo; salas com móveis), revisadas pelo usuário.
 
+## Decisões tomadas após a revisão (minhas, marcadas para conferência)
+
+- **Forma da barricada derrubada.** Ela tomba em torno da base e termina **inclinada**, com o topo apoiado no fim da 2ª célula a ~1,1 m de altura (2,3 m de estrado sobre 2 m de vão), e não deitada rente ao chão.
+  - Se ficasse deitada, teria ~0,2 m de altura e pareceria fácil de pular por cima, o que contradiz o anti-objetivo.
+  - Inclinada, ela ainda lê como barreira, cobre as 2 células e a queda é fisicamente correta.
+  - Se não houver nada para apoiar no fim da 2ª célula, um toco de madeira ou um caixote baixo é desenhado ali como apoio.
+  - "Termina exatamente onde o bloqueio está" passa a querer dizer: a barricada inclinada cobre as 2 células bloqueadas e não passa delas.
+- **Móveis em bloco viram um móvel só.** A visualização detecta grupos de células vizinhas do mesmo tipo:
+  - Um bloco de `t` vira uma mesa só, do tamanho do bloco:
+    - Fileira de 1 célula de largura: mesa do professor, com gaveta.
+    - Bloco mais largo: mesa grande de refeitório, biblioteca ou laboratório, conforme o tipo da sala.
+  - Um bloco de `o` vira uma coluna larga só, com rodapé.
+  - Uma fileira de `b` vira um banco comprido.
+  - `k` (carteira), `s` (estante), `B` (cama) e `p` (piano) continuam um por célula.
+- **Para onde as carteiras olham.** Para a mesa (`t`) mais próxima na mesma sala; sem mesa na sala, para a parede mais próxima no eixo mais longo da sala. A cadeira fica do lado oposto. Nada muda no formato do mapa (`layout.ts`, `layoutData.ts`).
+
 ## Deixado para o construtor
 
 - As proporções exatas, quantas tábuas, lascas e livros, as cores, os números das animações e o desenho da vitrine, desde que respeitem o que está acima.
