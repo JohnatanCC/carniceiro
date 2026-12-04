@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Game, noInput, Input } from './game';
 import { surface, H } from './map';
+import { Monster } from './monster';
 
 const mk = () => { const g = new Game(1, { skillChecks: false, hands: false, twisted: false }); g.monster.update = () => {}; const heard: number[] = []; g.monster.hear = (n) => { heard.push(n.radius); }; return { g, heard }; };
 const step = (g: Game, secs: number, inp: Partial<Input> = {}) => { const i = { ...noInput(), ...inp }; for (let t = 0; t < secs - 1e-9; t += 0.05) { g.update(0.05, { ...i, yaw: inp.yaw ?? g.player.yaw }); i.firePressed = false; i.reloadPressed = false; } };
@@ -39,5 +40,20 @@ describe('escopeta', () => {
     }
     const before = g.gun.reserve; step(g, 2.7, { interact: true });
     expect(c.searched).toBe(true); expect(g.gun.reserve).toBe(before + 1);
+  });
+});
+
+describe('escopeta: atordoamento', () => {
+  it('um tiro não encurta um atordoamento mais longo do Carniceiro', () => {
+    const { g } = mk(), m = g.monster, p = g.player;
+    m.update = Monster.prototype.update.bind(m);
+    m.x = p.x - Math.sin(p.yaw) * 3; m.z = p.z - Math.cos(p.yaw) * 3; m.y = p.y;
+    if (!g.nav.los(p, m)) return;
+    m.stun(2); step(g, 0.1); step(g, 0.05, { firePressed: true }); step(g, 1.5);
+    expect(m.state).toBe('stunned');
+  });
+  it('à queima-roupa só acerta o que está na frente', () => {
+    const { g } = mk(), p = g.player;
+    expect(g.shotDamage(p.x + Math.sin(p.yaw) * 0.5, p.z + Math.cos(p.yaw) * 0.5, p.y)).toBe(0);
   });
 });

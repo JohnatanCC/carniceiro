@@ -68,6 +68,13 @@ export class TwistedPack {
   private dist(e: Twisted) { const p = this.g.player; return Math.hypot(p.x - e.x, p.z - e.z); }
   private sameLevel(e: Twisted) { return Math.abs(this.g.player.y - e.y) < 1.3; }
   private sees(e: Twisted) { return this.sameLevel(e) && this.dist(e) < 16 && this.g.nav.los(e, this.g.player); }
+  /** Nothing in the way of a lunge, not even something low (a desk, a window sill, a barricade). */
+  private clearRun(e: Twisted) { return this.sameLevel(e) && Math.abs(e.y - this.g.player.y) < 0.05 && this.g.nav.walkLine(e, this.g.player); }
+  /** Downed barricades on his level: he goes round them like a wall. */
+  private avoid(e: Twisted) {
+    const level = Math.round(e.y / H), cells = this.g.map.pallets.filter((q) => q.level === level && q.state === 'down').flatMap((q) => q.cells);
+    return cells.length ? { level, cells } : undefined;
+  }
 
   /** A loud noise (gunshot, glass, a failed check, a grabbing hand) wakes sleepers up to 20 m away. */
   hear(n: Noise) {
@@ -91,7 +98,7 @@ export class TwistedPack {
       const d = this.dist(e);
       switch (e.state) {
         case 'asleep':
-          if (this.sameLevel(e) && d < (p.sneaking ? WAKE_SNEAK : WAKE_R)) this.wake(e);
+          if (this.sameLevel(e) && d < (p.sneaking ? WAKE_SNEAK : WAKE_R) && this.g.nav.los(e, p)) this.wake(e);
           break;
         case 'waking': this.face(e, dt); if (e.t >= WAKE_TIME) this.startChase(e); break;
         case 'rising': if (e.t >= RISE_TIME) { if (this.sees(e)) this.startChase(e); else this.goHome(e); } break;
@@ -99,9 +106,9 @@ export class TwistedPack {
         case 'chase': {
           if (this.sees(e)) e.lost = 0; else e.lost += dt;
           if (e.lost > GIVE_UP) { this.goHome(e); break; }
-          if (d < LUNGE_FROM && this.sees(e)) { this.set(e, 'windup'); g.emit('twistedLunge', { id: e.id, x: e.x, y: e.y, z: e.z }); break; }
+          if (d < LUNGE_FROM && this.sees(e) && this.clearRun(e)) { this.set(e, 'windup'); g.emit('twistedLunge', { id: e.id, x: e.x, y: e.y, z: e.z }); break; }
           e.repath -= dt;
-          if (e.repath <= 0 || !e.path.length) { e.repath = 0.5; e.path = g.nav.findPath(e, p) ?? []; }
+          if (e.repath <= 0) { e.repath = 0.5; e.path = g.nav.findPath(e, p, this.avoid(e)) ?? []; }
           this.moveAlong(e, dt, SP_CHASE);
           break;
         }
@@ -122,7 +129,9 @@ export class TwistedPack {
           const ax = (p.x - e.x) / (d || 1), az = (p.z - e.z) / (d || 1);
           const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), facing = -(ax * fx + az * fz);
           const opening = gun.reloading > 0 || gun.loaded === 0 || facing < 0.5 || e.t >= e.dodgeFor;
-          if (e.t >= DODGE_REACT && opening && d <= DODGE_R1 + 0.5 && this.sees(e)) { this.set(e, 'windup'); g.emit('twistedLunge', { id: e.id, x: e.x, y: e.y, z: e.z }); break; }
+          if (e.t >= DODGE_REACT && opening && d <= LUNGE_LEN + HIT_R - 0.2 && this.sees(e) && this.clearRun(e)) { this.set(e, 'windup'); g.emit('twistedLunge', { id: e.id, x: e.x, y: e.y, z: e.z }); break; }
+          // the player got away, or the time ran out with no clear run at him: chase along the paths again
+          if (d > DODGE_R1 + 1.5 || e.t >= e.dodgeFor + 0.5) { this.startChase(e); break; }
           if ((e.flip -= dt) <= 0) { e.side = -e.side; e.flip = this.R.range(0.5, 1.1); }
           // sideways round the player, pulled back into the 3–5 m ring
           const radial = d < DODGE_R0 ? -1 : d > DODGE_R1 ? 1 : 0;
@@ -151,7 +160,7 @@ export class TwistedPack {
 
   private startChase(e: Twisted) { e.lost = 0; e.repath = 0; e.path = []; this.set(e, 'chase'); }
   private goHome(e: Twisted) {
-    e.path = this.g.nav.findPath(e, e.home) ?? [];
+    e.path = this.g.nav.findPath(e, e.home, this.avoid(e)) ?? [];
     if (!e.path.length) { e.x = e.home.x; e.z = e.home.z; e.y = e.home.y; }
     this.set(e, 'home');
   }

@@ -81,3 +81,41 @@ describe.each([[1, 0], [2, 5], [3, 2], [4, 6]])('Retorcido: comportamento (semen
     step(g, 2); expect(e.state).not.toBe('down'); expect(e.hp).toBe(TWISTED_HP);
   });
 });
+
+describe('Retorcido: correções da revisão', () => {
+  /** two free points 2 m apart on floor 0 that see each other but have something low (desk, window, pallet) between them */
+  const blockedPair = (g: Game) => {
+    for (const z of g.map.zones) if (z.level === 0) for (const i of z.free) {
+      const a = { x: (i % 64) + 0.5, y: 0, z: Math.floor(i / 64) + 0.5 };
+      for (const [dx, dz] of [[2, 0], [0, 2]]) {
+        const b = { x: a.x + dx, y: 0, z: a.z + dz };
+        if (g.nav.node(b.x, b.z, 0) < 0 || g.nav.cost(g.nav.node(b.x, b.z, 0)) === Infinity || surface(g.map, b.x, b.z, 0) === null) continue;
+        if (g.nav.los(a, b) && !g.nav.walkLine(a, b)) return [a, b];
+      }
+    }
+    throw new Error('nenhum par');
+  };
+  it('não dá o bote por cima de carteira/janela: contorna', () => {
+    const g = mk(), e = g.twisted.list[0];
+    for (const o of g.twisted.list) if (o !== e) { o.state = 'down'; o.t = -1e9; }
+    const [a, b] = blockedPair(g);
+    e.x = a.x; e.z = a.z; e.y = 0; e.state = 'chase'; g.player.x = b.x; g.player.z = b.z; g.player.y = 0;
+    step(g, 0.6);
+    expect(g.events.some((v) => v.type === 'twistedLunge')).toBe(false);
+  });
+  it('desviando, se o jogador se afasta ele volta a perseguir', () => {
+    const g = mk(), e = g.twisted.list[0]; near(g, e, 4); e.state = 'dodge'; e.t = 0; e.dodgeFor = 99;
+    near(g, e, 8); step(g, 0.3);
+    expect(e.state).toBe('chase');
+  });
+  it('não atravessa barricada derrubada', () => {
+    const g = mk();
+    for (const o of g.twisted.list) { o.state = 'down'; o.t = -1e9; }
+    const e = g.twisted.list[0], pl = g.map.pallets.find((q) => q.level === 0)!;
+    (g as unknown as { dropPallet(p: unknown): void }).dropPallet(pl);
+    const [cx, cz] = pl.cells[0], k = pl.alongX ? [0, 1] : [1, 0];
+    e.state = 'chase'; e.x = cx + 0.5 - k[0] * 4; e.z = cz + 0.5 - k[1] * 4; e.y = 0;
+    g.player.x = cx + 0.5 + k[0] * 4; g.player.z = cz + 0.5 + k[1] * 4; g.player.y = 0; g.player.invuln = 99;
+    for (let t = 0; t < 3; t += 0.05) { step(g, 0.05); expect(pl.cells.some(([x, z]) => x === Math.floor(e.x) && z === Math.floor(e.z)), `${e.x},${e.z}`).toBe(false); }
+  });
+});

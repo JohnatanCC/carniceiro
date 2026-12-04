@@ -64,13 +64,13 @@ export class ShotgunView {
     this.kick = Math.max(0, this.kick - dt * 5);
     this.flashT = Math.max(0, this.flashT - dt);
     this.flashMat.opacity = this.flashT > 0 ? 1 : 0;
-    this.light.intensity = this.flashT > 0 ? 18 : 0;
+    this.light.intensity = this.flashT > 0 ? 18 : 0; // kept in the scene: toggling visible would recompile every lit shader
     if (moving) this.bobT += dt * (running ? 11 : 7);
     this.sway += ((running ? 1 : 0) - this.sway) * Math.min(1, dt * 6);
     const k = this.kick * this.kick, open = breakAngle(gun.reloading);
     this.barrels.rotation.x = -open;
     // shells only show while the gun is open and after they went in
-    for (const [i, s] of this.shells.entries()) s.visible = open > 0.05 && (gun.reloading < RELOAD_TIME * 0.5 || i < gun.loaded);
+    for (const [i, s] of this.shells.entries()) s.visible = open > 0.05 && (gun.reloading < RELOAD_TIME * 0.5 ? i < Math.min(2, gun.loaded + gun.reserve) : i < gun.loaded);
     const bob = moving ? Math.sin(this.bobT) * 0.012 : 0;
     this.pivot.position.set(bob * 0.6 - this.sway * 0.04, Math.abs(bob) - this.sway * 0.05 - open * 0.06, k * 0.09);
     this.pivot.rotation.set(k * 0.35 + open * 0.35 - this.sway * 0.25, this.sway * 0.5, -open * 0.3 + this.sway * 0.2);

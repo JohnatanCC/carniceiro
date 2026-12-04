@@ -118,7 +118,7 @@ export class TwistedView {
   update(dt: number, viewer: { x: number; y: number; z: number }) {
     this.list.forEach((e, i) => {
       const v = this.views[i];
-      v.root.visible = Math.abs(e.y - viewer.y) < 2.6 && Math.hypot(e.x - viewer.x, e.z - viewer.z) < 32;
+      v.root.visible = Math.abs(e.y - viewer.y) < 2.6 && Math.hypot(e.x - viewer.x, e.z - viewer.z) < 22;
       if (!v.root.visible) { v.lx = NaN; return; }
       v.t += dt;
       const moved = Number.isNaN(v.lx) ? 0 : Math.hypot(e.x - v.lx, e.z - v.lz);

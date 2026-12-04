@@ -33,7 +33,7 @@ const CORNER_SLIDE = 0.25;
 export class Game {
   map: GameMap; nav: Nav; R: Rng; player: Player; monster: Monster; hands: Hands; twisted: TwistedPack;
   gun: Gun = { loaded: BARRELS, reserve: START_SHELLS - BARRELS, reloading: 0, cooldown: 0 };
-  /** called with (distance, x, z) for every shot so enemies can take hits; set by the enemies module */
+  /** called on every shot with the damage function (0 = missed) so enemies can take hits; set by TwistedPack */
   onShot: ((hit: (x: number, z: number, y: number) => number) => void) | null = null;
   time = 0; status: 'playing' | 'dead' | 'escaped' = 'playing'; events: GameEvent[] = [];
   focus: Focus | null = null; prompt: string | null = null; skill: Skill | null = null;
@@ -165,7 +165,7 @@ export class Game {
   shotDamage(x: number, z: number, y: number): number {
     const p = this.player, dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
     if (d > SHOT_RANGE || Math.abs(y - p.y) > 1.3) return 0;
-    if (d > 0.6) { const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), cos = (dx * fx + dz * fz) / d; if (cos < Math.cos(SHOT_CONE + Math.atan2(0.35, d))) return 0; }
+    if (d > 1e-3) { const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), cos = (dx * fx + dz * fz) / d; if (cos < (d > 0.6 ? Math.cos(SHOT_CONE + Math.atan2(0.35, d)) : 0.2)) return 0; }
     if (!this.nav.los({ x: p.x, y: p.y, z: p.z }, { x, y, z })) return 0;
     return d <= SHOT_NEAR ? DMG_NEAR : DMG_NEAR + ((DMG_FAR - DMG_NEAR) * (d - SHOT_NEAR)) / (SHOT_RANGE - SHOT_NEAR);
   }
