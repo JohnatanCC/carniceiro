@@ -3,6 +3,7 @@ import { Nav } from './nav';
 import { rng, Rng } from './rng';
 import { Monster } from './monster';
 import { Hands } from './hands';
+import { TwistedPack } from './twisted';
 
 export interface Input { mx: number; mz: number; yaw: number; run: boolean; sneak: boolean; interact: boolean; interactPressed: boolean; heal: boolean; skillPressed: boolean; light: boolean; firePressed: boolean; reloadPressed: boolean }
 export const noInput = (): Input => ({ mx: 0, mz: 0, yaw: 0, run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false, firePressed: false, reloadPressed: false });
@@ -30,7 +31,7 @@ const SP_SNEAK = 1.4, SP_WALK = 2.9, SP_RUN = 4.6;
 const CORNER_SLIDE = 0.25;
 
 export class Game {
-  map: GameMap; nav: Nav; R: Rng; player: Player; monster: Monster; hands: Hands;
+  map: GameMap; nav: Nav; R: Rng; player: Player; monster: Monster; hands: Hands; twisted: TwistedPack;
   gun: Gun = { loaded: BARRELS, reserve: START_SHELLS - BARRELS, reloading: 0, cooldown: 0 };
   /** called with (distance, x, z) for every shot so enemies can take hits; set by the enemies module */
   onShot: ((hit: (x: number, z: number, y: number) => number) => void) | null = null;
@@ -47,10 +48,12 @@ export class Game {
     this.monster = new Monster(this);
     this.hands = new Hands(this, rng(seed * 104729 + 71));
     if (!this.opts.hands) this.hands.list = [];
+    this.twisted = new TwistedPack(this, rng(seed * 15485863 + 29));
+    if (!this.opts.twisted) this.twisted.list = [];
   }
   emit(type: string, e: Omit<GameEvent, 'type'> = {}) { this.events.push({ type, ...e }); if (this.events.length > 400) this.events.splice(0, 200); }
   say(text: string) { this.message = { text, t: 3.5 }; }
-  noise(x: number, z: number, y: number, radius: number, kind: string) { this.monster.hear({ x, y, z, radius, kind }); }
+  noise(x: number, z: number, y: number, radius: number, kind: string) { this.monster.hear({ x, y, z, radius, kind }); this.twisted?.hear({ x, y, z, radius, kind }); }
 
   update(dt: number, input: Input) {
     if (this.status !== 'playing') return;
@@ -59,6 +62,7 @@ export class Game {
     this.updatePlayer(dt, input);
     if (this.status === 'playing') this.hands.update(dt, input);
     if (this.status === 'playing') this.updateGun(dt, input);
+    if (this.status === 'playing') this.twisted.update(dt, input);
     if (this.status === 'playing') this.monster.update(dt);
   }
 
