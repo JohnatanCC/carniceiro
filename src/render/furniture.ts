@@ -128,12 +128,15 @@ function shelf(map: GameMap, p: Prop, R: Rng): Item {
     let x = -0.43;
     while (x < 0.4) {
       const bw = R.range(0.03, 0.08), bh = R.range(0.16, 0.32), gap = R.next() < 0.12;
-      if (!gap && x + bw < 0.43) f.box(R.next() < 0.6 ? 'cloth' : R.next() < 0.5 ? 'dark' : 'wood', x + bw / 2, ly + 0.015 + bh / 2, back + R.range(-0.02, 0.02), bw, bh, R.range(0.2, 0.26));
+      if (!gap && x + bw < 0.43) f.box(R.next() < 0.25 ? 'cloth' : R.next() < 0.5 ? 'dark' : 'wood', x + bw / 2, ly + 0.015 + bh / 2, back + R.range(-0.02, 0.02), bw, bh, R.range(0.2, 0.26));
       x += bw + (gap ? 0.08 : 0.004);
     }
   }
   const fallen = 1 + (R.next() < 0.5 ? 1 : 0); // books on the floor in front
-  for (let k = 0; k < fallen; k++) f.box(R.next() < 0.5 ? 'cloth' : 'dark', R.range(-0.3, 0.3), 0.02, R.range(0.05, 0.35), 0.17, 0.04, 0.24, new THREE.Matrix4().makeRotationY(R.range(0, 3)));
+  for (let k = 0; k < fallen; k++) { // spun around its own centre
+    const mat: Mat = R.next() < 0.5 ? 'cloth' : 'dark', at = new THREE.Matrix4().makeTranslation(R.range(-0.28, 0.28), 0.02, R.range(0.05, 0.3));
+    f.box(mat, 0, 0, 0, 0.17, 0.04, 0.24, at.multiply(new THREE.Matrix4().makeRotationY(R.range(0, 3))));
+  }
   return { cells: [[p.cx, p.cz]], level: p.level, pieces: f.pieces };
 }
 
@@ -147,16 +150,26 @@ function bed(map: GameMap, p: Prop): Item {
   return { cells: [[p.cx, p.cz]], level: p.level, pieces: f.pieces };
 }
 
-function piano(map: GameMap, p: Prop): Item {
-  const [dx, dz] = backToWall(map, p), f = new Frame(p.cx + 0.5, p.level * H, p.cz + 0.5, yawOf(dx, dz));
-  f.box('dark', 0, 0.62, -0.25, 0.96, 1.24, 0.46);
-  f.box('dark', 0, 0.68, 0.06, 0.96, 0.06, 0.18);
-  f.box('cloth', 0, 0.725, 0.08, 0.88, 0.025, 0.13); // white keys
-  for (let k = 0; k < 36; k++) if (![2, 6].includes(k % 7)) f.box('dark', -0.42 + k * 0.024, 0.745, 0.05, 0.012, 0.02, 0.07); // black keys
-  for (const sx of [-0.44, 0.44]) f.box('dark', sx, 0.32, 0.08, 0.06, 0.64, 0.06);
-  f.box('dark', 0, 0.45, 0.36, 0.42, 0.04, 0.24);
-  for (const sx of [-0.18, 0.18]) for (const sz of [0.27, 0.45]) f.leg('dark', sx, 0, sz, 0.43, 0.018);
-  return { cells: [[p.cx, p.cz]], level: p.level, pieces: f.pieces };
+/** Upright piano over its whole block (a 2-cell block is one wider piano), back to a wall or facing the roomier side. */
+function piano(map: GameMap, c: Cluster): Item {
+  const w = c.x1 - c.x0 + 1, d = c.z1 - c.z0 + 1, alongX = w >= d, len = Math.max(w, d), y = c.level * H;
+  const sides: [number, number][] = alongX ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
+  const room = ([dx, dz]: [number, number]) => { // open cells in front of the block, wall first
+    let n = 0, x = dx > 0 ? c.x1 : c.x0, z = dz > 0 ? c.z1 : c.z0;
+    while (n < 20 && isOpen(map, c.level, x + dx * (n + 1), z + dz * (n + 1))) n++;
+    return n;
+  };
+  const [dx, dz] = room(sides[0]) >= room(sides[1]) ? sides[0] : sides[1];
+  const f = new Frame(c.x0 + w / 2, y, c.z0 + d / 2, yawOf(dx, dz)), W = Math.min(1.55, len - 0.1), K = W - 0.12;
+  f.box('dark', 0, 0.62, -0.25, W, 1.24, 0.46);
+  f.box('dark', 0, 0.68, 0.06, W, 0.06, 0.18);
+  f.box('cloth', 0, 0.725, 0.08, K, 0.025, 0.13); // white keys
+  const keys = Math.floor(K / 0.0235);
+  for (let k = 0; k < keys; k++) if (![2, 6].includes(k % 7)) f.box('dark', -K / 2 + 0.02 + k * 0.0235, 0.745, 0.05, 0.012, 0.02, 0.07); // black keys
+  for (const sx of [-W / 2 + 0.04, W / 2 - 0.04]) f.box('dark', sx, 0.32, 0.08, 0.06, 0.64, 0.06);
+  f.box('dark', 0, 0.45, 0.36, 0.5, 0.04, 0.24); // stool
+  for (const sx of [-0.22, 0.22]) for (const sz of [0.27, 0.45]) f.leg('dark', sx, 0, sz, 0.43, 0.018);
+  return { cells: c.cells, level: c.level, pieces: f.pieces };
 }
 
 function benchCluster(c: Cluster): Item[] {
@@ -194,11 +207,11 @@ function layout(map: GameMap, R: Rng): Item[] {
     if (p.kind === 'desk') items.push(desk(map, p, R));
     else if (p.kind === 'shelf') items.push(shelf(map, p, R));
     else if (p.kind === 'bed') items.push(bed(map, p));
-    else if (p.kind === 'piano') items.push(piano(map, p));
   }
   for (const c of rects(clusters(map, ['table']))) items.push(tableCluster(c, R));
   for (const c of rects(clusters(map, ['bench']))) items.push(...benchCluster(c));
   for (const c of rects(clusters(map, ['pillar']))) items.push(pillarCluster(c));
+  for (const c of rects(clusters(map, ['piano']))) items.push(piano(map, c));
   return items;
 }
 
