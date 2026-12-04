@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { buildMap, H, idx } from '../sim/map';
+import { buildMap, H, idx, isOpen } from '../sim/map';
 import { rng } from '../sim/rng';
 import { GeoBuilder } from './builder';
-import { clusters, deskFacing, buildFurniture, furnitureBoxes } from './furniture';
+import { clusters, deskFacing, tableFront, shelfFacing, buildFurniture, furnitureBoxes } from './furniture';
 
 const map = buildMap(1);
 
@@ -45,5 +45,41 @@ describe('móveis', () => {
     const B = { wood: new GeoBuilder(L), metal: new GeoBuilder(L), concrete: new GeoBuilder(L), cloth: new GeoBuilder(L), dark: new GeoBuilder(L) };
     buildFurniture(map, B, rng(1));
     for (const [k, b] of Object.entries(B)) expect(b.empty, k).toBe(false);
+  });
+});
+
+describe('móveis: coerência da sala', () => {
+  const zoneOf = (l: number, x: number, z: number) => map.zoneOf[l][idx(x, z)];
+  it('carteiras da mesma sala olham todas para o mesmo lado, rumo à mesa', () => {
+    const byRoom = new Map<string, string[]>();
+    for (const d of map.props.filter((p) => p.kind === 'desk')) {
+      const k = `${d.level}:${zoneOf(d.level, d.cx, d.cz)}`; (byRoom.get(k) ?? byRoom.set(k, []).get(k)!).push(deskFacing(map, d).join(','));
+    }
+    for (const [k, dirs] of byRoom) expect(new Set(dirs).size, k).toBe(1);
+  });
+  it('mesa do professor vira o painel para os alunos', () => {
+    for (const c of clusters(map, ['table'])) {
+      const desks = map.props.filter((p) => p.kind === 'desk' && p.level === c.level && zoneOf(p.level, p.cx, p.cz) === zoneOf(c.level, c.x0, c.z0));
+      if (!desks.length) continue;
+      const [fx, fz] = tableFront(map, c), mx = desks.reduce((a, d) => a + d.cx, 0) / desks.length - (c.x0 + c.x1) / 2, mz = desks.reduce((a, d) => a + d.cz, 0) / desks.length - (c.z0 + c.z1) / 2;
+      expect(fx * mx + fz * mz, `mesa (${c.x0},${c.z0}) L${c.level}`).toBeGreaterThan(0);
+    }
+  });
+  it('estantes de uma mesma fileira olham para o mesmo lado, nunca para a parede', () => {
+    for (const c of clusters(map, ['shelf'])) {
+      const alongX = c.x1 - c.x0 >= c.z1 - c.z0, rows = new Map<number, string[]>();
+      for (const [x, z] of c.cells) {
+        const [dx, dz] = shelfFacing(map, c, x, z);
+        expect(alongX ? dx : dz).toBe(0);
+        const k = alongX ? z : x; (rows.get(k) ?? rows.set(k, []).get(k)!).push(`${dx},${dz}`);
+        if (c.cells.length > 1 && (alongX ? c.z0 === c.z1 : c.x0 === c.x1)) expect(isOpen(map, c.level, x + dx, z + dz), `estante (${x},${z})`).toBe(true);
+      }
+      for (const v of rows.values()) expect(new Set(v).size).toBe(1);
+    }
+  });
+  it('camas ocupam suas duas células (2 m)', () => {
+    const beds = furnitureBoxes(map).filter((b) => b.kind === 'bed');
+    expect(beds.length).toBe(4);
+    for (const b of beds) { expect(b.cells.length).toBe(2); expect(Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2])).toBeGreaterThan(1.7); }
   });
 });
