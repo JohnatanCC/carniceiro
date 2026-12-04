@@ -84,6 +84,7 @@ export function cabinetBodyGeo(): THREE.BufferGeometry {
 }
 /** One cupboard door leaf, hinge on x = 0. */
 export function cabinetDoorGeo(): THREE.BufferGeometry {
-  return merge([[box(0.44, 1.72, 0.025), 0.22, 0.9, 0], [box(0.03, 0.16, 0.03), 0.39, 0.95, 0.025]]);
+  // handle on both faces, so the right leaf can be the left one turned half around
+  return merge([[box(0.44, 1.72, 0.025), 0.22, 0.9, 0], [box(0.03, 0.16, 0.03), 0.39, 0.95, 0.025], [box(0.03, 0.16, 0.03), 0.39, 0.95, -0.025]]);
 }
 export function fogQuadGeo(): THREE.BufferGeometry { return merge([[new THREE.PlaneGeometry(1, 1), 0, 0.5, 0]]); }
