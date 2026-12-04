@@ -18,6 +18,8 @@ export interface GameOpts { skillChecks?: boolean }
 export const MAX_HP = 4, KEYS_NEEDED = 3, RADIUS = 0.3;
 export const SEARCH_TIME = 2.5, LOCK_TIME = 1.5, EXIT_TIME = 3, HEAL_TIME = 4;
 const SP_SNEAK = 1.4, SP_WALK = 2.9, SP_RUN = 4.6;
+/** Largest corner overlap the player slides around instead of snagging (m). */
+const CORNER_SLIDE = 0.25;
 
 export class Game {
   map: GameMap; nav: Nav; R: Rng; player: Player; monster: Monster;
@@ -68,8 +70,9 @@ export class Game {
       const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
       const dx = ((fx * input.mz + rx * input.mx) / len) * sp * dt, dz = ((fz * input.mz + rz * input.mx) / len) * sp * dt;
       const ox = p.x, oz = p.z;
-      if (this.canStand(p.x + dx, p.z)) p.x += dx;
-      if (this.canStand(p.x, p.z + dz)) p.z += dz;
+      const speedDt = sp * dt;
+      if (this.canStand(p.x + dx, p.z)) p.x += dx; else if (Math.abs(dx) > 1e-4) this.slideCorner('x', dx, speedDt);
+      if (this.canStand(p.x, p.z + dz)) p.z += dz; else if (Math.abs(dz) > 1e-4) this.slideCorner('z', dz, speedDt);
       const s = surface(this.map, p.x, p.z, p.y); if (s !== null) p.y = s;
       this.stepAcc += Math.hypot(p.x - ox, p.z - oz);
       if (this.stepAcc > (p.running ? 1.05 : 0.8)) {
@@ -86,6 +89,21 @@ export class Game {
     this.computeFocus();
     this.interact(dt, input);
     this.updateSkill(dt, input);
+  }
+  /**
+   * The move of d along `axis` hit something. If it is only a corner grazed by at most CORNER_SLIDE,
+   * shift sideways (at most speedDt) toward the free side, then take the move if it now fits.
+   */
+  private slideCorner(axis: 'x' | 'z', d: number, speedDt: number): boolean {
+    const p = this.player, step = Math.min(CORNER_SLIDE, speedDt);
+    const at = (along: number, side: number) => (axis === 'x' ? this.canStand(p.x + along, p.z + side) : this.canStand(p.x + side, p.z + along));
+    for (const sign of [1, -1]) {
+      if (!at(d, sign * CORNER_SLIDE) || !at(0, sign * step)) continue;
+      if (axis === 'x') p.z += sign * step; else p.x += sign * step;
+      if (at(d, 0)) { if (axis === 'x') p.x += d; else p.z += d; }
+      return true;
+    }
+    return false;
   }
   private cancelAction() { this.player.action = null; this.skill = null; this.skillTimer = 0; }
 

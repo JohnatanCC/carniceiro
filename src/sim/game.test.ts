@@ -101,6 +101,30 @@ describe('jogador', () => {
       expect(g.map.block[p.level][idx(Math.floor(g.player.x), Math.floor(g.player.z))], `barricada ${p.id}`).not.toBe(B_PALLET);
     }
   });
+  describe('deslize nas quinas', () => {
+    // porta de 2 m da Sala 2 na parede z = 15, vão em x = 44..46 (batente direito em x = 46)
+    const door = (g: Game) => { const z = g.map.zones.find((q) => q.name === 'Sala 2')!; const xs = z.doors.filter((d) => d.cx >= 44 && d.cx <= 45).map((d) => d.cx); expect(xs.sort()).toEqual([44, 45]); return { jamb: 46, wallZ: 15 }; };
+    const ok = (g: Game) => { const p = g.player; for (const [ax, az] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { expect(surface(g.map, p.x + ax * 0.3, p.z + az * 0.3, p.y)).not.toBeNull(); } expect(g.map.block[0][idx(Math.floor(p.x), Math.floor(p.z))]).not.toBe(B_PALLET); };
+    const walk = (g: Game, secs: number, inp: Partial<Input>) => { for (let t = 0; t < secs - 1e-9; t += 0.05) { run(g, 0.05, inp); ok(g); } };
+    it('raspão de 0,2 m na quina: atravessa a porta', () => {
+      const g = quiet(), d = door(g); g.player.x = d.jamb - 0.3 + 0.2; g.player.z = d.wallZ + 2; g.player.yaw = 0;
+      walk(g, 2, { mz: 1, yaw: 0 }); expect(g.player.z).toBeLessThan(d.wallZ - 1);
+    });
+    it('sobreposição de 0,4 m: não atravessa', () => {
+      const g = quiet(), d = door(g); g.player.x = d.jamb - 0.3 + 0.4; g.player.z = d.wallZ + 2; g.player.yaw = 0;
+      walk(g, 2, { mz: 1, yaw: 0 }); expect(g.player.z).toBeGreaterThan(d.wallZ + 1);
+    });
+    it('de frente para a parede: não escorrega', () => {
+      const g = quiet(), d = door(g); g.player.x = 40.5; g.player.z = d.wallZ + 2; g.player.yaw = 0;
+      walk(g, 1, { mz: 1, yaw: 0 }); expect(Math.abs(g.player.x - 40.5)).toBeLessThan(0.01);
+    });
+    it('nunca entra na barricada derrubada ao raspar nela', () => {
+      const g = quiet(); const pl = g.map.pallets.find((q) => q.level === 0 && q.alongX)!; const [cx, cz] = pl.cells[0];
+      g.player.x = cx + 0.5; g.player.z = cz - 0.6; face(g, cx + 0.5, cz + 0.5);
+      g.update(0.05, { ...noInput(), yaw: g.player.yaw, interact: true, interactPressed: true }); expect(pl.state).toBe('down');
+      for (const x of [cx + 0.35, cx + 1.65]) { g.player.x = x; g.player.z = cz - 0.6; walk(g, 2, { mz: 1, yaw: Math.PI }); expect(g.player.z).toBeLessThan(cz - 0.29); }
+    });
+  });
   it('janela: pular leva ao outro lado', () => {
     const g = quiet(); const w = g.map.windows.find((q) => q.level === 0 && q.passX)!;
     g.player.x = w.cx - 0.6; g.player.z = w.cz + 0.5; face(g, w.cx + 0.5, w.cz + 0.5);
