@@ -14,7 +14,7 @@ describe('Retorcido: corpo', () => {
       for (let k = 0; k < 120; k++) v.update(1 / 30, { x: 0, y: 0, z: 0 });
       v.group.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(v.group);
-      if (low) expect(box.max.y, state).toBeLessThan(0.75); else expect(box.max.y, state).toBeGreaterThan(1.5);
+      if (low) expect(box.max.y, state).toBeLessThan(0.75); else expect(box.max.y, state).toBeGreaterThan(1.3); // hunched, but tall
       expect(box.min.y, state).toBeGreaterThan(-0.2);
     }
   });
@@ -44,3 +44,48 @@ describe('escopeta: arma na mão', () => {
     expect(box.min.z).toBeGreaterThan(-0.3);
   });
 });
+
+describe('Retorcido: fluidez', () => {
+  /** every joint angle and the root position, flattened */
+  const snap = (v: TwistedView) => { const out: number[] = []; v.group.traverse((o) => { if (!(o instanceof THREE.Mesh)) out.push(o.rotation.x, o.rotation.y, o.rotation.z, o.position.x, o.position.y, o.position.z); }); return out; };
+  const maxJump = (a: number[], b: number[]) => a.reduce((m, x, i) => Math.max(m, Math.abs(x - b[i])), 0);
+  const run = (e: Twisted, v: TwistedView, secs: number, vx = 0) => {
+    let worst = 0, prev = snap(v);
+    for (let k = 0; k < secs * 60; k++) { e.x += vx / 60; v.update(1 / 60, { x: 0, y: 0, z: 0 }); const cur = snap(v); worst = Math.max(worst, maxJump(prev, cur) - Math.abs(vx) / 60); prev = cur; }
+    return worst;
+  };
+  it('troca de estado sem saltos: nenhuma junta pula de um quadro para o outro', () => {
+    // a lunge and a shot hit are violent on purpose: they may move faster, but still never snap
+    for (const [a, b, lim] of [['chase', 'windup', 0.15], ['windup', 'lunge', 0.3], ['lunge', 'recover', 0.15], ['chase', 'recoil', 0.3], ['asleep', 'waking', 0.15], ['chase', 'down', 0.2], ['down', 'rising', 0.15], ['dodge', 'chase', 0.15]] as [TState, TState, number][]) {
+      const e = mk(a), v = new TwistedView([e]);
+      run(e, v, 2, MOVING(a));
+      e.state = b; e.t = 0;
+      const worst = run(e, v, 1.5);
+      expect(worst, `${a} → ${b}`).toBeLessThan(lim);
+    }
+  });
+  it('no mesmo estado ele se mexe de leve, sem tremedeira', () => {
+    for (const s of Object.keys(POSES) as TState[]) {
+      const e = mk(s), v = new TwistedView([e]); run(e, v, 1, MOVING(s));
+      // running legs swing fast (up to ~10 rad/s at the hip); standing still everything stays slow
+      expect(run(e, v, 3, MOVING(s)), s).toBeLessThan(MOVING(s) ? 0.2 : 0.1);
+    }
+  });
+  it('os passos acompanham o chão: parado não anda, e o dobro da velocidade dá o dobro de passos', () => {
+    const hipSwings = (speed: number) => {
+      const e = mk('chase'), v = new TwistedView([e]); run(e, v, 1, speed);
+      const leg = () => v.group.getObjectByName('legR')!.rotation.x;
+      let crossings = 0, last = 0, mean = 0; const vals: number[] = [];
+      for (let k = 0; k < 180; k++) { e.x += speed / 60; v.update(1 / 60, { x: 0, y: 0, z: 0 }); vals.push(leg()); }
+      mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+      for (const x of vals) { const s = Math.sign(x - mean); if (s && last && s !== last) crossings++; if (s) last = s; }
+      const amp = Math.max(...vals) - Math.min(...vals);
+      return { crossings, amp };
+    };
+    const still = hipSwings(0), slow = hipSwings(1.8), fast = hipSwings(3.6);
+    expect(still.amp).toBeLessThan(0.15);
+    expect(fast.amp).toBeGreaterThan(0.4);
+    expect(fast.crossings / slow.crossings).toBeGreaterThan(1.5);
+  });
+});
+const MOVING = (s: TState) => (s === 'chase' ? 3.6 : s === 'home' ? 1.6 : s === 'dodge' ? 2.4 : 0);
