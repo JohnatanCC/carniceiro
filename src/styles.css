@@ -18,7 +18,7 @@ body { font-family: Georgia, 'Times New Roman', serif; color: #d8d2c4; user-sele
 .screen.dead h1 { color: #a3221c; }
 .screen.win { background: radial-gradient(ellipse at center, rgba(70, 76, 80, 0.85), #050606 80%); animation: fadein 1.5s ease-out; }
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
-.hud { position: absolute; inset: 0; pointer-events: none; font-family: system-ui, sans-serif; }
+.hud { position: absolute; inset: 0; overflow: hidden; pointer-events: none; font-family: system-ui, sans-serif; }
 .vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(120, 0, 0, 0.75) 100%); transition: opacity 0.25s; }
 .vignette.hurt { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { filter: brightness(1.6); } }
@@ -43,3 +43,8 @@ body { font-family: Georgia, 'Times New Roman', serif; color: #d8d2c4; user-sele
 .state { margin-top: 6px; font-size: 12px; letter-spacing: 0.2em; color: #e0463c; height: 14px; }
 .items { position: absolute; right: 28px; bottom: 24px; text-align: right; font-size: 14px; line-height: 1.7; color: #a39c8c; text-shadow: 0 1px 4px #000; }
 .items b { color: #e6e1d2; font-size: 17px; margin-right: 6px; }
+
+/* film look: dark edges and moving grain over the 3D view */
+.shade { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%); }
+.grain { position: absolute; inset: -50%; pointer-events: none; opacity: 0.09; mix-blend-mode: overlay; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0.55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); animation: grain 0.5s steps(5) infinite; }
+@keyframes grain { 0% { transform: translate(0, 0); } 20% { transform: translate(-7%, 4%); } 40% { transform: translate(5%, -6%); } 60% { transform: translate(-4%, -3%); } 80% { transform: translate(6%, 5%); } 100% { transform: translate(0, 0); } }

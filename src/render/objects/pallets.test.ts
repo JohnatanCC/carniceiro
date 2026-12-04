@@ -121,3 +121,31 @@ describe('barricadas: lado de apoio', () => {
     expect(visible(v.parts.crates.mesh)).toBe(1);
   });
 });
+
+describe('barricadas: polimento', () => {
+  it('golpes do Carniceiro a cada ~0,55 s', () => {
+    const g = mkGame(), v = mk(g); g.map.pallets[0].state = 'down';
+    Object.assign(g.monster, { x: 6, z: 6.2, state: 'breaking' });
+    let hits = 0, last = 0;
+    for (let i = 0; i < Math.round(2.2 * 60); i++) { v.update(1 / 60); const s = v.poseOf(0).shake; if (s > last + 0.5) hits++; last = s; }
+    expect(hits).toBeGreaterThanOrEqual(4); expect(hits).toBeLessThanOrEqual(5);
+  });
+  it('parada não reenvia matrizes', () => {
+    const g = mkGame(), v = mk(g);
+    for (let i = 0; i < 5; i++) v.update(1 / 60);
+    const ver = v.parts.boards.mesh.instanceMatrix.version;
+    for (let i = 0; i < 5; i++) v.update(1 / 60);
+    expect(v.parts.boards.mesh.instanceMatrix.version).toBe(ver);
+    g.map.pallets[0].state = 'down'; v.onEvent({ type: 'palletDrop', id: 0 }); v.update(1 / 60);
+    expect(v.parts.boards.mesh.instanceMatrix.version).toBeGreaterThan(ver);
+  });
+  it('lascas param de deslizar no chão', () => {
+    const g = mkGame(), v = mk(g); g.map.pallets[0].state = 'down'; v.update(1 / 60);
+    g.map.pallets[0].state = 'broken'; v.onEvent({ type: 'palletBreak', id: 0 });
+    const m = new THREE.Matrix4(); let a = new THREE.Vector3(), b = new THREE.Vector3();
+    for (let i = 0; i < 40; i++) v.update(1 / 60);
+    let moving = 0;
+    for (let k = 0; k < 40; k++) { v.parts.splinters.mesh.getMatrixAt(k, m); a = new THREE.Vector3().setFromMatrixPosition(m); if (a.lengthSq() && a.y < 0.05) { v.update(1 / 60); v.parts.splinters.mesh.getMatrixAt(k, m); b.setFromMatrixPosition(m); if (b.lengthSq() && Math.hypot(b.x - a.x, b.z - a.z) > 0.02) moving++; } }
+    expect(moving).toBe(0);
+  });
+});

@@ -60,6 +60,7 @@ export class LockersView {
     this.t += dt;
     this.st.forEach((s, i) => {
       const locked = this.g.map.lockers[i].locked;
+      if (locked && s.lockFall >= 0) { s.lockFall = -1; s.idle = false; } // a fresh padlock replaces the falling one
       const animating = s.shake > 0 || s.struggle > 0 || s.spring.angle > 1e-4 || s.spring.vel !== 0 || s.lockFall >= 0;
       if (s.idle && !animating && locked === s.wasLocked) return; // nothing moves: keep the stored matrices
       s.spring.step(dt);

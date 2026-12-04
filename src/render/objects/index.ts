@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameEvent } from '../../sim/game';
 import type { LightFn } from '../builder';
+import { rng } from '../../sim/rng';
 import type { Textures } from '../textures';
 import { bakedInstMat, type Parts } from './parts';
 import { PalletsView } from './pallets';
@@ -29,8 +30,11 @@ export class Dynamic {
     const dust = new THREE.MeshBasicMaterial({ map: tex.smoke, color: 0x8a8070, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
     this.mats.push(dust);
     this.pallets = new PalletsView(g, light, { wood, dark: crate, dust });
-    this.lockers = new LockersView(g, light, { metal, lock, fog });
-    this.containers = new ContainersView(g, light, { wood, dark, cabinet });
+    // same dents, tilts and rust every match: seeded from the map, not Math.random
+    const seeded = (seed: number) => { const R = rng(seed); return () => R.next(); };
+    const wear = seeded(7331), worn: LightFn = (x, y, z, nx, ny, nz) => { const [r, gg, b] = light(x, y, z, nx, ny, nz), k = 0.78 + 0.22 * wear(), rust = 0.06 * wear(); return [r * k + rust, gg * k * 0.96, b * k * 0.9]; };
+    this.lockers = new LockersView(g, worn, { metal, lock, fog }, seeded(9001));
+    this.containers = new ContainersView(g, light, { wood, dark, cabinet }, seeded(9002));
     for (const p of this.allParts()) this.group.add(p.mesh);
   }
   private allParts(): Parts[] { return [...Object.values(this.pallets.parts), ...Object.values(this.lockers.parts), ...Object.values(this.containers.parts)]; }

@@ -86,3 +86,13 @@ describe('armários: revisão', () => {
     }
   });
 });
+
+describe('armários: polimento', () => {
+  it('trancar enquanto o cadeado velho cai mostra o novo (vitrine)', () => {
+    const g = mkGame(), v = mk(g); g.map.lockers[0].locked = true; v.update(1 / 60);
+    g.map.lockers[0].locked = false; v.onEvent({ type: 'lockBreak', id: 0 }); v.update(1 / 60);
+    g.map.lockers[0].locked = true;
+    for (let i = 0; i < 200; i++) v.update(1 / 60);
+    expect(v.lockVisible(0)).toBe(true); expect(scaleOf(v.parts.lock.mesh, 0)).toBeGreaterThan(0.5);
+  });
+});

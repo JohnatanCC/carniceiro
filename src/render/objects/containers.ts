@@ -34,7 +34,7 @@ export class ContainersView {
     const action = this.g.player.action;
     this.g.map.containers.forEach((c, i) => {
       const s = this.st[i], to = drawerTarget(c, action);
-      s.open = to > s.open ? to : approach(s.open, to, dt, 0.3); // follows the search at once, shuts in 0.3 s
+      s.open = approach(s.open, to, dt, to > s.open ? 0.15 : 0.3); // quick to follow the search, shuts in 0.3 s
       if (s.open === s.shown) return; // still: keep the stored matrices
       s.shown = s.open;
       if (c.kind === 'gaveta') {

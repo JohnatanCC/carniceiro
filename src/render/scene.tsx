@@ -7,12 +7,13 @@ import type { AudioEngine } from '../audio';
 import { makeTextures } from './textures';
 import { buildWorld } from './world';
 import { Dynamic } from './objects';
+import { Flicker } from './flicker';
 import { MonsterView } from './carniceiro';
 import { FogView } from './fogView';
 
 const FOG = 0x101417;
 interface Props { game: Game; controls: Controls; audio: AudioEngine; paused: boolean; onEnd: (r: 'dead' | 'escaped') => void }
-interface Rig { dyn: Dynamic; mv: MonsterView; fog: FogView; spot: THREE.SpotLight; eye: number; bobT: number; bob: number; shake: number; deathT: number; ended: boolean }
+interface Rig { flick: Flicker; dyn: Dynamic; mv: MonsterView; fog: FogView; spot: THREE.SpotLight; eye: number; bobT: number; bob: number; shake: number; deathT: number; ended: boolean }
 
 function Scene({ game, controls, audio, paused, onEnd }: Props) {
   const { scene, camera, gl } = useThree();
@@ -25,7 +26,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     camera.add(spot, spot.target, near);
     scene.add(world.group, dyn.group, mv.group, fog.group, camera);
     controls.yaw = game.player.yaw; controls.pitch = 0;
-    rig.current = { dyn, mv, fog, spot, eye: 1.62, bobT: 0, bob: 0, shake: 0, deathT: 0, ended: false };
+    rig.current = { flick: new Flicker(), dyn, mv, fog, spot, eye: 1.62, bobT: 0, bob: 0, shake: 0, deathT: 0, ended: false };
     (window as unknown as Record<string, unknown>).__dbg = { game, controls, scene, camera, gl, rig };
     return () => {
       scene.remove(world.group, dyn.group, mv.group, fog.group, camera); camera.remove(spot, spot.target, near);
@@ -93,12 +94,14 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     const fx = -Math.sin(controls.yaw), fz = -Math.cos(controls.yaw);
     r.mv.update(dt, m, camera, dead); r.dyn.update(dt, camera);
     r.fog.update(dt, camera, p.y, controls.flashlight, new THREE.Vector3(fx, 0, fz));
-    r.spot.intensity = controls.flashlight ? 34 * (0.94 + Math.random() * 0.06) : 0;
+    // tension: how close the Carniceiro is (drives the music and the flashlight)
+    const d = Math.hypot(m.x - p.x, m.z - p.z) + Math.abs(m.y - p.y) * 3;
+    const tension = game.status === 'playing' && !paused ? Math.max(0, Math.min(1, 1 - d / 30)) * (m.onCeiling ? 0.65 : 1) : 0;
+    r.spot.intensity = controls.flashlight ? 34 * r.flick.step(paused ? 0 : dt, m.state === 'inLocker' ? tension * 0.6 : tension) : 0;
     // audio
     const cp = Math.cos(controls.pitch);
     audio.setListener([camera.position.x, camera.position.y, camera.position.z], [fx * cp, Math.sin(controls.pitch), fz * cp]);
-    const d = Math.hypot(m.x - p.x, m.z - p.z) + Math.abs(m.y - p.y) * 3;
-    audio.setTension(game.status === 'playing' && !paused ? Math.max(0, Math.min(1, 1 - d / 30)) * (m.onCeiling ? 0.65 : 1) : 0, dt);
+    audio.setTension(tension, dt);
     if (!r.ended && ((dead && r.deathT > 2.3) || game.status === 'escaped')) { r.ended = true; onEnd(game.status === 'escaped' ? 'escaped' : 'dead'); }
   });
   return null;

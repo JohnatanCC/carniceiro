@@ -22,6 +22,8 @@ describe('recipientes de busca', () => {
   it('abre com o progresso e volta quando cancela', () => {
     const g = mkGame(), v = mk(g);
     g.player.action = { kind: 'search', progress: 0.6, target: 0 }; v.update(1 / 60);
+    expect(v.openness(0)).toBeLessThan(0.15); // eases open, no pop
+    run(v, 0.2);
     expect(v.openness(0)).toBeCloseTo(0.66, 2);
     g.player.action = null; run(v, 0.3);
     expect(v.openness(0)).toBeLessThan(0.01);
@@ -46,10 +48,10 @@ describe('recipientes de busca', () => {
   });
   it('a gaveta de cima desliza para a frente e as portas do armário abrem para lados opostos', () => {
     const g = mkGame(), v = mk(g);
-    g.player.action = { kind: 'search', progress: 1, target: 0 }; v.update(1 / 60);
+    g.player.action = { kind: 'search', progress: 1, target: 0 }; run(v, 0.3);
     const m = new THREE.Matrix4(); v.parts.drawer.mesh.getMatrixAt(0, m);
     expect(new THREE.Vector3().setFromMatrixPosition(m).z).toBeGreaterThan(5.5 + 0.43 + 0.4);
-    g.player.action = { kind: 'search', progress: 1, target: 1 }; v.update(1 / 60);
+    g.player.action = { kind: 'search', progress: 1, target: 1 }; run(v, 0.3);
     const tips = [0, 1].map((k) => { v.parts.doors.mesh.getMatrixAt(2 * 1 + k, m); return new THREE.Vector3(0.44, 0.9, 0).applyMatrix4(m); });
     expect(tips[0].z).toBeGreaterThan(5.5 + 0.45 + 0.2); expect(tips[1].z).toBeGreaterThan(5.5 + 0.45 + 0.2);
     expect(Math.sign(tips[0].x - 8.5)).not.toBe(Math.sign(tips[1].x - 8.5));
