@@ -37,11 +37,16 @@ Use Chrome, Edge ou Firefox no computador (o áudio é `.ogg`; o Safari pode fic
 
 ## Estrutura
 
-- `src/sim/` — regras puras, sem gráficos: `map.ts` (escola em grade), `nav.ts` (caminhos e visão), `game.ts` (jogador), `monster.ts` (IA do Carniceiro). Os números de balanceamento ficam no topo de `game.ts` e `monster.ts`.
+- `src/sim/` — regras puras, sem gráficos: `layoutData.ts` (a planta da escola **desenhada em texto**, 64×64 m por andar, com a legenda no topo do arquivo), `layout.ts` (lê o desenho), `map.ts` (monta o mapa e sorteia o que tem nas gavetas), `nav.ts` (caminhos e visão), `game.ts` (jogador), `monster.ts` (IA do Carniceiro). Os números de balanceamento ficam no topo de `game.ts` e `monster.ts`.
 - `src/render/` — mundo 3D gerado a partir da grade, luz das lâmpadas pré-calculada, névoa, Carniceiro.
 - `src/audio.ts`, `src/hud.tsx`, `src/App.tsx` — som, interface e telas.
 - `tools/gen_sfx.py` e `tools/gen_musica.py` — geram os sons (Python com numpy, scipy, soundfile e ffmpeg).
-- `docs/` — documento de design e plano.
+- `tools/mapa.ts` — desenha a planta em `docs/mapa-v2.svg`: `npx vite-node tools/mapa.ts` (rode depois de mexer em `layoutData.ts`).
+- `docs/` — documentos de design, planos e a planta em SVG.
+
+### Mexer no mapa
+
+Abra `src/sim/layoutData.ts` e troque caracteres de lugar (por exemplo, mova um `P` de barricada ou um `L` de armário). Depois rode `npm test`: os testes avisam se algo ficou inalcançável, se uma porta ficou estreita ou se o laço de uma barricada ficou fora de 10 a 16 m.
 
 Para testar sem travar o mouse: `http://localhost:5173/?nolock&seed=1`.
 
