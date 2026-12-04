@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RELOAD_TIME, type Gun } from '../sim/game';
+import { springTo, type Spring } from './anim';
 
 /**
  * Sawn-off double-barrelled shotgun held at the lower right of the view. Built at about a quarter scale and distance so it looks
@@ -24,6 +25,7 @@ export class ShotgunView {
   private flashMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
   private light = new THREE.PointLight(0xffc27a, 0, 9, 1.6);
   private shells: THREE.Mesh[] = [];
+  private lagY: Spring = { x: 0, v: 0 }; private lagX: Spring = { x: 0, v: 0 };
   private kick = 0; private flashT = 0; private sway = 0; private bobT = 0;
   private geos: THREE.BufferGeometry[] = [];
   private mats: THREE.Material[] = [];
@@ -59,7 +61,8 @@ export class ShotgunView {
 
   onShot() { this.kick = 1; this.flashT = 0.07; this.flash.rotation.z = Math.random() * Math.PI; }
 
-  update(dt: number, gun: Gun, moving: boolean, running: boolean, visible: boolean) {
+  /** `turn` = how fast the view turns (rad/s, yaw and pitch): the gun trails behind it a little, with weight. */
+  update(dt: number, gun: Gun, moving: boolean, running: boolean, visible: boolean, turn = { yaw: 0, pitch: 0 }) {
     this.group.visible = visible;
     this.kick = Math.max(0, this.kick - dt * 5);
     this.flashT = Math.max(0, this.flashT - dt);
@@ -67,13 +70,15 @@ export class ShotgunView {
     this.light.intensity = this.flashT > 0 ? 18 : 0; // kept in the scene: toggling visible would recompile every lit shader
     if (moving) this.bobT += dt * (running ? 11 : 7);
     this.sway += ((running ? 1 : 0) - this.sway) * Math.min(1, dt * 6);
+    const clampTo = (v: number, a: number) => Math.max(-a, Math.min(a, v));
+    springTo(this.lagY, clampTo(-turn.yaw * 0.03, 0.12), dt, 70, 0.55); springTo(this.lagX, clampTo(-turn.pitch * 0.03, 0.08), dt, 70, 0.55);
     const k = this.kick * this.kick, open = breakAngle(gun.reloading);
     this.barrels.rotation.x = -open;
     // shells only show while the gun is open and after they went in
     for (const [i, s] of this.shells.entries()) s.visible = open > 0.05 && (gun.reloading < RELOAD_TIME * 0.5 ? i < Math.min(2, gun.loaded + gun.reserve) : i < gun.loaded);
     const bob = moving ? Math.sin(this.bobT) * 0.012 : 0;
     this.pivot.position.set(bob * 0.6 - this.sway * 0.04, Math.abs(bob) - this.sway * 0.05 - open * 0.06, k * 0.09);
-    this.pivot.rotation.set(k * 0.35 + open * 0.35 - this.sway * 0.25, this.sway * 0.5, -open * 0.3 + this.sway * 0.2);
+    this.pivot.rotation.set(k * 0.35 + open * 0.35 - this.sway * 0.25 + this.lagX.x, this.sway * 0.5 + this.lagY.x, -open * 0.3 + this.sway * 0.2 + this.lagY.x * 0.6);
   }
   dispose() { this.geos.forEach((g) => g.dispose()); this.mats.forEach((m) => m.dispose()); }
 }

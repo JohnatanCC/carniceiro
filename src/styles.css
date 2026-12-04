@@ -19,9 +19,7 @@ body { font-family: Georgia, 'Times New Roman', serif; color: #d8d2c4; user-sele
 .screen.win { background: radial-gradient(ellipse at center, rgba(70, 76, 80, 0.85), #050606 80%); animation: fadein 1.5s ease-out; }
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
 .hud { position: absolute; inset: 0; overflow: hidden; pointer-events: none; font-family: system-ui, sans-serif; }
-.vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(120, 0, 0, 0.75) 100%); transition: opacity 0.25s; }
-.vignette.hurt { animation: pulse 1.6s ease-in-out infinite; }
-@keyframes pulse { 50% { filter: brightness(1.6); } }
+/* the red edges of the hurt view are drawn by the screen shader (render/screenFx.ts) */
 .cross { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: rgba(230, 225, 210, 0.55); }
 .toast { position: absolute; top: 9%; left: 50%; transform: translateX(-50%); background: rgba(0, 0, 0, 0.6); padding: 8px 18px; font-size: 16px; border: 1px solid rgba(255, 255, 255, 0.12); }
 .center { position: absolute; left: 50%; top: 63%; transform: translateX(-50%); text-align: center; min-width: 240px; }
