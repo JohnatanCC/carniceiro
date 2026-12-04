@@ -5,7 +5,7 @@ export class Controls {
   keys = new Set<string>(); yaw = 0; pitch = 0; locked = false; flashlight = true; noLock = false;
   /** PS2-style filter (P) */
   ps2 = new URLSearchParams(location.search).get('ps2') !== '0';
-  private ePressed = false; private spacePressed = false; private el: HTMLElement | null = null;
+  private ePressed = false; private spacePressed = false; private firePressed = false; private rPressed = false; private el: HTMLElement | null = null;
   onLock: (locked: boolean) => void = () => {};
 
   private kd = (e: KeyboardEvent) => {
@@ -17,18 +17,19 @@ export class Controls {
     if (e.code === 'Space') this.spacePressed = true;
     if (e.code === 'KeyF') this.flashlight = !this.flashlight;
     if (e.code === 'KeyP') this.ps2 = !this.ps2;
+    if (e.code === 'KeyR') this.rPressed = true;
   };
   private ku = (e: KeyboardEvent) => { this.keys.delete(e.code); };
   private mm = (e: MouseEvent) => {
     if (!this.locked || this.noLock) return;
     this.yaw -= e.movementX * 0.0022; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - e.movementY * 0.0022));
   };
-  private md = (e: MouseEvent) => { if (this.locked && e.button === 2) this.keys.add('Mouse2'); };
+  private md = (e: MouseEvent) => { if (this.locked && e.button === 2) this.keys.add('Mouse2'); if (this.locked && e.button === 0) this.firePressed = true; };
   private mu = (e: MouseEvent) => { if (e.button === 2) this.keys.delete('Mouse2'); };
   private ctx = (e: Event) => e.preventDefault();
   private plc = () => { if (this.noLock) return; this.setLocked(document.pointerLockElement === this.el); };
   private blur = () => { this.keys.clear(); };
-  setLocked(v: boolean) { if (this.locked === v) return; this.locked = v; this.keys.clear(); this.ePressed = this.spacePressed = false; this.onLock(v); }
+  setLocked(v: boolean) { if (this.locked === v) return; this.locked = v; this.keys.clear(); this.ePressed = this.spacePressed = this.firePressed = this.rPressed = false; this.onLock(v); }
 
   attach(el: HTMLElement) {
     this.el = el;
@@ -50,9 +51,9 @@ export class Controls {
     const inp: Input = {
       mx: d('KeyD', 'ArrowRight') - d('KeyA', 'ArrowLeft'), mz: d('KeyW', 'ArrowUp') - d('KeyS', 'ArrowDown'), yaw: this.yaw,
       run: k.has('ShiftLeft') || k.has('ShiftRight'), sneak: k.has('KeyC'), interact: k.has('KeyE'), interactPressed: this.ePressed,
-      heal: k.has('KeyQ') || k.has('Mouse2'), skillPressed: this.spacePressed, light: this.flashlight,
+      heal: k.has('KeyQ') || k.has('Mouse2'), skillPressed: this.spacePressed, light: this.flashlight, firePressed: this.firePressed, reloadPressed: this.rPressed,
     };
-    this.ePressed = false; this.spacePressed = false;
+    this.ePressed = false; this.spacePressed = false; this.firePressed = false; this.rPressed = false;
     return inp;
   }
 }

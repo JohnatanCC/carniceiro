@@ -3,9 +3,10 @@ import { Nav } from './nav';
 import { rng, Rng } from './rng';
 import { Monster } from './monster';
 import { Hands } from './hands';
+import { TwistedPack } from './twisted';
 
-export interface Input { mx: number; mz: number; yaw: number; run: boolean; sneak: boolean; interact: boolean; interactPressed: boolean; heal: boolean; skillPressed: boolean; light: boolean }
-export const noInput = (): Input => ({ mx: 0, mz: 0, yaw: 0, run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false });
+export interface Input { mx: number; mz: number; yaw: number; run: boolean; sneak: boolean; interact: boolean; interactPressed: boolean; heal: boolean; skillPressed: boolean; light: boolean; firePressed: boolean; reloadPressed: boolean }
+export const noInput = (): Input => ({ mx: 0, mz: 0, yaw: 0, run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false, firePressed: false, reloadPressed: false });
 export interface GameEvent { type: string; x?: number; y?: number; z?: number; id?: number; kind?: string }
 export interface Action { kind: 'search' | 'heal' | 'lock' | 'exit'; progress: number; target: number }
 export interface Skill { phase: 'warn' | 'run'; t: number; angle: number; zone: number; len: number }
@@ -17,7 +18,12 @@ export interface Player {
   /** seconds left held by A Mão */
   held: number;
 }
-export interface GameOpts { skillChecks?: boolean; hands?: boolean }
+export interface GameOpts { skillChecks?: boolean; hands?: boolean; twisted?: boolean }
+/** Double-barrelled shotgun: shells in the barrels, spare shells, seconds left of a reload, seconds before it can fire again. */
+export interface Gun { loaded: number; reserve: number; reloading: number; cooldown: number }
+export const BARRELS = 2, START_SHELLS = 12, RELOAD_TIME = 1, FIRE_GAP = 0.25, SHOT_NOISE = 35;
+/** cone half-angle (rad) and range (m) of a shot; damage up close and at the far end */
+export const SHOT_CONE = 0.12, SHOT_RANGE = 15, SHOT_NEAR = 4, DMG_NEAR = 24, DMG_FAR = 8;
 export const MAX_HP = 4, KEYS_NEEDED = 3, RADIUS = 0.3;
 export const SEARCH_TIME = 2.5, LOCK_TIME = 1.5, EXIT_TIME = 3, HEAL_TIME = 4;
 const SP_SNEAK = 1.4, SP_WALK = 2.9, SP_RUN = 4.6;
@@ -25,24 +31,29 @@ const SP_SNEAK = 1.4, SP_WALK = 2.9, SP_RUN = 4.6;
 const CORNER_SLIDE = 0.25;
 
 export class Game {
-  map: GameMap; nav: Nav; R: Rng; player: Player; monster: Monster; hands: Hands;
+  map: GameMap; nav: Nav; R: Rng; player: Player; monster: Monster; hands: Hands; twisted: TwistedPack;
+  gun: Gun = { loaded: BARRELS, reserve: START_SHELLS - BARRELS, reloading: 0, cooldown: 0 };
+  /** called on every shot with the damage function (0 = missed) so enemies can take hits; set by TwistedPack */
+  onShot: ((hit: (x: number, z: number, y: number) => number) => void) | null = null;
   time = 0; status: 'playing' | 'dead' | 'escaped' = 'playing'; events: GameEvent[] = [];
   focus: Focus | null = null; prompt: string | null = null; skill: Skill | null = null;
   message: { text: string; t: number } | null = null;
   private stepAcc = 0; private glassCd = 0; private skillTimer = 0; private actionPause = 0; private opts: Required<GameOpts>;
 
   constructor(seed = 1, opts: GameOpts = {}) {
-    this.opts = { skillChecks: opts.skillChecks ?? true, hands: opts.hands ?? true };
+    this.opts = { skillChecks: opts.skillChecks ?? true, hands: opts.hands ?? true, twisted: opts.twisted ?? true };
     this.map = buildMap(seed); this.nav = new Nav(this.map); this.R = rng(seed * 7919 + 13);
     const s = this.map.spawn;
     this.player = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, hp: MAX_HP, keys: 0, locks: 0, medkit: 0, action: null, vault: null, boost: 0, invuln: 0, moving: false, sneaking: false, running: false, held: 0 };
     this.monster = new Monster(this);
     this.hands = new Hands(this, rng(seed * 104729 + 71));
     if (!this.opts.hands) this.hands.list = [];
+    this.twisted = new TwistedPack(this, rng(seed * 15485863 + 29));
+    if (!this.opts.twisted) this.twisted.list = [];
   }
   emit(type: string, e: Omit<GameEvent, 'type'> = {}) { this.events.push({ type, ...e }); if (this.events.length > 400) this.events.splice(0, 200); }
   say(text: string) { this.message = { text, t: 3.5 }; }
-  noise(x: number, z: number, y: number, radius: number, kind: string) { this.monster.hear({ x, y, z, radius, kind }); }
+  noise(x: number, z: number, y: number, radius: number, kind: string) { this.monster.hear({ x, y, z, radius, kind }); this.twisted?.hear({ x, y, z, radius, kind }); }
 
   update(dt: number, input: Input) {
     if (this.status !== 'playing') return;
@@ -50,6 +61,8 @@ export class Game {
     if (this.message && (this.message.t -= dt) <= 0) this.message = null;
     this.updatePlayer(dt, input);
     if (this.status === 'playing') this.hands.update(dt, input);
+    if (this.status === 'playing') this.updateGun(dt, input);
+    if (this.status === 'playing') this.twisted.update(dt, input);
     if (this.status === 'playing') this.monster.update(dt);
   }
 
@@ -125,6 +138,37 @@ export class Game {
   }
   /** A Mão grabbed the player: no walking for `secs`, any action is dropped. */
   holdPlayer(secs: number) { const p = this.player; this.cancelAction(); p.held = secs; p.moving = false; p.running = false; }
+  private updateGun(dt: number, input: Input) {
+    const gun = this.gun, p = this.player;
+    gun.cooldown = Math.max(0, gun.cooldown - dt);
+    if (gun.reloading > 0) {
+      gun.reloading -= dt;
+      if (gun.reloading <= 0) { gun.reloading = 0; const n = Math.min(BARRELS - gun.loaded, gun.reserve); gun.loaded += n; gun.reserve -= n; this.emit('reloaded'); }
+      return;
+    }
+    if (input.reloadPressed) { this.startReload(); return; }
+    if (!input.firePressed || p.vault || gun.cooldown > 0) return;
+    if (gun.loaded <= 0) { if (gun.reserve > 0) this.startReload(); else this.emit('dryFire'); return; }
+    gun.loaded--; gun.cooldown = FIRE_GAP;
+    this.emit('shot', { x: p.x, y: p.y, z: p.z }); this.noise(p.x, p.z, p.y, SHOT_NOISE, 'shot');
+    const hit = (x: number, z: number, y: number) => this.shotDamage(x, z, y);
+    this.onShot?.(hit);
+    const m = this.monster, dm = hit(m.x, m.z, m.y);
+    if (dm > 0 && Math.hypot(m.x - p.x, m.z - p.z) <= 8 && !['inLocker', 'exitLocker', 'ceiling', 'dropping'].includes(m.state)) m.stun(0.8);
+  }
+  private startReload() {
+    const gun = this.gun;
+    if (gun.loaded >= BARRELS || gun.reserve <= 0 || gun.reloading > 0) return;
+    gun.reloading = RELOAD_TIME; this.emit('reloadStart');
+  }
+  /** Damage a shot fired now does to a target at (x,z,y): 0 outside the cone, out of range or behind a wall. */
+  shotDamage(x: number, z: number, y: number): number {
+    const p = this.player, dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+    if (d > SHOT_RANGE || Math.abs(y - p.y) > 1.3) return 0;
+    if (d > 1e-3) { const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), cos = (dx * fx + dz * fz) / d; if (cos < (d > 0.6 ? Math.cos(SHOT_CONE + Math.atan2(0.35, d)) : 0.2)) return 0; }
+    if (!this.nav.los({ x: p.x, y: p.y, z: p.z }, { x, y, z })) return 0;
+    return d <= SHOT_NEAR ? DMG_NEAR : DMG_NEAR + ((DMG_FAR - DMG_NEAR) * (d - SHOT_NEAR)) / (SHOT_RANGE - SHOT_NEAR);
+  }
   private cancelAction() { this.player.action = null; this.skill = null; this.skillTimer = 0; }
 
   private computeFocus() {
@@ -206,6 +250,7 @@ export class Game {
   private finishSearch(c: Container) {
     const p = this.player;
     c.searched = true;
+    this.gun.reserve++; this.emit('shell');
     if (c.loot === 'key') { c.loot = null; p.keys++; this.emit('pickup', { kind: 'key' }); this.say(p.keys >= KEYS_NEEDED ? `Você achou a última chave (${p.keys}/${KEYS_NEEDED}). Corra para a saída do saguão!` : `Você achou uma chave (${p.keys}/${KEYS_NEEDED})`); this.monster.onKeyPicked(); }
     else if (c.loot === 'lock') { c.loot = null; p.locks++; this.emit('pickup', { kind: 'lock' }); this.say('Você achou uma tranca'); }
     else if (c.loot === 'medkit') this.takeMedkit(c);

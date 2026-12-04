@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Game, MAX_HP, KEYS_NEEDED } from './sim/game';
+import { Game, MAX_HP, KEYS_NEEDED, BARRELS } from './sim/game';
 
 function useTick(ms = 50) { const [, set] = useState(0); useEffect(() => { const id = setInterval(() => set((n) => n + 1), ms); return () => clearInterval(id); }, [ms]); }
 const ACTION: Record<string, string> = { search: 'Procurando…', heal: 'Curando…', lock: 'Trancando…', exit: 'Abrindo a saída…' };
@@ -37,6 +37,12 @@ export function Hud({ game }: { game: Game }) {
       <div className="health">
         <div className="bars">{Array.from({ length: MAX_HP }, (_, i) => <i key={i} className={i < p.hp ? (hurt ? 'on low' : 'on') : ''} />)}</div>
         <div className="state">{hurt ? 'FERIDO' : ' '}</div>
+      </div>
+      <div className="ammo">
+        <div className="shells">{Array.from({ length: BARRELS }, (_, i) => <i key={i} className={i < game.gun.loaded ? 'on' : ''} />)}</div>
+        <div><b>{game.gun.reserve}</b> cartuchos</div>
+        {game.gun.reloading > 0 && <div className="dim">Recarregando…</div>}
+        {game.gun.loaded === 0 && game.gun.reserve === 0 && game.gun.reloading === 0 && <div className="dim">Sem munição</div>}
       </div>
       <div className="items">
         <div><b>{p.keys}/{KEYS_NEEDED}</b> chaves</div>

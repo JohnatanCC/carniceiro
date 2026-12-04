@@ -195,7 +195,7 @@ export class Monster {
     const side = (x: number, z: number) => (pl.alongX ? Math.sign(z - (cz + 0.5)) : Math.sign(x - (cx + 0.5)));
     if (side(p.x, p.z) === side(this.x, this.z)) { this.avoidT = 0; this.repath = 0; }
   }
-  stun(d: number) { if (this.state === 'inLocker' || this.state === 'exitLocker' || this.state === 'ceiling') return; this.dur = d; this.path = []; this.set('stunned'); this.g.emit('stun', { x: this.x, y: this.y, z: this.z }); }
+  stun(d: number) { if (this.state === 'inLocker' || this.state === 'exitLocker' || this.state === 'ceiling') return; if (this.state === 'stunned' && this.dur - this.t >= d) return; this.dur = d; this.path = []; this.set('stunned'); this.g.emit('stun', { x: this.x, y: this.y, z: this.z }); }
 
   private checkPallet(): boolean {
     const g = this.g, nxt = this.path[0];

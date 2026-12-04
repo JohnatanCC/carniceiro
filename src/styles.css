@@ -41,6 +41,12 @@ body { font-family: Georgia, 'Times New Roman', serif; color: #d8d2c4; user-sele
 .bars i.on { background: #cfc9b8; }
 .bars i.on.low { background: #b3261e; border-color: #e0463c; }
 .state { margin-top: 6px; font-size: 12px; letter-spacing: 0.2em; color: #e0463c; height: 14px; }
+.ammo { position: absolute; right: 28px; bottom: 118px; text-align: right; font-size: 14px; line-height: 1.6; color: #a39c8c; text-shadow: 0 1px 4px #000; }
+.ammo b { color: #e6e1d2; font-size: 17px; margin-right: 6px; }
+.ammo .dim { color: #8a8476; font-size: 12px; }
+.ammo .shells { display: flex; justify-content: flex-end; gap: 5px; margin-bottom: 3px; }
+.ammo .shells i { width: 9px; height: 22px; border-radius: 2px 2px 1px 1px; background: #2a2522; border: 1px solid #4a423c; }
+.ammo .shells i.on { background: linear-gradient(#a3302a 0 70%, #b8963c 70%); border-color: #c2b28a; }
 .items { position: absolute; right: 28px; bottom: 24px; text-align: right; font-size: 14px; line-height: 1.7; color: #a39c8c; text-shadow: 0 1px 4px #000; }
 .items b { color: #e6e1d2; font-size: 17px; margin-right: 6px; }
 
