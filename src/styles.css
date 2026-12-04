@@ -1,0 +1,45 @@
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; background: #000; overflow: hidden; }
+body { font-family: Georgia, 'Times New Roman', serif; color: #d8d2c4; user-select: none; }
+.app { position: fixed; inset: 0; }
+.app canvas { display: block; }
+.screen { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; background: radial-gradient(ellipse at center, rgba(12, 12, 13, 0.9), #000 75%); }
+.screen h1 { font-size: clamp(40px, 8vw, 92px); letter-spacing: 0.14em; margin: 0 0 8px; font-weight: 400; color: #b9b1a0; text-shadow: 0 0 30px rgba(0, 0, 0, 0.9); }
+.screen h2 { font-size: 40px; font-weight: 400; letter-spacing: 0.1em; margin: 0 0 8px; }
+.screen .sub { font-style: italic; color: #8d8676; margin: 0 0 28px; font-size: 20px; }
+.screen .goal { font-size: 18px; margin: 0 0 14px; }
+.screen ul { list-style: none; padding: 0; margin: 0 0 18px; font-family: system-ui, sans-serif; font-size: 14px; line-height: 1.9; color: #a39c8c; }
+.screen ul b { color: #d8d2c4; font-weight: 600; }
+.screen .tip { font-family: system-ui, sans-serif; font-size: 13px; color: #7d7667; max-width: 520px; margin: 0 0 28px; }
+.screen button { font: inherit; font-size: 20px; letter-spacing: 0.08em; color: #d8d2c4; background: rgba(60, 12, 10, 0.55); border: 1px solid #6b2a22; padding: 12px 34px; cursor: pointer; }
+.screen button:hover { background: rgba(110, 20, 16, 0.7); }
+.screen.pause { background: rgba(0, 0, 0, 0.6); cursor: pointer; }
+.screen.dead { background: radial-gradient(ellipse at center, rgba(60, 4, 4, 0.82), #000 80%); animation: fadein 1.2s ease-out; }
+.screen.dead h1 { color: #a3221c; }
+.screen.win { background: radial-gradient(ellipse at center, rgba(70, 76, 80, 0.85), #050606 80%); animation: fadein 1.5s ease-out; }
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+.hud { position: absolute; inset: 0; pointer-events: none; font-family: system-ui, sans-serif; }
+.vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(120, 0, 0, 0.75) 100%); transition: opacity 0.25s; }
+.vignette.hurt { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { filter: brightness(1.6); } }
+.cross { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: rgba(230, 225, 210, 0.55); }
+.toast { position: absolute; top: 9%; left: 50%; transform: translateX(-50%); background: rgba(0, 0, 0, 0.6); padding: 8px 18px; font-size: 16px; border: 1px solid rgba(255, 255, 255, 0.12); }
+.center { position: absolute; left: 50%; top: 63%; transform: translateX(-50%); text-align: center; min-width: 240px; }
+.label { font-size: 16px; text-shadow: 0 1px 4px #000, 0 0 10px #000; }
+.label.dim { opacity: 0.6; font-size: 14px; }
+.bar { height: 6px; margin-top: 8px; background: rgba(0, 0, 0, 0.6); border: 1px solid rgba(255, 255, 255, 0.25); }
+.bar i { display: block; height: 100%; background: #d8d2c4; }
+.skill { position: absolute; left: 50%; top: 50%; width: 150px; height: 150px; margin: -75px 0 0 -75px; text-align: center; }
+.skill svg { width: 100%; height: 100%; }
+.skill .ring { fill: rgba(0, 0, 0, 0.35); stroke: rgba(230, 225, 210, 0.8); stroke-width: 2; }
+.skill .zone { fill: none; stroke: #fff; stroke-width: 9; }
+.skill .needle { stroke: #c2261e; stroke-width: 3; stroke-linecap: round; }
+.skill span { position: absolute; left: 0; right: 0; top: 62px; font-size: 13px; letter-spacing: 0.15em; text-shadow: 0 0 6px #000; }
+.health { position: absolute; left: 28px; bottom: 26px; }
+.bars { display: flex; gap: 5px; }
+.bars i { width: 44px; height: 12px; border: 1px solid rgba(230, 225, 210, 0.6); background: rgba(0, 0, 0, 0.5); }
+.bars i.on { background: #cfc9b8; }
+.bars i.on.low { background: #b3261e; border-color: #e0463c; }
+.state { margin-top: 6px; font-size: 12px; letter-spacing: 0.2em; color: #e0463c; height: 14px; }
+.items { position: absolute; right: 28px; bottom: 24px; text-align: right; font-size: 14px; line-height: 1.7; color: #a39c8c; text-shadow: 0 1px 4px #000; }
+.items b { color: #e6e1d2; font-size: 17px; margin-right: 6px; }

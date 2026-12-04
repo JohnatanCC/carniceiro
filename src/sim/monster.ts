@@ -1,0 +1,271 @@
+import { H, levelOf, zoneAt, idx, B_PALLET, Locker } from './map';
+import { P3 } from './nav';
+import type { Game } from './game';
+
+export type MState = 'patrol' | 'wait' | 'investigate' | 'chase' | 'windup' | 'recover' | 'breaking' | 'stunned' | 'search' | 'toLocker' | 'inLocker' | 'exitLocker' | 'ceiling' | 'dropping';
+export interface Noise { x: number; y: number; z: number; radius: number; kind: string }
+export const LOCKER_MAX = 10, LOCKER_FOG = 5, LOCK_DELAY = 2.5, EXIT_BASE = 0.5, CHASE_LOSE = 5, LOCKER_TRIGGER = 3.2;
+const SP_PATROL = 2.3, SP_INVEST = 3.6, SP_CHASE = 5.1, SP_SEARCH = 3.2, SP_LUNGE = 6.2;
+
+export class Monster {
+  x: number; y: number; z: number; yaw = 0;
+  state: MState = 'patrol'; t = 0; path: P3[] = [];
+  lockerId = -1; hops = 0; stay = 0; fog = false; onCeiling = false; chasing = false; sees = false;
+  seeAcc = 0; noSight = 0; tension = 0; lost = 0; lastSeen: P3;
+  interest: Float32Array; lastVisit: Float32Array;
+  private repath = 0; private dur = 0; private spin = 1; private exitAggro = false; private palletId = -1; private stepAcc = 0;
+  private lockerAfter = 50; private searchPts: P3[] = [];
+
+  constructor(public g: Game) {
+    const s = g.map.monsterSpawn;
+    this.x = s.x; this.y = s.y; this.z = s.z; this.lastSeen = { ...s };
+    this.interest = new Float32Array(g.map.zones.length); this.lastVisit = new Float32Array(g.map.zones.length);
+    this.lockerAfter = g.R.range(45, 70);
+  }
+  private set(s: MState) { this.state = s; this.t = 0; }
+  private dist(): number { const p = this.g.player; return Math.hypot(p.x - this.x, p.z - this.z); }
+  private sameLevel(): boolean { return Math.abs(this.g.player.y - this.y) < 1.3; }
+  insideLocker(id: number): boolean { return (this.state === 'inLocker' || this.state === 'exitLocker') && this.lockerId === id; }
+
+  canSee(): boolean {
+    const p = this.g.player, dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz);
+    if (d > (p.sneaking ? 9 : 15) || !this.sameLevel()) return false;
+    if (d > 1.5) { const dot = (dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw)) / d; if (dot < (this.chasing ? -0.2 : 0.3)) return false; }
+    return this.g.nav.los({ x: this.x, y: this.y, z: this.z }, p);
+  }
+  private goTo(x: number, z: number, y: number): boolean {
+    const path = this.g.nav.findPath({ x: this.x, y: this.y, z: this.z }, { x, y, z });
+    this.path = path ?? [];
+    return path !== null;
+  }
+  /** Follows the current path; true when it is finished. */
+  private moveAlong(dt: number, speed: number): boolean {
+    let budget = speed * dt;
+    while (this.path.length && budget > 0) {
+      const tgt = this.path[0], dx = tgt.x - this.x, dz = tgt.z - this.z, d = Math.hypot(dx, dz);
+      if (d < 0.05) { this.y = tgt.y; this.path.shift(); continue; }
+      const step = Math.min(budget, d), k = step / d;
+      this.x += dx * k; this.z += dz * k; this.y += (tgt.y - this.y) * k; budget -= step;
+      let da = Math.atan2(dx, dz) - this.yaw; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+      this.yaw += da * Math.min(1, dt * 10);
+      this.stepAcc += step;
+      if (this.stepAcc > 1.4) { this.stepAcc = 0; this.g.emit('mstep', { x: this.x, y: this.y, z: this.z }); }
+    }
+    return this.path.length === 0;
+  }
+
+  update(dt: number) {
+    const g = this.g, p = g.player;
+    this.t += dt; this.noSight += dt; this.tension += dt;
+    for (let i = 0; i < this.interest.length; i++) this.interest[i] *= Math.exp(-dt / 150);
+    const hidden = this.state === 'inLocker' || this.state === 'exitLocker' || this.state === 'ceiling' || this.state === 'dropping';
+    this.sees = !hidden && this.canSee();
+    if (this.sees) {
+      this.seeAcc += dt; this.noSight = 0; this.lastSeen = { x: p.x, y: p.y, z: p.z };
+      const z = zoneAt(g.map, p.x, p.z, p.y); if (z >= 0) this.interest[z] = Math.min(6, this.interest[z] + dt * (this.chasing ? 0.25 : 1));
+    } else this.seeAcc = Math.max(0, this.seeAcc - dt);
+    if (this.dist() < 12 && this.sameLevel()) this.tension = 0;
+    const spotted = this.seeAcc > 0.35 || (this.sees && this.dist() < 4);
+
+    switch (this.state) {
+      case 'patrol':
+        if (spotted) return this.startChase();
+        if (this.noSight > this.lockerAfter) { this.noSight = 0; this.lockerAfter = g.R.range(45, 70); if (this.goLocker()) return; }
+        if (this.tension > 75) { this.tension = 35; this.directorPush(); }
+        if (!this.path.length) this.pickPatrol();
+        if (this.moveAlong(dt, SP_PATROL)) {
+          const z = zoneAt(g.map, this.x, this.z, this.y); if (z >= 0) this.lastVisit[z] = g.time;
+          // in a place where the player keeps showing up, sometimes wait on the ceiling instead
+          if (z >= 0 && this.interest[z] > 0.8 && Math.abs(this.y - levelOf(this.y) * H) < 0.05 && this.dist() > 6 && g.R.next() < 0.3) { this.path = []; this.onCeiling = true; this.set('ceiling'); g.emit('ceilingArrive', { x: this.x, y: this.y, z: this.z }); }
+          else this.wait(g.R.range(1.5, 3.5));
+        }
+        break;
+      case 'wait':
+        if (spotted) return this.startChase();
+        this.yaw += dt * 0.9 * this.spin;
+        if (this.t > this.dur) this.set('patrol');
+        break;
+      case 'investigate':
+        if (spotted) return this.startChase();
+        if (this.moveAlong(dt, SP_INVEST)) this.wait(3);
+        break;
+      case 'chase': {
+        this.lost = this.sees ? 0 : this.lost + dt;
+        if (this.lost > CHASE_LOSE) { this.endChase(); this.searchPts = [{ ...this.lastSeen }]; this.set('search'); this.goTo(this.lastSeen.x, this.lastSeen.z, this.lastSeen.y); break; }
+        this.repath -= dt;
+        if (this.repath <= 0) { this.repath = 0.25; const tgt = this.lost < 1.5 ? p : this.lastSeen; this.goTo(tgt.x, tgt.z, tgt.y); }
+        if (this.checkPallet()) break;
+        this.moveAlong(dt, SP_CHASE);
+        if (this.sees && this.dist() < 1.7) { this.set('windup'); g.emit('swing', { x: this.x, y: this.y, z: this.z }); }
+        break;
+      }
+      case 'windup':
+        this.repath -= dt;
+        if (this.repath <= 0) { this.repath = 0.15; this.goTo(p.x, p.z, p.y); }
+        if (!this.checkPallet()) this.moveAlong(dt, SP_LUNGE);
+        if (this.t >= 0.4) {
+          const hit = this.dist() < 2.0 && this.sameLevel() && g.nav.los({ x: this.x, y: this.y, z: this.z }, p);
+          if (hit) g.damagePlayer(2);
+          this.dur = hit ? 2.7 : 1.3; this.set('recover');
+        }
+        break;
+      case 'recover': if (this.t >= this.dur) { this.repath = 0; this.set('chase'); } break;
+      case 'stunned': if (this.t >= this.dur) { this.repath = 0; if (this.chasing) this.set('chase'); else this.startChase(); } break;
+      case 'breaking':
+        if (this.t >= 2.2) { const pl = g.map.pallets[this.palletId]; if (pl && pl.state === 'down') g.breakPallet(pl); this.repath = 0; this.set('chase'); }
+        break;
+      case 'search':
+        if (spotted) return this.startChase();
+        if (this.moveAlong(dt, SP_SEARCH)) {
+          if (this.searchPts.length < 3) { const a = g.R.range(0, 6.28), r = g.R.range(3, 8); const q = { x: this.lastSeen.x + Math.cos(a) * r, y: this.lastSeen.y, z: this.lastSeen.z + Math.sin(a) * r }; this.searchPts.push(q); this.goTo(q.x, q.z, q.y); }
+          else this.wait(2);
+        }
+        if (this.t > 12) this.set('patrol');
+        break;
+      case 'toLocker':
+        if (spotted) return this.startChase();
+        if (this.moveAlong(dt, 3.0)) { this.hops = 0; this.enterLocker(this.chooseDest(), undefined); }
+        break;
+      case 'inLocker': {
+        const l = g.map.lockers[this.lockerId], fx = l.cx + 0.5 + l.dx, fz = l.cz + 0.5 + l.dz;
+        if (!this.fog && this.t >= LOCKER_FOG) { this.fog = true; g.emit('growlStart', { id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5 }); }
+        const near = levelOf(p.y) === l.level && Math.abs(p.y - l.level * H) < 1 && Math.hypot(p.x - fx, p.z - fz) < LOCKER_TRIGGER;
+        if (near && this.t > 1.0) this.beginExit(true);
+        else if (this.t >= Math.min(this.stay, LOCKER_MAX)) {
+          if (this.hops < 2 && g.R.next() < 0.55) { this.hops++; this.enterLocker(this.chooseDest(), undefined); }
+          else this.beginExit(false);
+        }
+        break;
+      }
+      case 'exitLocker':
+        if (this.t >= this.dur) {
+          const l = g.map.lockers[this.lockerId];
+          if (l.locked) { l.locked = false; g.emit('lockBreak', { id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5 }); }
+          g.emit('lockerBurst', { id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5 });
+          this.x = l.cx + 0.5 + l.dx; this.z = l.cz + 0.5 + l.dz; this.y = l.level * H; this.yaw = Math.atan2(l.dx, l.dz);
+          this.leaveLocker();
+          if (this.exitAggro || this.canSee()) this.startChase(); else { this.path = []; this.set('patrol'); }
+        }
+        break;
+      case 'ceiling':
+        if (this.t > 1 && this.sameLevel() && this.dist() < 2.0) { this.set('dropping'); g.emit('ceilingDrop', { x: this.x, y: this.y, z: this.z }); }
+        else if (this.t > 25) { this.onCeiling = false; g.emit('ceilingLeave'); this.path = []; this.set('patrol'); }
+        break;
+      case 'dropping':
+        if (this.t >= 0.7) {
+          this.onCeiling = false; g.emit('ceilingLeave');
+          if (this.sameLevel() && this.dist() < 2.3) g.damagePlayer(2);
+          this.startChase(); this.dur = 1.5; this.set('recover');
+        }
+        break;
+    }
+  }
+
+  private wait(d: number) { this.dur = d; this.spin = this.g.R.next() < 0.5 ? -1 : 1; this.path = []; this.set('wait'); }
+  private startChase() {
+    if (!this.chasing) { this.chasing = true; this.g.emit('chaseStart', { x: this.x, y: this.y, z: this.z }); }
+    this.lost = 0; this.repath = 0; this.tension = 0; this.set('chase');
+  }
+  private endChase() { if (this.chasing) { this.chasing = false; this.g.emit('chaseEnd'); } }
+  stun(d: number) { if (this.state === 'inLocker' || this.state === 'exitLocker' || this.state === 'ceiling') return; this.dur = d; this.path = []; this.set('stunned'); this.g.emit('stun', { x: this.x, y: this.y, z: this.z }); }
+
+  private checkPallet(): boolean {
+    const g = this.g, nxt = this.path[0];
+    if (!nxt || Math.hypot(nxt.x - this.x, nxt.z - this.z) > 1.1) return false;
+    const lvl = levelOf(this.y), cx = Math.floor(nxt.x), cz = Math.floor(nxt.z);
+    if (g.map.block[lvl][idx(cx, cz)] !== B_PALLET) return false;
+    const pl = g.map.pallets.find((q) => q.level === lvl && q.state === 'down' && q.cells.some(([a, b]) => a === cx && b === cz));
+    if (!pl) return false;
+    this.palletId = pl.id; this.set('breaking'); g.emit('palletHit', { x: this.x, y: this.y, z: this.z });
+    return true;
+  }
+
+  private pickPatrol() {
+    const g = this.g, zs = g.map.zones, cur = zoneAt(g.map, this.x, this.z, this.y);
+    for (let tries = 0; tries < 6; tries++) {
+      let total = 0; const w: number[] = [];
+      for (const z of zs) { const v = z.free.length === 0 || z.id === cur ? 0 : 0.4 + 3 * this.interest[z.id] + Math.min(2, (g.time - this.lastVisit[z.id]) / 90); w.push(v); total += v; }
+      let r = g.R.next() * total, pick = zs[0];
+      for (const z of zs) { r -= w[z.id]; if (r <= 0) { pick = z; break; } }
+      const c = g.R.pick(pick.free);
+      if (this.goTo((c % 46) + 0.5, Math.floor(c / 46) + 0.5, pick.level * H) && this.path.length) return;
+    }
+  }
+  /** Pacing only: move to somewhere near the player that is out of their sight. */
+  private directorPush() {
+    const g = this.g, p = g.player;
+    for (let tries = 0; tries < 30; tries++) {
+      const a = g.R.range(0, 6.28), r = g.R.range(8, 16), x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, y = levelOf(p.y) * H;
+      if (g.nav.node(x, z, y) < 0 || g.nav.cost(g.nav.node(x, z, y)) === Infinity) continue;
+      if (g.nav.los({ x, y, z }, p)) continue;
+      if (this.goTo(x, z, y) && this.path.length) { if (this.state !== 'patrol') this.set('patrol'); return; }
+    }
+  }
+  private goLocker(): boolean {
+    const g = this.g; let best: Locker | null = null, bd = Infinity;
+    for (const l of g.map.lockers) { const d = Math.hypot(l.cx + 0.5 - this.x, l.cz + 0.5 - this.z) + Math.abs(l.level * H - this.y) * 6; if (d < bd) { bd = d; best = l; } }
+    if (!best || !this.goTo(best.cx + 0.5 + best.dx, best.cz + 0.5 + best.dz, best.level * H)) return false;
+    this.lockerId = best.id; this.set('toLocker'); return true;
+  }
+  private chooseDest(): number {
+    const g = this.g, p = g.player; let best = 0, bs = -Infinity;
+    for (const l of g.map.lockers) {
+      if (l.id === this.lockerId) continue;
+      const fx = l.cx + 0.5 + l.dx, fz = l.cz + 0.5 + l.dz, fy = l.level * H, same = levelOf(p.y) === l.level, d = Math.hypot(fx - p.x, fz - p.z);
+      const z = g.map.zoneOf[l.level][idx(l.cx + l.dx, l.cz + l.dz)];
+      let s = (z >= 0 ? this.interest[z] * 3 : 0) + g.R.next() * 3;
+      if (same && d >= 6 && d <= 22 && !g.nav.los({ x: fx, y: fy, z: fz }, p)) s += 4;
+      if (same && d < 6) s -= 5;
+      if (s > bs) { bs = s; best = l.id; }
+    }
+    return best;
+  }
+  /** Teleports into a locker: it shakes on arrival. */
+  enterLocker(id: number, stay: number | undefined) {
+    const g = this.g, l = g.map.lockers[id];
+    this.leaveLocker(); this.endChase();
+    this.lockerId = id; this.x = l.cx + 0.5; this.z = l.cz + 0.5; this.y = l.level * H; this.path = [];
+    this.stay = stay ?? g.R.range(3, LOCKER_MAX); this.fog = false; this.onCeiling = false;
+    this.set('inLocker'); g.emit('lockerShake', { id, x: this.x, y: this.y, z: this.z });
+  }
+  private leaveLocker() { if (this.fog) { this.fog = false; this.g.emit('growlStop'); } }
+  private beginExit(aggro: boolean) {
+    const g = this.g, l = g.map.lockers[this.lockerId];
+    this.exitAggro = aggro; this.dur = EXIT_BASE + (l.locked ? LOCK_DELAY : 0); this.set('exitLocker');
+    if (l.locked) g.emit('lockStruggle', { id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5 });
+  }
+  /** Player touched the locker he is hiding in. */
+  grabFromLocker() {
+    const g = this.g, l = g.map.lockers[this.lockerId];
+    g.emit('lockerBurst', { id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5 });
+    if (l.locked) { l.locked = false; g.emit('lockBreak', { id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5 }); }
+    this.x = l.cx + 0.5 + l.dx; this.z = l.cz + 0.5 + l.dz; this.leaveLocker();
+    g.damagePlayer(2); this.startChase(); this.dur = 2.7; this.set('recover');
+  }
+
+  hear(n: Noise) {
+    if (!['patrol', 'wait', 'investigate', 'search', 'toLocker'].includes(this.state)) return;
+    const d = Math.hypot(n.x - this.x, n.z - this.z), r = Math.abs(n.y - this.y) < 1.3 ? n.radius : n.radius * 0.5;
+    if (d > r) return;
+    if (this.goTo(n.x, n.z, n.y)) this.set('investigate');
+  }
+
+  /** A key was taken: appear near the player, in a locker or on the ceiling outside the room. */
+  onKeyPicked() {
+    const g = this.g, p = g.player;
+    if (this.chasing || ['windup', 'recover', 'breaking', 'stunned', 'dropping'].includes(this.state)) return;
+    const lvl = levelOf(p.y), zid = zoneAt(g.map, p.x, p.z, p.y), zone = zid >= 0 ? g.map.zones[zid] : null;
+    const spots = zone && zone.kind === 'room' ? zone.doors.filter((d) => Math.hypot(d.ox + 0.5 - p.x, d.oz + 0.5 - p.z) >= 2.5) : [];
+    const lockers = g.map.lockers.filter((l) => { if (l.level !== lvl) return false; const d = Math.hypot(l.cx + 0.5 + l.dx - p.x, l.cz + 0.5 + l.dz - p.z); return d >= 3.5 && d <= 14; })
+      .sort((a, b) => Math.hypot(a.cx - p.x, a.cz - p.z) - Math.hypot(b.cx - p.x, b.cz - p.z));
+    const useCeiling = spots.length > 0 && (lockers.length === 0 || g.R.next() < 0.5);
+    if (useCeiling) {
+      const d = g.R.pick(spots);
+      this.leaveLocker(); this.x = d.ox + 0.5; this.z = d.oz + 0.5; this.y = lvl * H; this.path = []; this.lockerId = -1;
+      this.onCeiling = true; this.set('ceiling'); g.emit('ceilingArrive', { x: this.x, y: this.y, z: this.z });
+    } else if (lockers.length) {
+      const hiddenFirst = lockers.find((l) => !g.nav.los({ x: l.cx + 0.5 + l.dx, y: lvl * H, z: l.cz + 0.5 + l.dz }, p)) ?? lockers[0];
+      this.hops = 2; this.enterLocker(hiddenFirst.id, LOCKER_MAX);
+    } else if (this.goTo(p.x, p.z, p.y)) this.set('investigate');
+  }
+}

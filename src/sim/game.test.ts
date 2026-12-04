@@ -1,0 +1,112 @@
+import { describe, it, expect } from 'vitest';
+import { Game, noInput, Input } from './game';
+import { H, surface, idx, B_PALLET } from './map';
+
+const quiet = (seed = 1) => { const g = new Game(seed, { skillChecks: false }); g.monster.update = () => {}; g.monster.hear = () => {}; return g; };
+const run = (g: Game, secs: number, inp: Partial<Input>) => { const i = { ...noInput(), ...inp }; for (let t = 0; t < secs - 1e-9; t += 0.05) { g.update(0.05, { ...i, yaw: inp.yaw ?? g.player.yaw }); i.interactPressed = false; i.skillPressed = false; } };
+const face = (g: Game, x: number, z: number) => { g.player.yaw = Math.atan2(-(x - g.player.x), -(z - g.player.z)); };
+const standNear = (g: Game, cx: number, cz: number, level: number) => {
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (surface(g.map, cx + 0.5 + dx, cz + 0.5 + dz, level * H) !== null) {
+    g.player.x = cx + 0.5 + dx * 0.95; g.player.z = cz + 0.5 + dz * 0.95; g.player.y = level * H; face(g, cx + 0.5, cz + 0.5); return;
+  }
+  throw new Error('sem vizinho livre');
+};
+
+describe('jogador', () => {
+  it('golpe do Carniceiro: 4 barras → 2 vivo; com 2 barras → morte', () => {
+    const g = quiet();
+    g.damagePlayer(2); expect(g.player.hp).toBe(2); expect(g.status).toBe('playing');
+    g.player.invuln = 0; g.damagePlayer(2); expect(g.status).toBe('dead'); expect(g.events.some((e) => e.type === 'death')).toBe(true);
+  });
+  it('com 1 barra o golpe também mata', () => { const g = quiet(); g.player.hp = 1; g.damagePlayer(2); expect(g.status).toBe('dead'); });
+  it('cura: 4 s por barra, 1 carga por barra (2→4 em 8 s)', () => {
+    const g = quiet(); g.player.hp = 2; g.player.medkit = 4;
+    run(g, 3.9, { heal: true }); expect(g.player.hp).toBe(2);
+    run(g, 0.2, { heal: true }); expect(g.player.hp).toBe(3); expect(g.player.medkit).toBe(3);
+    run(g, 4.0, { heal: true }); expect(g.player.hp).toBe(4); expect(g.player.medkit).toBe(2);
+    run(g, 5, { heal: true }); expect(g.player.hp).toBe(4); expect(g.player.medkit).toBe(2);
+  });
+  it('cura de 0 a cheio levaria 16 s: 1→4 usa 3 cargas em 12 s', () => {
+    const g = quiet(); g.player.hp = 1; g.player.medkit = 4;
+    run(g, 11.9, { heal: true }); expect(g.player.hp).toBe(3);
+    run(g, 0.3, { heal: true }); expect(g.player.hp).toBe(4); expect(g.player.medkit).toBe(1);
+  });
+  it('andar cancela a cura', () => {
+    const g = quiet(); g.player.hp = 2; g.player.medkit = 4;
+    run(g, 3, { heal: true }); run(g, 0.2, { heal: true, mz: 1 }); run(g, 3, { heal: true }); expect(g.player.hp).toBe(2);
+  });
+  it('busca leva 2,5 s e entrega o item', () => {
+    const g = quiet(); const c = g.map.containers.find((q) => q.loot === 'lock')!;
+    standNear(g, c.cx, c.cz, c.level);
+    run(g, 2.4, { interact: true }); expect(c.searched).toBe(false);
+    run(g, 0.2, { interact: true }); expect(c.searched).toBe(true); expect(g.player.locks).toBe(1);
+  });
+  it('achar chave avisa o Carniceiro', () => {
+    const g = quiet(); let called = 0; g.monster.onKeyPicked = () => { called++; };
+    const c = g.map.containers.find((q) => q.loot === 'key')!;
+    standNear(g, c.cx, c.cz, c.level); run(g, 2.6, { interact: true });
+    expect(g.player.keys).toBe(1); expect(called).toBe(1);
+  });
+  it('tranca: gasta 1 item, e o armário só pode ser trancado uma vez', () => {
+    const g = quiet(); const l = g.map.lockers[0]; g.player.locks = 2;
+    g.player.x = l.cx + 0.5 + l.dx; g.player.z = l.cz + 0.5 + l.dz; g.player.y = l.level * H; face(g, l.cx + 0.5, l.cz + 0.5);
+    run(g, 1.6, { interact: true }); expect(l.locked).toBe(true); expect(g.player.locks).toBe(1);
+    l.locked = false; run(g, 3, { interact: true }); expect(l.locked).toBe(false); expect(g.player.locks).toBe(1);
+    expect(g.prompt).toBe('Tranca destruída');
+  });
+  it('saída: recusa com menos de 3 chaves, abre com 3 depois de 3 s', () => {
+    const g = quiet(); g.player.x = 23.5; g.player.z = 44.0; g.player.yaw = Math.PI;
+    g.player.keys = 2; run(g, 5, { interact: true }); expect(g.status).toBe('playing');
+    g.player.keys = 3; run(g, 2.9, { interact: true }); expect(g.status).toBe('playing');
+    run(g, 0.2, { interact: true }); expect(g.status).toBe('escaped');
+  });
+  it('skill check falhado faz barulho de 40 m e atrasa a ação', () => {
+    const g = quiet(); const heard: number[] = []; g.monster.hear = (n) => { heard.push(n.radius); };
+    g.player.hp = 2; g.player.medkit = 4; run(g, 2, { heal: true });
+    const before = g.player.action!.progress;
+    g.skill = { phase: 'run', t: 0, angle: 0, zone: 0.5, len: 0.13 }; g.resolveSkill(false);
+    expect(heard).toContain(40); expect(g.player.action!.progress).toBeLessThan(before);
+  });
+  it('skill check: acertar na zona passa, deixar passar falha', () => {
+    const g = quiet(); g.player.hp = 2; g.player.medkit = 4; run(g, 1, { heal: true });
+    g.skill = { phase: 'run', t: 0.55, angle: 0, zone: 0.5, len: 0.13 };
+    g.update(0.05, { ...noInput(), heal: true, skillPressed: true });
+    expect(g.events.some((e) => e.type === 'skillGood')).toBe(true);
+    g.skill = { phase: 'run', t: 1.09, angle: 0, zone: 0.5, len: 0.13 };
+    g.update(0.05, { ...noInput(), heal: true });
+    expect(g.events.some((e) => e.type === 'skillFail')).toBe(true);
+  });
+  it('vidro: andar faz barulho de 28 m, agachado não', () => {
+    const g = quiet(); const heard: number[] = []; g.monster.hear = (n) => { heard.push(n.radius); };
+    g.player.x = 10.5; g.player.z = 18.5; g.player.yaw = 0;
+    run(g, 2, { mz: 1, sneak: true }); expect(heard).not.toContain(28);
+    g.player.z = 18.5; run(g, 1.5, { mz: 1 }); expect(heard).toContain(28);
+  });
+  it('barricada: derrubar bloqueia o corredor, pular atravessa, parede segura o jogador', () => {
+    const g = quiet(); const pl = g.map.pallets[0];
+    g.player.x = 18.4; g.player.z = 10.5; face(g, 19.5, 10.5);
+    g.update(0.05, { ...noInput(), yaw: g.player.yaw, interact: true, interactPressed: true });
+    expect(pl.state).toBe('down'); expect(g.map.block[0][idx(19, 10)]).toBe(B_PALLET);
+    run(g, 2, { mz: 1, run: true }); expect(g.player.x).toBeLessThan(19);
+    g.update(0.05, { ...noInput(), yaw: g.player.yaw, interact: true, interactPressed: true });
+    run(g, 1, {}); expect(g.player.x).toBeGreaterThan(20);
+  });
+  it('janela: pular leva ao outro lado', () => {
+    const g = quiet(); g.player.x = 36.4; g.player.z = 31.5; face(g, 37.5, 31.5);
+    g.update(0.05, { ...noInput(), yaw: g.player.yaw, interact: true, interactPressed: true });
+    run(g, 1, {}); expect(g.player.x).toBeGreaterThan(38);
+  });
+  it('nunca atravessa parede nem sobe degrau impossível', () => {
+    const g = quiet();
+    for (let k = 0; k < 40; k++) { const yaw = k * 1.3; run(g, 3, { mz: 1, run: true, yaw }); expect(surface(g.map, g.player.x, g.player.z, g.player.y)).not.toBeNull(); }
+  });
+  it('sobe a escada sudeste andando', () => {
+    const g = quiet(); g.player.x = 38.5; g.player.z = 43.5; g.player.y = 0.25;
+    run(g, 4, { mz: 1, run: true, yaw: -Math.PI / 2 });
+    expect(g.player.y).toBeGreaterThan(H - 0.4);
+  });
+  it('morto ou em fuga: comandos são ignorados', () => {
+    const g = quiet(); g.player.hp = 2; g.damagePlayer(2); const x = g.player.x, z = g.player.z;
+    run(g, 1, { mz: 1, interact: true, heal: true }); expect(g.player.x).toBe(x); expect(g.player.z).toBe(z);
+  });
+});

@@ -1,0 +1,55 @@
+import type { Input } from './sim/game';
+
+/** Keyboard + mouse look. Edges (E, Space, F) are consumed by read(). */
+export class Controls {
+  keys = new Set<string>(); yaw = 0; pitch = 0; locked = false; flashlight = true; noLock = false;
+  private ePressed = false; private spacePressed = false; private el: HTMLElement | null = null;
+  onLock: (locked: boolean) => void = () => {};
+
+  private kd = (e: KeyboardEvent) => {
+    if (!this.locked) return;
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+    if (e.repeat) return;
+    this.keys.add(e.code);
+    if (e.code === 'KeyE') this.ePressed = true;
+    if (e.code === 'Space') this.spacePressed = true;
+    if (e.code === 'KeyF') this.flashlight = !this.flashlight;
+  };
+  private ku = (e: KeyboardEvent) => { this.keys.delete(e.code); };
+  private mm = (e: MouseEvent) => {
+    if (!this.locked || this.noLock) return;
+    this.yaw -= e.movementX * 0.0022; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - e.movementY * 0.0022));
+  };
+  private md = (e: MouseEvent) => { if (this.locked && e.button === 2) this.keys.add('Mouse2'); };
+  private mu = (e: MouseEvent) => { if (e.button === 2) this.keys.delete('Mouse2'); };
+  private ctx = (e: Event) => e.preventDefault();
+  private plc = () => { if (this.noLock) return; this.setLocked(document.pointerLockElement === this.el); };
+  private blur = () => { this.keys.clear(); };
+  setLocked(v: boolean) { if (this.locked === v) return; this.locked = v; this.keys.clear(); this.ePressed = this.spacePressed = false; this.onLock(v); }
+
+  attach(el: HTMLElement) {
+    this.el = el;
+    window.addEventListener('keydown', this.kd); window.addEventListener('keyup', this.ku); window.addEventListener('blur', this.blur);
+    document.addEventListener('mousemove', this.mm); document.addEventListener('mousedown', this.md); document.addEventListener('mouseup', this.mu);
+    document.addEventListener('contextmenu', this.ctx); document.addEventListener('pointerlockchange', this.plc);
+  }
+  detach() {
+    window.removeEventListener('keydown', this.kd); window.removeEventListener('keyup', this.ku); window.removeEventListener('blur', this.blur);
+    document.removeEventListener('mousemove', this.mm); document.removeEventListener('mousedown', this.md); document.removeEventListener('mouseup', this.mu);
+    document.removeEventListener('contextmenu', this.ctx); document.removeEventListener('pointerlockchange', this.plc);
+  }
+  requestLock() {
+    if (this.noLock) { this.setLocked(true); return; }
+    try { const r = this.el?.requestPointerLock() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* sem pointer lock */ }
+  }
+  read(): Input {
+    const k = this.keys, d = (a: string, b: string) => (k.has(a) || k.has(b) ? 1 : 0);
+    const inp: Input = {
+      mx: d('KeyD', 'ArrowRight') - d('KeyA', 'ArrowLeft'), mz: d('KeyW', 'ArrowUp') - d('KeyS', 'ArrowDown'), yaw: this.yaw,
+      run: k.has('ShiftLeft') || k.has('ShiftRight'), sneak: k.has('KeyC'), interact: k.has('KeyE'), interactPressed: this.ePressed,
+      heal: k.has('KeyQ') || k.has('Mouse2'), skillPressed: this.spacePressed,
+    };
+    this.ePressed = false; this.spacePressed = false;
+    return inp;
+  }
+}
