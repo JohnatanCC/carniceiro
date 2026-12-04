@@ -91,6 +91,8 @@ describe('rampHeight', () => {
 
 describe('ordem de carregamento', () => {
   it('carregar layout.ts antes da planta não perde a cor da luz do pátio', () => {
-    expect(ESCOLA.extraLamps![0].color).toEqual([0.72, 0.85, 1]);
+    const posts = parseLayout(ESCOLA).lamps.filter((l) => l.level === 0 && l.y > 4);
+    expect(posts.length).toBeGreaterThan(0);
+    for (const l of posts) expect(l.color).toEqual([0.72, 0.85, 1]);
   });
 });
