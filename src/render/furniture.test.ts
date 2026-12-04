@@ -32,7 +32,7 @@ describe('móveis', () => {
   });
   it('pátio: canteiro com árvore, poste, lixeira e bebedouro são desenhados', () => {
     const kinds = new Set(furnitureBoxes(map).map((b) => b.kind));
-    for (const k of ['planter', 'post', 'bin', 'fountain']) expect(kinds.has(k), k).toBe(true);
+    for (const k of ['planter', 'post', 'bin', 'fountain', 'cabinet', 'plant', 'sofa', 'counter', 'showcase', 'skeleton', 'stand']) expect(kinds.has(k), k).toBe(true);
     const tree = furnitureBoxes(map).filter((b) => b.kind === 'planter');
     expect(tree.length).toBe(5);
     for (const t of tree) expect(t.max[1]).toBeGreaterThan(2.5); // a dead tree stands in it
@@ -49,7 +49,7 @@ describe('móveis', () => {
   });
   it('buildFurniture gera geometria para todos os tipos', () => {
     const L = () => [0.3, 0.3, 0.3] as [number, number, number];
-    const B = { wood: new GeoBuilder(L), metal: new GeoBuilder(L), concrete: new GeoBuilder(L), cloth: new GeoBuilder(L), dark: new GeoBuilder(L) };
+    const B = { wood: new GeoBuilder(L), metal: new GeoBuilder(L), concrete: new GeoBuilder(L), cloth: new GeoBuilder(L), dark: new GeoBuilder(L), cabinet: new GeoBuilder(L), glass: new GeoBuilder(L) };
     buildFurniture(map, B, rng(1));
     for (const [k, b] of Object.entries(B)) expect(b.empty, k).toBe(false);
   });

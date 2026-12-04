@@ -22,7 +22,7 @@ export interface LayoutDef {
 import { WARM, COLD } from './colors';
 export { WARM, COLD };
 const LAMP_POWER = 0.7;
-const PROPS: Record<string, string> = { k: 'desk', t: 'table', s: 'shelf', b: 'bench', B: 'bed', p: 'piano', o: 'pillar', f: 'planter', y: 'post', x: 'bin', h: 'fountain' };
+const PROPS: Record<string, string> = { k: 'desk', t: 'table', s: 'shelf', b: 'bench', B: 'bed', p: 'piano', o: 'pillar', f: 'planter', y: 'post', x: 'bin', h: 'fountain', a: 'cabinet', q: 'plant', z: 'sofa', n: 'counter', v: 'showcase', e: 'skeleton', i: 'stand' };
 /** yard lamp post: light on top of the pole */
 const POST_Y = 4.2, POST_POWER = 1.1;
 const FLOORISH = new Set(['.', 'D', 'g', '*', '+']);
@@ -70,7 +70,7 @@ export function parseLayout(def: LayoutDef): GameMap {
     }
     if (c === 'y') map.lamps.push({ level, x: x + 0.5, z: z + 0.5, y: level * H + POST_Y, color: COLD, power: POST_POWER });
     if (c === 'R') { map.block[level][i] = B_RUBBLE; map.props.push({ level, cx: x, cz: z, kind: 'rubble' }); }
-    if (PROPS[c]) { map.block[level][i] = c === 's' || c === 'o' ? B_TALL : B_PROP; map.props.push({ level, cx: x, cz: z, kind: PROPS[c] }); }
+    if (PROPS[c]) { map.block[level][i] = c === 's' || c === 'o' || c === 'v' ? B_TALL : B_PROP; map.props.push({ level, cx: x, cz: z, kind: PROPS[c] }); }
   }
   const open = (level: number, x: number, z: number) => x >= 0 && z >= 0 && x < W && z < W && (map.cells[level][idx(x, z)] === FLOOR || map.ramp[idx(x, z)] !== 0);
   const free = (level: number, x: number, z: number) => FLOORISH.has(ch(level, x, z)) && !map.ramp[idx(x, z)];

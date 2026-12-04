@@ -42,4 +42,11 @@ describe('o mapa faz sentido', () => {
       expect(nav.findPath({ x: a.cx + 0.5, y: 0, z: a.cz + 0.5 }, { x: b.cx + 0.5, y: 0, z: b.cz + 0.5 })).not.toBeNull();
     }
   });
+  it('toda sala tem pelo menos 3 tipos de móvel', () => {
+    for (const z of map.zones.filter((q) => q.kind === 'room')) {
+      const kinds = new Set(map.props.filter((p) => p.level === z.level && zoneAt(p.level, p.cx, p.cz) === z.id).map((p) => p.kind));
+      if (map.lockers.some((l) => l.level === z.level && zoneAt(l.level, l.cx, l.cz) === z.id)) kinds.add('locker');
+      expect(kinds.size, z.name + ': ' + [...kinds].join(',')).toBeGreaterThanOrEqual(3);
+    }
+  });
 });
