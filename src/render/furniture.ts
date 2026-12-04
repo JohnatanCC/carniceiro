@@ -7,7 +7,7 @@ import type { GeoBuilder } from './builder';
 
 type Mat = 'wood' | 'metal' | 'concrete' | 'cloth' | 'dark';
 interface Piece { mat: Mat; cyl: boolean; size: [number, number, number]; m: THREE.Matrix4 }
-interface Item { cells: [number, number][]; level: number; pieces: Piece[] }
+interface Item { cells: [number, number][]; level: number; pieces: Piece[]; kind?: string }
 export interface Cluster { kind: string; level: number; cells: [number, number][]; x0: number; z0: number; x1: number; z1: number }
 
 const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -34,28 +34,53 @@ export function clusters(map: GameMap, kinds: string[]): Cluster[] {
   return out;
 }
 
-/** Where a desk looks: toward the nearest table of its room; with none, toward the nearer end wall on the room's long axis. */
-export function deskFacing(map: GameMap, p: Prop): [number, number] {
-  const zone = map.zoneOf[p.level][idx(p.cx, p.cz)];
-  let best: Prop | null = null, bd = Infinity;
-  for (const t of map.props) {
-    if (t.kind !== 'table' || t.level !== p.level || map.zoneOf[t.level][idx(t.cx, t.cz)] !== zone) continue;
-    const d = Math.hypot(t.cx - p.cx, t.cz - p.cz); if (d < bd) { bd = d; best = t; }
+const zoneOfCell = (map: GameMap, l: number, x: number, z: number) => map.zoneOf[l][idx(x, z)];
+const axisDir = (dx: number, dz: number): [number, number] => (Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz) || 1]);
+/** Open cells straight ahead of a block, up to a wall. */
+function roomAhead(map: GameMap, c: Cluster, [dx, dz]: [number, number]): number {
+  let best = Infinity;
+  for (const [x, z] of c.cells) {
+    if (c.cells.some(([ox, oz]) => ox === x + dx && oz === z + dz)) continue;
+    let n = 0; while (n < 30 && isOpen(map, c.level, x + dx * (n + 1), z + dz * (n + 1))) n++;
+    best = Math.min(best, n);
   }
-  if (best) {
-    const dx = best.cx - p.cx, dz = best.cz - p.cz;
-    return Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz)];
-  }
-  const z = map.zones[zone];
-  if (!z) return [0, 1];
-  if (z.x1 - z.x0 >= z.z1 - z.z0) return [p.cx - z.x0 <= z.x1 - p.cx ? -1 : 1, 0];
-  return [0, p.cz - z.z0 <= z.z1 - p.cz ? -1 : 1];
+  return best === Infinity ? 0 : best;
 }
 
-/** Front of a piece standing against a wall: away from the first closed neighbour. */
-function backToWall(map: GameMap, p: Prop): [number, number] {
-  for (const [dx, dz] of DIRS) if (!isOpen(map, p.level, p.cx + dx, p.cz + dz)) return [-dx, -dz];
-  return [0, 1];
+/** Where a room's desks look: all the same way, toward the room's tables; with none, toward the end with more free floor. */
+export function deskFacing(map: GameMap, p: Prop): [number, number] {
+  const zone = zoneOfCell(map, p.level, p.cx, p.cz);
+  const inRoom = (q: Prop) => q.level === p.level && zone >= 0 && zoneOfCell(map, q.level, q.cx, q.cz) === zone;
+  const desks = map.props.filter((q) => q.kind === 'desk' && inRoom(q)), tables = map.props.filter((q) => q.kind === 'table' && inRoom(q));
+  const mean = (ps: Prop[]) => [ps.reduce((s, q) => s + q.cx, 0) / ps.length, ps.reduce((s, q) => s + q.cz, 0) / ps.length];
+  const [dx0, dz0] = desks.length ? mean(desks) : [p.cx, p.cz];
+  if (tables.length) { const [tx, tz] = mean(tables); return axisDir(tx - dx0, tz - dz0); }
+  const z = map.zones[zone];
+  if (!z) return [0, 1];
+  const xs = desks.map((q) => q.cx), zs = desks.map((q) => q.cz);
+  if (z.x1 - z.x0 >= z.z1 - z.z0) return [Math.min(...xs) - z.x0 >= z.x1 - Math.max(...xs) ? -1 : 1, 0];
+  return [0, Math.min(...zs) - z.z0 >= z.z1 - Math.max(...zs) ? -1 : 1];
+}
+
+/** Which way a teacher's desk faces (toward its students; with none, toward the roomier side). */
+export function tableFront(map: GameMap, c: Cluster): [number, number] {
+  const alongX = c.x1 - c.x0 >= c.z1 - c.z0, zone = zoneOfCell(map, c.level, c.x0, c.z0);
+  const desks = map.props.filter((q) => q.kind === 'desk' && q.level === c.level && zone >= 0 && zoneOfCell(map, q.level, q.cx, q.cz) === zone);
+  if (desks.length) {
+    const m = (alongX ? desks.reduce((s, q) => s + q.cz, 0) - (c.z0 + c.z1) / 2 * desks.length : desks.reduce((s, q) => s + q.cx, 0) - (c.x0 + c.x1) / 2 * desks.length);
+    return alongX ? [0, m >= 0 ? 1 : -1] : [m >= 0 ? 1 : -1, 0];
+  }
+  const sides: [number, number][] = alongX ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
+  return roomAhead(map, c, sides[0]) >= roomAhead(map, c, sides[1]) ? sides[0] : sides[1];
+}
+
+/** Which way a shelf unit of a block faces: a single row turns its back to a wall (or faces the roomier side); in a deeper block the first row faces out one way and the rest the other. */
+export function shelfFacing(map: GameMap, c: Cluster, x: number, z: number): [number, number] {
+  const alongX = c.x1 - c.x0 >= c.z1 - c.z0, rows = alongX ? c.z1 - c.z0 + 1 : c.x1 - c.x0 + 1, r = alongX ? z - c.z0 : x - c.x0;
+  const plus: [number, number] = alongX ? [0, 1] : [1, 0], minus: [number, number] = alongX ? [0, -1] : [-1, 0];
+  if (rows > 1) return r === 0 ? minus : plus;
+  const ap = roomAhead(map, c, plus), am = roomAhead(map, c, minus);
+  return ap >= am ? plus : minus;
 }
 
 /** Builds pieces in a local frame (origin on the floor, +z = front) and places them. */
@@ -93,16 +118,16 @@ function desk(map: GameMap, p: Prop, R: Rng): Item {
   return { cells: [[p.cx, p.cz]], level: p.level, pieces: f.pieces };
 }
 
-function tableCluster(c: Cluster, R: Rng): Item {
+function tableCluster(map: GameMap, c: Cluster, R: Rng): Item {
   const w = c.x1 - c.x0 + 1, d = c.z1 - c.z0 + 1, y = c.level * H;
   if (Math.min(w, d) === 1) { // teacher's desk: long top with a drawer pedestal at one end
-    const alongX = w >= d, len = Math.max(w, d) - 0.1;
-    const f = new Frame(c.x0 + w / 2, y, c.z0 + d / 2, alongX ? 0 : Math.PI / 2);
+    const len = Math.max(w, d) - 0.1, [fx, fz] = tableFront(map, c);
+    const f = new Frame(c.x0 + w / 2, y, c.z0 + d / 2, yawOf(fx, fz)); // local +z toward the students
     f.box('wood', 0, 0.76, 0, len, 0.045, 0.8);
-    f.box('wood', 0, 0.45, -0.36, len - 0.1, 0.5, 0.025); // modesty panel
+    f.box('wood', 0, 0.45, 0.36, len - 0.1, 0.5, 0.025); // modesty panel, on the students' side
     const end = len / 2 - 0.24, side = R.next() < 0.5 ? 1 : -1;
     f.box('dark', side * end, 0.37, 0, 0.42, 0.74, 0.7);
-    for (const k of [0.15, 0.37, 0.59]) f.box('metal', side * end, k, 0.355, 0.12, 0.02, 0.02);
+    for (const k of [0.15, 0.37, 0.59]) f.box('metal', side * end, k, -0.355, 0.12, 0.02, 0.02); // drawer pulls, teacher's side
     for (const sz of [-0.34, 0.34]) f.leg('metal', -side * (len / 2 - 0.06), 0, sz, 0.74, 0.02);
     return { cells: c.cells, level: c.level, pieces: f.pieces };
   }
@@ -117,8 +142,8 @@ function tableCluster(c: Cluster, R: Rng): Item {
   return { cells: c.cells, level: c.level, pieces: f.pieces };
 }
 
-function shelf(map: GameMap, p: Prop, R: Rng): Item {
-  const [dx, dz] = backToWall(map, p), f = new Frame(p.cx + 0.5, p.level * H, p.cz + 0.5, yawOf(dx, dz));
+function shelf(map: GameMap, c: Cluster, p: Prop, R: Rng): Item {
+  const [dx, dz] = shelfFacing(map, c, p.cx, p.cz), f = new Frame(p.cx + 0.5, p.level * H, p.cz + 0.5, yawOf(dx, dz));
   const back = -0.28;
   f.box('wood', 0, 1.0, back - 0.17, 0.94, 2.0, 0.02);
   for (const sx of [-0.46, 0.46]) f.box('wood', sx, 1.0, back, 0.03, 2.0, 0.36);
@@ -140,14 +165,20 @@ function shelf(map: GameMap, p: Prop, R: Rng): Item {
   return { cells: [[p.cx, p.cz]], level: p.level, pieces: f.pieces };
 }
 
-function bed(map: GameMap, p: Prop): Item {
-  const [dx, dz] = backToWall(map, p), f = new Frame(p.cx + 0.5, p.level * H, p.cz + 0.5, yawOf(dx, dz));
-  for (const sx of [-0.43, 0.43]) for (const sz of [-0.45, 0.45]) f.leg('metal', sx, 0, sz, sz < 0 ? 0.85 : 0.5, 0.018);
-  for (const sx of [-0.43, 0.43]) f.box('metal', sx, 0.3, 0, 0.03, 0.04, 0.9);
-  for (const y of [0.55, 0.7, 0.82]) f.box('metal', 0, y, -0.45, 0.86, 0.025, 0.025); // head rail
-  f.box('cloth', 0, 0.4, 0.02, 0.82, 0.16, 0.86);
-  f.box('cloth', 0, 0.52, -0.3, 0.5, 0.08, 0.2);
-  return { cells: [[p.cx, p.cz]], level: p.level, pieces: f.pieces };
+/** Hospital bed over its block (2 cells = 2 m): head against the wall end, or the lower end if none. */
+function bed(map: GameMap, c: Cluster): Item {
+  const w = c.x1 - c.x0 + 1, d = c.z1 - c.z0 + 1, alongX = w > d, len = Math.max(w, d);
+  const headMinus = !isOpen(map, c.level, alongX ? c.x0 - 1 : c.x0, alongX ? c.z0 : c.z0 - 1) || isOpen(map, c.level, alongX ? c.x1 + 1 : c.x1, alongX ? c.z1 : c.z1 + 1);
+  const foot: [number, number] = alongX ? [headMinus ? 1 : -1, 0] : [0, headMinus ? 1 : -1];
+  const f = new Frame(c.x0 + w / 2, c.level * H, c.z0 + d / 2, yawOf(foot[0], foot[1])), L = len - 0.1, h = -L / 2 + 0.03;
+  for (const sx of [-0.43, 0.43]) for (const sz of [h, L / 2 - 0.03]) f.leg('metal', sx, 0, sz, sz < 0 ? 0.85 : 0.5, 0.018);
+  for (const sx of [-0.43, 0.43]) f.box('metal', sx, 0.3, 0, 0.03, 0.04, L - 0.06);
+  for (const y of [0.55, 0.7, 0.82]) f.box('metal', 0, y, h, 0.86, 0.025, 0.025); // head rail
+  f.box('metal', 0, 0.48, L / 2 - 0.03, 0.86, 0.025, 0.025); // foot rail
+  f.box('cloth', 0, 0.4, 0.02, 0.82, 0.16, L - 0.14);
+  f.box('cloth', 0, 0.52, h + 0.25, 0.5, 0.08, 0.3);
+  if (len > 1) f.box('cloth', 0, 0.49, 0.25, 0.84, 0.03, L * 0.55); // folded blanket
+  return { cells: c.cells, level: c.level, pieces: f.pieces, kind: 'bed' };
 }
 
 /** Upright piano over its whole block (a 2-cell block is one wider piano), back to a wall or facing the roomier side. */
@@ -203,12 +234,10 @@ const rects = (cs: Cluster[]) => cs.flatMap((c) => (isRect(c) ? [c] : c.cells.ma
 
 function layout(map: GameMap, R: Rng): Item[] {
   const items: Item[] = [];
-  for (const p of map.props) {
-    if (p.kind === 'desk') items.push(desk(map, p, R));
-    else if (p.kind === 'shelf') items.push(shelf(map, p, R));
-    else if (p.kind === 'bed') items.push(bed(map, p));
-  }
-  for (const c of rects(clusters(map, ['table']))) items.push(tableCluster(c, R));
+  for (const p of map.props) if (p.kind === 'desk') items.push(desk(map, p, R));
+  for (const c of clusters(map, ['shelf'])) for (const p of map.props) if (p.kind === 'shelf' && p.level === c.level && c.cells.some(([x, z]) => x === p.cx && z === p.cz)) items.push(shelf(map, c, p, R));
+  for (const c of rects(clusters(map, ['bed']))) items.push(bed(map, c));
+  for (const c of rects(clusters(map, ['table']))) items.push(tableCluster(map, c, R));
   for (const c of rects(clusters(map, ['bench']))) items.push(...benchCluster(c));
   for (const c of rects(clusters(map, ['pillar']))) items.push(pillarCluster(c));
   for (const c of rects(clusters(map, ['piano']))) items.push(piano(map, c));
@@ -222,7 +251,7 @@ export function buildFurniture(map: GameMap, B: Record<Mat, GeoBuilder>, R: Rng)
 }
 
 /** Bounding box of every generated piece of furniture (same layout as `buildFurniture`, no geometry kept). */
-export function furnitureBoxes(map: GameMap, seed = 4242): { cells: [number, number][]; level: number; min: [number, number, number]; max: [number, number, number] }[] {
+export function furnitureBoxes(map: GameMap, seed = 4242): { kind?: string; cells: [number, number][]; level: number; min: [number, number, number]; max: [number, number, number] }[] {
   const R = rng(seed);
   const v = new THREE.Vector3();
   return layout(map, R).map((it) => {
@@ -231,6 +260,6 @@ export function furnitureBoxes(map: GameMap, seed = 4242): { cells: [number, num
       const [sx, sy, sz] = p.cyl ? [p.size[0] * 2, p.size[1], p.size[0] * 2] : p.size;
       for (const a of [-0.5, 0.5]) for (const b of [-0.5, 0.5]) for (const c of [-0.5, 0.5]) box.expandByPoint(v.set(a * sx, b * sy, c * sz).applyMatrix4(p.m));
     }
-    return { cells: it.cells, level: it.level, min: box.min.toArray() as [number, number, number], max: box.max.toArray() as [number, number, number] };
+    return { kind: it.kind, cells: it.cells, level: it.level, min: box.min.toArray() as [number, number, number], max: box.max.toArray() as [number, number, number] };
   });
 }

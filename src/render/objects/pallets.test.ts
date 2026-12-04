@@ -69,7 +69,7 @@ describe('barricadas', () => {
   });
   it('apoio só aparece quando não há parede no fim', () => {
     for (const [beyond, want] of [[SOLID, 0], [FLOOR, 1]] as const) {
-      const g = mkGame(beyond); g.map.pallets[0].state = 'down';
+      const g = mkGame(beyond); g.map.cells[0][idx(4, 5)] = SOLID; g.map.pallets[0].state = 'down'; // wall at the standing end
       const v = mk(g); v.update(1 / 60);
       expect(visible(v.parts.crates.mesh)).toBe(want);
     }
@@ -106,5 +106,18 @@ describe('barricadas: revisão', () => {
     expect(seen).toBeGreaterThan(3);
     for (let i = 0; i < 150; i++) v.update(1 / 60);
     expect(visible(v.parts.dust.mesh)).toBe(0);
+  });
+});
+
+describe('barricadas: lado de apoio', () => {
+  it('em pé encosta no lado firme (parede), não num móvel baixo; cai para o móvel e ganha apoio', () => {
+    const g = mkGame(); // cells (5,5),(6,5); (7,5) is the wall side, (4,5) a desk
+    g.map.cells[0][idx(7, 5)] = SOLID; g.map.block[0][idx(4, 5)] = 3;
+    const v = mk(g); v.update(1 / 60);
+    const b = worldBox(v.parts.boards.mesh, 0);
+    expect(b.min.x).toBeGreaterThan(6.0); // standing at the wall end of the gap
+    g.map.pallets[0].state = 'down'; v.onEvent({ type: 'palletDrop', id: 0 });
+    for (let i = 0; i < 40; i++) v.update(1 / 60);
+    expect(visible(v.parts.crates.mesh)).toBe(1);
   });
 });

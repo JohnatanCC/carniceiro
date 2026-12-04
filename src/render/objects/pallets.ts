@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { H, idx, FLOOR, B_NONE } from '../../sim/map';
+import { H, idx, FLOOR, SOLID, B_RUBBLE, B_TALL, B_LOCKER } from '../../sim/map';
 import type { GameEvent } from '../../sim/game';
 import type { LightFn } from '../builder';
 import { Parts } from './parts';
@@ -29,10 +29,14 @@ export class PalletsView {
     this.parts = { boards: new Parts(palletGeo(), mats.wood, n), crates: new Parts(crateGeo(), mats.dark, n), pieces: new Parts(plankPieceGeo(), mats.wood, n * PIECES), splinters: new Parts(splinterGeo(), mats.wood, SPLINTERS), dust: new Parts(fogQuadGeo(), mats.dust ?? mats.wood, DUST) };
     for (let i = 0; i < DUST; i++) this.dust.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1, life: 0, rest: false });
     for (const p of g.map.pallets) {
-      const [a, b] = [p.cells[0], p.cells[p.cells.length - 1]], dx = Math.sign(b[0] - a[0]), dz = Math.sign(b[1] - a[1]);
+      // something firm to lean on: a wall, rubble, a pillar or shelf, a locker (a desk or table is too low)
+      const firm = (x: number, z: number) => { const i = idx(x, z), c = g.map.cells[p.level][i], k = g.map.block[p.level][i]; return c === SOLID || (c === FLOOR && (k === B_RUBBLE || k === B_TALL || k === B_LOCKER)); };
+      let [a, b] = [p.cells[0], p.cells[p.cells.length - 1]];
+      const ux = Math.sign(b[0] - a[0]), uz = Math.sign(b[1] - a[1]);
+      if (!firm(a[0] - ux, a[1] - uz) && firm(b[0] + ux, b[1] + uz)) [a, b] = [b, a]; // stand against the firm end, fall away from it
+      const dx = Math.sign(b[0] - a[0]), dz = Math.sign(b[1] - a[1]);
       const y = p.level * H, c0: [number, number] = [a[0] + 0.5, a[1] + 0.5];
-      const beyond = [b[0] + dx, b[1] + dz], bi = idx(beyond[0], beyond[1]);
-      const support = g.map.cells[p.level][bi] === FLOOR && g.map.block[p.level][bi] === B_NONE;
+      const support = !firm(b[0] + dx, b[1] + dz); // the crate holds the tip when nothing firm is there
       const xs = p.cells.map((c) => c[0]), zs = p.cells.map((c) => c[1]);
       this.st.push({ dir: [dx, dz], side: [dz, -dx], yaw: Math.atan2(dx, dz), c0, y, fallT: 0, falling: false, shake: 0, hitT: 0, broken: false, pieces: [], support, rect: [Math.min(...xs), Math.min(...zs), Math.max(...xs) + 1, Math.max(...zs) + 1] });
       const L = light(c0[0] + dx * 0.5, y + 1, c0[1] + dz * 0.5, 0, 1, 0);
