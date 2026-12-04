@@ -6,7 +6,7 @@ type U = { value: number };
 export interface BodyUniforms { uTime: U; uAmp: U; uFreq: U; uSpeed: U; uLean: U; uStretchY: U; uSquash: U; uPulse: U; uConvulse: U }
 
 /** Overlapping blobs that make the silhouette: [height, radius]. */
-const BLOBS: [number, number][] = [[0.55, 0.5], [1.25, 0.46], [1.9, 0.36]];
+const BLOBS: [number, number][] = [[0.55, 0.52], [1.2, 0.5], [1.85, 0.4]];
 
 const GLSL_HEAD = /* glsl */ `
 uniform float uTime, uAmp, uFreq, uSpeed, uLean, uStretchY, uSquash, uPulse, uConvulse;

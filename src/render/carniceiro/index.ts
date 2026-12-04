@@ -95,7 +95,7 @@ export class MonsterView {
       if (_fwd.lengthSq() < 1e-6) _fwd.set(0, 0, -1);
       _fwd.normalize();
       const d = Math.max(0.9, 2.2 - this.deathT * 5);
-      g.position.set(_cam.x + _fwd.x * d, _cam.y - 1.95, _cam.z + _fwd.z * d);
+      g.position.set(_cam.x + _fwd.x * d, _cam.y - 2.0, _cam.z + _fwd.z * d);
       g.rotation.set(0, Math.atan2(_cam.x - g.position.x, _cam.z - g.position.z), 0);
       this.drop = 1; inner.scale.set(1, 1, 1); inner.position.set(0, 0, 0);
     } else {
@@ -145,7 +145,7 @@ export class MonsterView {
       }
       f.visible = !hidden && ctl.depth > 0.01;
       f.position.addScaledVector(_n, ctl.depth * 0.1 - 0.12);
-      if (dying && i === 0) f.position.addScaledVector(_n, Math.min(0.35, this.deathT * 0.5));
+      if (dying && i === 0) f.position.addScaledVector(_n, Math.min(0.15, this.deathT * 0.3));
       const snap = ctl.snap.angle;
       f.rotation.set(-ctl.pitch + snap * 0.25, yaw0 + ctl.yaw + snap * 0.35, snap, 'YXZ');
       const inf = f.morphTargetInfluences!;

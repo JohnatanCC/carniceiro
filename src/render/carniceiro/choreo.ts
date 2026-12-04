@@ -12,17 +12,17 @@ const B = (lean: number, stretchY: number, squash: number, pulse: number, convul
 const F = (attention: number, snapRate: FacePose['snapRate'], whisper: number, mouth: number, slack: number): FacePose =>
   ({ attention, snapRate, whisper, mouth, slack });
 
-const CALM: Pose = { body: B(0, 1, 1, 0.6, 0, 0.1), face: F(0.2, 'rare', 1, 0.05, 0), arms: 'grope', visible: true };
-const CHASE: Pose = { body: B(0.55, 1, 1, 1.8, 0, 0.16, 2, 1.4), face: F(1, 'often', 0.3, 0.3, 0), arms: 'crawl', visible: true };
+const CALM: Pose = { body: B(0, 1, 1, 0.6, 0, 0.17), face: F(0.2, 'rare', 1, 0.05, 0), arms: 'grope', visible: true };
+const CHASE: Pose = { body: B(0.55, 1, 1, 1.8, 0, 0.22, 2, 1.4), face: F(1, 'often', 0.3, 0.3, 0), arms: 'crawl', visible: true };
 const HIDDEN: Pose = { ...CALM, arms: 'hang', visible: false };
 
 const TABLE: Record<MState, Pose> = {
   patrol: { ...CALM, arms: 'hang' },
   wait: CALM,
   search: CALM,
-  investigate: { body: B(0.25, 1, 1, 0.8, 0, 0.1), face: F(0.6, 'normal', 0.5, 0.1, 0), arms: 'reach', visible: true },
+  investigate: { body: B(0.25, 1, 1, 0.8, 0, 0.17), face: F(0.6, 'normal', 0.5, 0.1, 0), arms: 'reach', visible: true },
   chase: CHASE,
-  windup: { body: B(-0.15, 1.15, 1.1, 2.2, 0, 0.2, 2.2, 1.8), face: F(1, 'often', 0, 0.8, 0), arms: 'spread', visible: true },
+  windup: { body: B(-0.15, 1.15, 1.1, 2.2, 0, 0.26, 2.2, 1.8), face: F(1, 'often', 0, 0.8, 0), arms: 'spread', visible: true },
   recover: { body: B(0.3, 0.85, 1.05, 0.5, 0, 0.08), face: F(0.3, 'rare', 0.2, 0.2, 0.8), arms: 'limp', visible: true },
   stunned: { body: B(0.1, 0.8, 1.2, 1.0, 1, 0.22, 2.4, 2), face: F(0.4, 'frantic', 0, 0.5, 0.4), arms: 'thrash', visible: true },
   breaking: { body: B(0.45, 1, 1, 1.4, 0.2, 0.14, 2, 1.2), face: F(0.5, 'often', 0, 0.4, 0), arms: 'slam', visible: true },

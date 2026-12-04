@@ -14,7 +14,7 @@ const EYE_Y = 0.035, EYE_X = 0.045, MOUTH_Y = -0.095;
 
 /** A pale, distorted human head facing +z (≈0.13 × 0.2 × 0.14 m), sculpted per seed, with expression morphs. */
 export function makeFaceGeometry(seed: number): THREE.BufferGeometry {
-  const g = new THREE.SphereGeometry(1, 24, 18), pos = g.attributes.position, n = pos.count;
+  const g = new THREE.SphereGeometry(1, 48, 36), pos = g.attributes.position, n = pos.count;
   const r = (k: number) => hash(seed, k, seed * 0.37, 1);
   const lean = (r(1) - 0.5) * 0.3, browBulge = 0.01 + r(2) * 0.02, eyeSkew = (r(3) - 0.5) * 0.02, mouthX = (r(4) - 0.5) * 0.02;
   const colors = new Float32Array(n * 3);
@@ -30,15 +30,17 @@ export function makeFaceGeometry(seed: number): THREE.BufferGeometry {
     z *= 1 - 0.12 * front;
     // sockets, nose and mouth
     const ex = x > 0 ? EYE_X : -EYE_X, ey = EYE_Y + (x > 0 ? eyeSkew : -eyeSkew);
-    const eye = blob(x - ex, y - ey, 0.032, 0.028) * front;
+    const eye = blob(x - ex, y - ey, 0.04, 0.034) * front;
     const nose = blob(x, y + 0.01, 0.015, 0.035) * front;
-    const mouth = blob(x - mouthX, y - MOUTH_Y, 0.042, 0.016) * front;
+    const mouth = blob(x - mouthX, y - MOUTH_Y, 0.05, 0.022) * front;
     z += -0.028 * eye + 0.018 * nose - 0.02 * mouth;
     pos.setXYZ(i, x, y, z);
 
     // pale skin with blotches; sockets and mouth almost black
     const spot = hash(Math.round(x * 60), Math.round(y * 60), Math.round(z * 60), seed);
-    const pale = 0.72 + 0.2 * spot, bruise = spot > 0.8 ? 0.6 : 1, dark = Math.max(eye, mouth) ** 0.6;
+    const pale = 0.58 + 0.16 * spot, bruise = spot > 0.8 ? 0.6 : 1;
+    // sockets, mouth and the back of the skull sink into the dark mass: only the face reads
+    const dark = Math.max(Math.max(eye, mouth) ** 0.6, ss(0.04, -0.05, z));
     colors[i * 3] = (pale * bruise) * (1 - dark) + 0.02 * dark;
     colors[i * 3 + 1] = (pale * 0.9 * bruise * bruise) * (1 - dark) + 0.01 * dark;
     colors[i * 3 + 2] = (pale * 0.8 * bruise * bruise) * (1 - dark) + 0.01 * dark;
@@ -68,5 +70,5 @@ export function makeFaceGeometry(seed: number): THREE.BufferGeometry {
 
 /** Shared material for every face; faint self-glow so they read in the dark. */
 export function makeFaceMaterial(): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0, emissive: 0x1a120c, emissiveIntensity: 0.6 });
+  return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0, emissive: 0x1a120c, emissiveIntensity: 0.45 });
 }

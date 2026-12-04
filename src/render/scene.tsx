@@ -15,7 +15,7 @@ interface Props { game: Game; controls: Controls; audio: AudioEngine; paused: bo
 interface Rig { dyn: Dynamic; mv: MonsterView; fog: FogView; spot: THREE.SpotLight; eye: number; bobT: number; bob: number; shake: number; deathT: number; ended: boolean }
 
 function Scene({ game, controls, audio, paused, onEnd }: Props) {
-  const { scene, camera } = useThree();
+  const { scene, camera, gl } = useThree();
   const rig = useRef<Rig | null>(null);
   useEffect(() => {
     const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex);
@@ -26,12 +26,12 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     scene.add(world.group, dyn.group, mv.group, fog.group, camera);
     controls.yaw = game.player.yaw; controls.pitch = 0;
     rig.current = { dyn, mv, fog, spot, eye: 1.62, bobT: 0, bob: 0, shake: 0, deathT: 0, ended: false };
-    (window as unknown as Record<string, unknown>).__dbg = { game, controls, scene, camera };
+    (window as unknown as Record<string, unknown>).__dbg = { game, controls, scene, camera, gl, rig };
     return () => {
       scene.remove(world.group, dyn.group, mv.group, fog.group, camera); camera.remove(spot, spot.target, near);
       world.dispose(); mv.dispose(); Object.values(tex).forEach((t) => t.dispose()); audio.stopAllLoops(); audio.chaseEnd(0.3); rig.current = null;
     };
-  }, [game, scene, camera, controls, audio]);
+  }, [game, scene, camera, gl, controls, audio]);
 
   useFrame((_, delta) => {
     const r = rig.current; if (!r) return;

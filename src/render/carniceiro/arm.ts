@@ -46,7 +46,7 @@ export function armAngles(mode: ArmMode, t: number, phase: number, speed: number
       return { shoulderX: sx, shoulderZ: 0.3, elbow: -0.4, wrist: 0, curl: 0.85, reach: 1 };
     }
     case 'ceiling': return { shoulderX: -2.9 + 0.1 * Math.sin(t * 0.7 + ph), shoulderZ: 0.4, elbow: -0.3, wrist: 0.2 * Math.sin(t * 1.5 + ph), curl: 0.5 + 0.3 * Math.sin(t * 3 + ph), reach: 1 };
-    case 'closeup': return { shoulderX: -1.5, shoulderZ: 0.5, elbow: -0.1, wrist: -0.2, curl: Math.max(0, 0.6 - t), reach: 1 };
+    case 'closeup': return { shoulderX: -1.25, shoulderZ: 0.95, elbow: -0.7, wrist: -0.3, curl: Math.max(0, 0.6 - t), reach: 1 };
   }
 }
 
@@ -71,7 +71,7 @@ export class Arms {
 
   constructor(private body: Body, count = ARMS, private rnd: () => number = Math.random) {
     const geo = new THREE.CylinderGeometry(1, 0.8, 1, 6);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x6d5f52, roughness: 0.7, metalness: 0, emissive: 0x0d0906 });
+    const mat = new THREE.MeshStandardMaterial({ color: 0x4e443b, roughness: 0.6, metalness: 0, emissive: 0x0a0605 });
     this.mesh = new THREE.InstancedMesh(geo, mat, count * SEGMENTS_PER_ARM);
     this.mesh.frustumCulled = false;
     for (let i = 0; i < count; i++) {
@@ -147,10 +147,10 @@ export class Arms {
       this.mesh.setMatrixAt(i++, _m.multiplyMatrices(joint.matrixWorld, _seg));
     };
     const hide = (n: number) => { for (let k = 0; k < n; k++) this.mesh.setMatrixAt(i++, ZERO); };
-    const fingers = (h: Hand) => { for (let f = 0; f < 5; f++) { put(h.f1[f], L_F1 * FINGER_LEN[f], 0.009, 0.009); put(h.f2[f], L_F2 * FINGER_LEN[f], 0.008, 0.008); } };
+    const fingers = (h: Hand) => { for (let f = 0; f < 5; f++) { put(h.f1[f], L_F1 * FINGER_LEN[f], 0.011, 0.011); put(h.f2[f], L_F2 * FINGER_LEN[f], 0.009, 0.009); } };
     this.arms.forEach((a, n) => {
       if (this.fingersOnly) { hide(3); if (n < 2) fingers(this.gap[n]); else hide(10); return; }
-      put(a.shoulder, L_UP, 0.045, 0.045); put(a.elbow, L_FORE, 0.035, 0.035); put(a.wrist, L_PALM, 0.045, 0.018);
+      put(a.shoulder, L_UP, 0.06, 0.055); put(a.elbow, L_FORE, 0.045, 0.042); put(a.wrist, L_PALM, 0.05, 0.02);
       fingers(a);
     });
     this.mesh.instanceMatrix.needsUpdate = true;
