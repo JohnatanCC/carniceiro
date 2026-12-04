@@ -2,9 +2,10 @@ import { GameMap, buildMap, surface, levelOf, idx, H, B_NONE, B_PALLET, Containe
 import { Nav } from './nav';
 import { rng, Rng } from './rng';
 import { Monster } from './monster';
+import { Hands } from './hands';
 
-export interface Input { mx: number; mz: number; yaw: number; run: boolean; sneak: boolean; interact: boolean; interactPressed: boolean; heal: boolean; skillPressed: boolean }
-export const noInput = (): Input => ({ mx: 0, mz: 0, yaw: 0, run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false });
+export interface Input { mx: number; mz: number; yaw: number; run: boolean; sneak: boolean; interact: boolean; interactPressed: boolean; heal: boolean; skillPressed: boolean; light: boolean }
+export const noInput = (): Input => ({ mx: 0, mz: 0, yaw: 0, run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false });
 export interface GameEvent { type: string; x?: number; y?: number; z?: number; id?: number; kind?: string }
 export interface Action { kind: 'search' | 'heal' | 'lock' | 'exit'; progress: number; target: number }
 export interface Skill { phase: 'warn' | 'run'; t: number; angle: number; zone: number; len: number }
@@ -13,8 +14,10 @@ export interface Vault { fx: number; fz: number; tx: number; tz: number; t: numb
 export interface Player {
   x: number; y: number; z: number; yaw: number; hp: number; keys: number; locks: number; medkit: number;
   action: Action | null; vault: Vault | null; boost: number; invuln: number; moving: boolean; sneaking: boolean; running: boolean;
+  /** seconds left held by A Mão */
+  held: number;
 }
-export interface GameOpts { skillChecks?: boolean }
+export interface GameOpts { skillChecks?: boolean; hands?: boolean }
 export const MAX_HP = 4, KEYS_NEEDED = 3, RADIUS = 0.3;
 export const SEARCH_TIME = 2.5, LOCK_TIME = 1.5, EXIT_TIME = 3, HEAL_TIME = 4;
 const SP_SNEAK = 1.4, SP_WALK = 2.9, SP_RUN = 4.6;
@@ -22,18 +25,20 @@ const SP_SNEAK = 1.4, SP_WALK = 2.9, SP_RUN = 4.6;
 const CORNER_SLIDE = 0.25;
 
 export class Game {
-  map: GameMap; nav: Nav; R: Rng; player: Player; monster: Monster;
+  map: GameMap; nav: Nav; R: Rng; player: Player; monster: Monster; hands: Hands;
   time = 0; status: 'playing' | 'dead' | 'escaped' = 'playing'; events: GameEvent[] = [];
   focus: Focus | null = null; prompt: string | null = null; skill: Skill | null = null;
   message: { text: string; t: number } | null = null;
   private stepAcc = 0; private glassCd = 0; private skillTimer = 0; private actionPause = 0; private opts: Required<GameOpts>;
 
   constructor(seed = 1, opts: GameOpts = {}) {
-    this.opts = { skillChecks: opts.skillChecks ?? true };
+    this.opts = { skillChecks: opts.skillChecks ?? true, hands: opts.hands ?? true };
     this.map = buildMap(seed); this.nav = new Nav(this.map); this.R = rng(seed * 7919 + 13);
     const s = this.map.spawn;
-    this.player = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, hp: MAX_HP, keys: 0, locks: 0, medkit: 0, action: null, vault: null, boost: 0, invuln: 0, moving: false, sneaking: false, running: false };
+    this.player = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, hp: MAX_HP, keys: 0, locks: 0, medkit: 0, action: null, vault: null, boost: 0, invuln: 0, moving: false, sneaking: false, running: false, held: 0 };
     this.monster = new Monster(this);
+    this.hands = new Hands(this, rng(seed * 104729 + 71));
+    if (!this.opts.hands) this.hands.list = [];
   }
   emit(type: string, e: Omit<GameEvent, 'type'> = {}) { this.events.push({ type, ...e }); if (this.events.length > 400) this.events.splice(0, 200); }
   say(text: string) { this.message = { text, t: 3.5 }; }
@@ -44,6 +49,7 @@ export class Game {
     this.time += dt;
     if (this.message && (this.message.t -= dt) <= 0) this.message = null;
     this.updatePlayer(dt, input);
+    if (this.status === 'playing') this.hands.update(dt, input);
     if (this.status === 'playing') this.monster.update(dt);
   }
 
@@ -55,6 +61,10 @@ export class Game {
     const p = this.player;
     p.boost = Math.max(0, p.boost - dt); p.invuln = Math.max(0, p.invuln - dt); this.glassCd = Math.max(0, this.glassCd - dt);
     p.yaw = input.yaw;
+    if (p.held > 0) {
+      p.held = Math.max(0, p.held - dt); p.moving = false; p.running = false;
+      this.focus = null; this.prompt = null; return;
+    }
     if (p.vault) {
       const v = p.vault; v.t += dt; const k = Math.min(1, v.t / v.dur);
       p.x = v.fx + (v.tx - v.fx) * k; p.z = v.fz + (v.tz - v.fz) * k;
@@ -105,6 +115,8 @@ export class Game {
     }
     return false;
   }
+  /** A Mão grabbed the player: no walking for `secs`, any action is dropped. */
+  holdPlayer(secs: number) { const p = this.player; this.cancelAction(); p.held = secs; p.moving = false; p.running = false; }
   private cancelAction() { this.player.action = null; this.skill = null; this.skillTimer = 0; }
 
   private computeFocus() {

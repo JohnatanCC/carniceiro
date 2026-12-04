@@ -47,7 +47,7 @@ export class Controls {
     const inp: Input = {
       mx: d('KeyD', 'ArrowRight') - d('KeyA', 'ArrowLeft'), mz: d('KeyW', 'ArrowUp') - d('KeyS', 'ArrowDown'), yaw: this.yaw,
       run: k.has('ShiftLeft') || k.has('ShiftRight'), sneak: k.has('KeyC'), interact: k.has('KeyE'), interactPressed: this.ePressed,
-      heal: k.has('KeyQ') || k.has('Mouse2'), skillPressed: this.spacePressed,
+      heal: k.has('KeyQ') || k.has('Mouse2'), skillPressed: this.spacePressed, light: this.flashlight,
     };
     this.ePressed = false; this.spacePressed = false;
     return inp;
