@@ -341,13 +341,13 @@ export class Game {
     this.emit('palletBreak', { id: pl.id, x: mid[0] + 0.5, y: pl.level * H, z: mid[1] + 0.5 });
   }
 
-  /** Carniceiro hit = 2 bars; at 2 bars or fewer it is a kill. */
-  damagePlayer(n: number) {
+  /** Carniceiro hit = 2 bars; at 2 bars or fewer it is a kill. `from` is where the attacker stands (the camera is knocked away from it). */
+  damagePlayer(n: number, from?: { x: number; z: number }) {
     const p = this.player;
     if (this.status !== 'playing' || p.invuln > 0) return;
     this.cancelAction(); p.vault = null;
-    if ((n >= 2 && p.hp <= 2) || p.hp - n <= 0) { p.hp = 0; this.status = 'dead'; this.emit('death'); return; }
-    p.hp -= n; p.boost = 1.8; p.invuln = 1.2; this.emit('hit');
+    if ((n >= 2 && p.hp <= 2) || p.hp - n <= 0) { p.hp = 0; this.status = 'dead'; this.emit('death', from && { x: from.x, z: from.z }); return; }
+    p.hp -= n; p.boost = 1.8; p.invuln = 1.2; this.emit('hit', from && { x: from.x, z: from.z });
   }
 }
 

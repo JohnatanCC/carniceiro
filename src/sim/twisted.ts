@@ -147,7 +147,7 @@ export class TwistedPack {
         case 'lunge': {
           const mv = Math.min(e.left, SP_LUNGE * dt);
           const ok = this.step(e, e.lx, e.lz, mv, false); e.left -= mv;
-          if (this.sameLevel(e) && this.dist(e) < HIT_R) { g.damagePlayer(1); g.emit('twistedHit', { id: e.id, x: e.x, y: e.y, z: e.z }); this.set(e, 'recover'); e.left = RECOVER_HIT; break; }
+          if (this.sameLevel(e) && this.dist(e) < HIT_R) { g.damagePlayer(1, e); g.emit('twistedHit', { id: e.id, x: e.x, y: e.y, z: e.z }); this.set(e, 'recover'); e.left = RECOVER_HIT; break; }
           if (!ok || e.left <= 0) { this.set(e, 'recover'); e.left = RECOVER_MISS; }
           break;
         }

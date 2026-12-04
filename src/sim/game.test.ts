@@ -18,6 +18,11 @@ describe('jogador', () => {
     g.damagePlayer(2); expect(g.player.hp).toBe(2); expect(g.status).toBe('playing');
     g.player.invuln = 0; g.damagePlayer(2); expect(g.status).toBe('dead'); expect(g.events.some((e) => e.type === 'death')).toBe(true);
   });
+  it('o golpe e a morte dizem de onde veio o ataque (a câmera é jogada para o lado)', () => {
+    const g = quiet();
+    g.damagePlayer(2, { x: 5, z: -3 }); expect(g.events.find((e) => e.type === 'hit')).toMatchObject({ x: 5, z: -3 });
+    g.player.invuln = 0; g.damagePlayer(2, { x: 1, z: 2 }); expect(g.events.find((e) => e.type === 'death')).toMatchObject({ x: 1, z: 2 });
+  });
   it('com 1 barra o golpe também mata', () => { const g = quiet(); g.player.hp = 1; g.damagePlayer(2); expect(g.status).toBe('dead'); });
   it('cura: 4 s por barra, 1 carga por barra (2→4 em 8 s)', () => {
     const g = quiet(); g.player.hp = 2; g.player.medkit = 4;

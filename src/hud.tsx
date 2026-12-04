@@ -16,7 +16,6 @@ export function Hud({ game }: { game: Game }) {
     <div className="hud">
       <div className="shade" />
       <div className="grain" />
-      <div className={'vignette' + (hurt ? ' hurt' : '')} style={{ opacity: live ? Math.min(1, (hurt ? 0.55 : 0) + p.invuln * 0.7) : game.status === 'dead' ? 0.9 : 0 }} />
       <div className="cross" />
       {game.message && <div className="toast">{game.message.text}</div>}
       <div className="center">

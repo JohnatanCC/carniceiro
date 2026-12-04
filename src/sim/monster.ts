@@ -120,7 +120,7 @@ export class Monster {
         if (!this.checkPallet()) this.moveAlong(dt, SP_LUNGE);
         if (this.t >= 0.4) {
           const hit = this.dist() < 2.0 && this.sameLevel() && g.nav.los({ x: this.x, y: this.y, z: this.z }, p);
-          if (hit) g.damagePlayer(2);
+          if (hit) g.damagePlayer(2, this);
           this.dur = hit ? 2.7 : 1.3; this.set('recover');
         }
         break;
@@ -169,7 +169,7 @@ export class Monster {
       case 'dropping':
         if (this.t >= 0.7) {
           this.onCeiling = false; g.emit('ceilingLeave');
-          if (this.sameLevel() && this.dist() < 2.3) g.damagePlayer(2);
+          if (this.sameLevel() && this.dist() < 2.3) g.damagePlayer(2, this);
           this.startChase(); this.dur = 1.5; this.set('recover');
         }
         break;
@@ -281,7 +281,7 @@ export class Monster {
     g.emit('lockerBurst', { id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5 });
     if (l.locked) { l.locked = false; g.emit('lockBreak', { id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5 }); }
     this.x = l.cx + 0.5 + l.dx; this.z = l.cz + 0.5 + l.dz; this.leaveLocker();
-    g.damagePlayer(2); this.startChase(); this.dur = 2.7; this.set('recover');
+    g.damagePlayer(2, this); this.startChase(); this.dur = 2.7; this.set('recover');
   }
 
   hear(n: Noise) {
