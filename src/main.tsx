@@ -4,6 +4,8 @@ import App from './App';
 import './styles.css';
 
 const Vitrine = lazy(() => import('./vitrine'));
-const showcase = new URLSearchParams(location.search).has('vitrine');
+const VitrineObjetos = lazy(() => import('./vitrineObjetos'));
+const showcase = new URLSearchParams(location.search).get('vitrine');
+const page = showcase === 'objetos' ? <VitrineObjetos /> : showcase !== null ? <Vitrine /> : null;
 
-createRoot(document.getElementById('root')!).render(showcase ? <Suspense fallback={null}><Vitrine /></Suspense> : <App />);
+createRoot(document.getElementById('root')!).render(page ? <Suspense fallback={null}>{page}</Suspense> : <App />);
