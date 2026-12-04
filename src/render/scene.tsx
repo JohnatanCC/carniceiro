@@ -42,7 +42,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     const dt = Math.min(delta, 0.1), p = game.player, m = game.monster;
     if (!paused && game.status === 'playing') {
       const input = controls.read(), n = Math.max(1, Math.ceil(dt / (1 / 60)));
-      for (let k = 0; k < n; k++) { game.update(dt / n, input); input.interactPressed = false; input.skillPressed = false; }
+      for (let k = 0; k < n; k++) { game.update(dt / n, input); input.interactPressed = false; input.skillPressed = false; input.firePressed = false; input.reloadPressed = false; }
     }
     const pos = (e: GameEvent, up = 1): [number, number, number] => [e.x ?? p.x, (e.y ?? p.y) + up, e.z ?? p.z];
     const rnd = (a: number, b: number) => a + Math.random() * (b - a);
