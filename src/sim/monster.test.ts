@@ -96,11 +96,33 @@ describe('Carniceiro', () => {
     const d = Math.hypot(end.x - g.player.x, end.z - g.player.z);
     expect(d).toBeGreaterThan(9); expect(d).toBeLessThan(21); expect(g.nav.los(end, g.player)).toBe(false);
   });
-  it('barricada derrubada: ele quebra em 2,2 s e continua', () => {
-    const g = mk(); const pl = g.map.pallets.find((q) => q.level === 0 && q.alongX)!; const [cx, cz] = pl.cells[0]; // canto noroeste
-    put(g.player, cx + 0.5, 0, cz + 1.4); g.player.yaw = 0; put(g.monster, cx + 0.5, 0, cz - 1.4); g.monster.yaw = 0;
-    g.update(0.05, { ...noInput(), yaw: 0, interact: true, interactPressed: true }); expect(pl.state).toBe('down');
-    tick(g, 6); expect(pl.state).toBe('broken');
+  describe('barricada derrubada (contorna ou quebra)', () => {
+    // canto noroeste: barricada ao longo de X entre o bloco e a parede do pátio; jogador ao sul, Carniceiro ao norte
+    const setup = (seed = 1) => {
+      const g = mk(seed); const pl = g.map.pallets.find((q) => q.level === 0 && q.alongX)!; const [cx, cz] = pl.cells[0];
+      put(g.player, cx + 0.5, 0, cz + 1.4); g.player.yaw = 0; put(g.monster, cx + 0.5, 0, cz - 1.4); g.monster.yaw = 0;
+      g.update(0.05, { ...noInput(), yaw: 0, interact: true, interactPressed: true }); expect(pl.state).toBe('down');
+      return { g, pl, cx, cz };
+    };
+    it('jogador colado do outro lado: ele contorna', () => {
+      const { g, pl } = setup(); let broke = false;
+      tick(g, 3, () => { if (g.monster.state === 'breaking') broke = true; });
+      expect(broke).toBe(false); expect(pl.state).toBe('down'); expect(g.monster.palletRounds.get(pl.id)).toBe(1);
+    });
+    it('depois de 2 voltas na mesma perseguição, quebra em 2,2 s', () => {
+      const { g, pl } = setup(); g.monster.palletRounds.set(pl.id, 2);
+      tick(g, 4); expect(pl.state).toBe('broken');
+    });
+    it('fim da perseguição zera o contador', () => {
+      const { g, pl } = setup(); tick(g, 0.5); expect(g.monster.chasing).toBe(true);
+      g.monster.palletRounds.set(pl.id, 2); at(g.player, M(g, 'longe2')); tick(g, 6);
+      expect(g.monster.chasing).toBe(false); expect(g.monster.palletRounds.size).toBe(0);
+    });
+    it('jogador pula para o lado dele: ele decide de novo', () => {
+      const { g, pl, cx, cz } = setup(); tick(g, 0.6); expect(g.monster.avoidingPallet()).toBe(pl.id);
+      put(g.player, g.monster.x, 0, g.monster.z < cz ? cz - 1.4 : cz + 1.4); put(g.player, cx + 1.5, 0, g.player.z);
+      tick(g, 1); expect(g.monster.avoidingPallet()).toBe(-1);
+    });
   });
   it('partida longa com jogador aleatório não quebra em 6 seeds', () => {
     for (let seed = 1; seed <= 6; seed++) {

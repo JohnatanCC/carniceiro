@@ -47,7 +47,9 @@ export class Nav {
     }
     return -1;
   }
-  findPath(from: P3, to: P3): P3[] | null {
+  /** A* over the grid; cells in `avoid` (one level) are treated as blocked. */
+  findPath(from: P3, to: P3, avoid?: { level: number; cells: [number, number][] }): P3[] | null {
+    const avoided = avoid ? new Set(avoid.cells.map(([x, z]) => avoid.level * N + idx(x, z))) : null;
     const start = this.nearestFree(this.node(from.x, from.z, from.y));
     const rawGoal = this.node(to.x, to.z, to.y);
     const goal = this.nearestFree(rawGoal);
@@ -76,7 +78,7 @@ export class Nav {
           const j = l * N + nc, h2 = nodeH[j];
           if (h2 !== h2 || state[j] || Math.abs(h2 - h) > STEP) continue;
           const cst = this.cost(j);
-          if (cst === Infinity) continue;
+          if (cst === Infinity || avoided?.has(j)) continue;
           const ng = g[i] + (d >= 4 ? 1.414 : 1) + cst;
           if (ng < g[j]) { g[j] = ng; came[j] = i; push(j, ng + heur(j)); }
         }

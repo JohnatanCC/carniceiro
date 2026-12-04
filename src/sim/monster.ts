@@ -1,10 +1,14 @@
-import { H, levelOf, zoneAt, idx, B_PALLET, Locker } from './map';
+import { H, levelOf, zoneAt, idx, B_PALLET, Locker, Pallet } from './map';
 import { P3 } from './nav';
 import type { Game } from './game';
 
 export type MState = 'patrol' | 'wait' | 'investigate' | 'chase' | 'windup' | 'recover' | 'breaking' | 'stunned' | 'search' | 'toLocker' | 'inLocker' | 'exitLocker' | 'ceiling' | 'dropping';
 export interface Noise { x: number; y: number; z: number; radius: number; kind: string }
 export const LOCKER_MAX = 10, LOCKER_FOG = 5, LOCK_DELAY = 2.5, EXIT_BASE = 0.5, CHASE_LOSE = 5, LOCKER_TRIGGER = 3.2;
+/** seconds to break a downed barricade; how long a go-around decision holds */
+const BREAK_TIME = 2.2, AVOID_TIME = 4;
+/** metres of slack in favour of going around: with ~14 m loops an exact tie would almost always mean breaking */
+const AROUND_SLACK = 3;
 const SP_PATROL = 2.3, SP_INVEST = 3.6, SP_CHASE = 5.1, SP_SEARCH = 3.2, SP_LUNGE = 6.2;
 
 export class Monster {
@@ -15,6 +19,9 @@ export class Monster {
   interest: Float32Array; lastVisit: Float32Array;
   private repath = 0; private dur = 0; private spin = 1; private exitAggro = false; private palletId = -1; private stepAcc = 0;
   private lockerAfter = 50; private searchPts: P3[] = [];
+  /** go-arounds per downed barricade in the current chase (after 2 he always breaks it) */
+  palletRounds = new Map<number, number>();
+  private avoidPallet = -1; private avoidT = 0;
 
   constructor(public g: Game) {
     const s = g.map.monsterSpawn;
@@ -33,8 +40,11 @@ export class Monster {
     if (d > 1.5) { const dot = (dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw)) / d; if (dot < (this.chasing ? -0.2 : 0.3)) return false; }
     return this.g.nav.los({ x: this.x, y: this.y, z: this.z }, p);
   }
+  /** Barricade he is currently going around (-1 when none). */
+  avoidingPallet(): number { return this.avoidT > 0 ? this.avoidPallet : -1; }
+  private avoidArg() { const pl = this.avoidT > 0 ? this.g.map.pallets[this.avoidPallet] : undefined; return pl && pl.state === 'down' ? { level: pl.level, cells: pl.cells } : undefined; }
   private goTo(x: number, z: number, y: number): boolean {
-    const path = this.g.nav.findPath({ x: this.x, y: this.y, z: this.z }, { x, y, z });
+    const path = this.g.nav.findPath({ x: this.x, y: this.y, z: this.z }, { x, y, z }, this.avoidArg());
     this.path = path ?? [];
     return path !== null;
   }
@@ -91,6 +101,7 @@ export class Monster {
         break;
       case 'chase': {
         this.lost = this.sees ? 0 : this.lost + dt;
+        this.updateAvoid(dt);
         if (this.lost > CHASE_LOSE) { this.endChase(); this.searchPts = [{ ...this.lastSeen }]; this.set('search'); this.goTo(this.lastSeen.x, this.lastSeen.z, this.lastSeen.y); break; }
         this.repath -= dt;
         if (this.repath <= 0) { this.repath = 0.25; const tgt = this.lost < 1.5 ? p : this.lastSeen; this.goTo(tgt.x, tgt.z, tgt.y); }
@@ -112,7 +123,7 @@ export class Monster {
       case 'recover': if (this.t >= this.dur) { this.repath = 0; this.set('chase'); } break;
       case 'stunned': if (this.t >= this.dur) { this.repath = 0; if (this.chasing) this.set('chase'); else this.startChase(); } break;
       case 'breaking':
-        if (this.t >= 2.2) { const pl = g.map.pallets[this.palletId]; if (pl && pl.state === 'down') g.breakPallet(pl); this.repath = 0; this.set('chase'); }
+        if (this.t >= BREAK_TIME) { const pl = g.map.pallets[this.palletId]; if (pl && pl.state === 'down') g.breakPallet(pl); this.repath = 0; this.set('chase'); }
         break;
       case 'search':
         if (spotted) return this.startChase();
@@ -166,7 +177,20 @@ export class Monster {
     if (!this.chasing) { this.chasing = true; this.g.emit('chaseStart', { x: this.x, y: this.y, z: this.z }); }
     this.lost = 0; this.repath = 0; this.tension = 0; this.set('chase');
   }
-  private endChase() { if (this.chasing) { this.chasing = false; this.g.emit('chaseEnd'); } }
+  private endChase() {
+    this.palletRounds.clear(); this.avoidPallet = -1; this.avoidT = 0;
+    if (this.chasing) { this.chasing = false; this.g.emit('chaseEnd'); }
+  }
+  /** Counts down the go-around; ends it early when the player crosses to his side of that barricade. */
+  private updateAvoid(dt: number) {
+    if (this.avoidT <= 0) return;
+    this.avoidT -= dt;
+    const pl = this.g.map.pallets[this.avoidPallet], p = this.g.player;
+    if (!pl || pl.state !== 'down') { this.avoidT = 0; return; }
+    const [cx, cz] = pl.cells[0];
+    const side = (x: number, z: number) => (pl.alongX ? Math.sign(z - (cz + 0.5)) : Math.sign(x - (cx + 0.5)));
+    if (side(p.x, p.z) === side(this.x, this.z)) { this.avoidT = 0; this.repath = 0; }
+  }
   stun(d: number) { if (this.state === 'inLocker' || this.state === 'exitLocker' || this.state === 'ceiling') return; this.dur = d; this.path = []; this.set('stunned'); this.g.emit('stun', { x: this.x, y: this.y, z: this.z }); }
 
   private checkPallet(): boolean {
@@ -176,10 +200,23 @@ export class Monster {
     if (g.map.block[lvl][idx(cx, cz)] !== B_PALLET) return false;
     const pl = g.map.pallets.find((q) => q.level === lvl && q.state === 'down' && q.cells.some(([a, b]) => a === cx && b === cz));
     if (!pl) return false;
+    if (this.chasing && this.goAround(pl)) return false;
     this.palletId = pl.id; this.set('breaking'); g.emit('palletHit', { x: this.x, y: this.y, z: this.z });
     return true;
   }
 
+  /** Faster to go around the loop than to break it (2.2 s + the direct path)? Then take the loop, at most twice per barricade per chase. */
+  private goAround(pl: Pallet): boolean {
+    const g = this.g, rounds = this.palletRounds.get(pl.id) ?? 0;
+    if (rounds >= 2) return false;
+    const tgt = this.lost < 1.5 ? g.player : this.lastSeen, me = { x: this.x, y: this.y, z: this.z };
+    const around = g.nav.findPath(me, tgt, { level: pl.level, cells: pl.cells });
+    if (!around) return false;
+    const length = (pts: P3[]) => { let d = 0, a: P3 = me; for (const b of pts) { d += Math.hypot(b.x - a.x, b.z - a.z); a = b; } return d; };
+    if (length(around) >= length(this.path) + BREAK_TIME * SP_CHASE + AROUND_SLACK) return false;
+    this.palletRounds.set(pl.id, rounds + 1); this.avoidPallet = pl.id; this.avoidT = AVOID_TIME; this.path = around; this.repath = 0.25;
+    return true;
+  }
   private pickPatrol() {
     const g = this.g, zs = g.map.zones, cur = zoneAt(g.map, this.x, this.z, this.y);
     for (let tries = 0; tries < 6; tries++) {
