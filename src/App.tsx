@@ -4,6 +4,7 @@ import { Controls } from './controls';
 import { AudioEngine } from './audio';
 import { GameCanvas } from './render/scene';
 import { MenuBackground } from './render/menuScene';
+import { MenuMusic } from './menuMusic';
 import { Hud } from './hud';
 
 type Screen = 'menu' | 'playing' | 'paused' | 'dead' | 'escaped';
@@ -49,6 +50,8 @@ export default function App() {
   const controls = useMemo(() => new Controls(), []);
   const audio = useMemo(() => new AudioEngine(), []);
   const [ps2, setPs2] = useState(controls.ps2);
+  const music = useMemo(() => new MenuMusic(), []);
+  const [sound, setSound] = useState(false);
   const ref = useRef<Screen>('menu'); ref.current = screen;
 
   useEffect(() => {
@@ -61,6 +64,15 @@ export default function App() {
     return () => controls.detach();
   }, [controls, audio]);
   useEffect(() => { if (screen !== 'playing') setPs2(controls.ps2); }, [screen, controls]);
+  // menu music: only on the main menu; the browser lets it start on the first click or key press
+  useEffect(() => {
+    if (screen !== 'menu') { music.stop(); return; }
+    const prep = window.setTimeout(() => music.prepare(), 800);
+    if (sound) music.start();
+    const go = () => { music.start(); setSound(true); };
+    window.addEventListener('pointerdown', go); window.addEventListener('keydown', go);
+    return () => { window.clearTimeout(prep); window.removeEventListener('pointerdown', go); window.removeEventListener('keydown', go); };
+  }, [screen, music, sound]);
 
   const start = () => {
     const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e9) + 1;
@@ -79,7 +91,7 @@ export default function App() {
 
   return (
     <div className={'app' + (screen === 'playing' ? '' : ' in-menu')}>
-      {screen === 'menu' && <MenuBackground ps2={ps2} />}
+      {screen === 'menu' && <MenuBackground ps2={ps2} music={music} />}
       {game && screen !== 'menu' && <GameCanvas key={gid} game={game} controls={controls} audio={audio} paused={screen !== 'playing'} onEnd={end} />}
       {game && (screen === 'playing' || screen === 'paused') && <Hud game={game} />}
       {screen === 'menu' && (
@@ -100,7 +112,7 @@ export default function App() {
               <MenuList items={[{ label: 'VOLTAR', act: () => setPanel('none') }]} />
             </div>
           )}
-          <footer className="ps2-foot">↑↓ ESCOLHER · ENTER CONFIRMAR</footer>
+          <footer className="ps2-foot">{sound ? '' : 'CLIQUE OU APERTE UMA TECLA PARA O SOM · '}↑↓ ESCOLHER · ENTER CONFIRMAR</footer>
         </div>
       )}
       {screen === 'paused' && (
