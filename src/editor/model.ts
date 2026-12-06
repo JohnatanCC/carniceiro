@@ -1,0 +1,322 @@
+import { W, idx, type Ramp, type ZoneKind } from '../sim/map';
+import { parseLayout, type LayoutDef, type ZoneDef } from '../sim/layout';
+import { ESCOLA } from '../sim/layoutData';
+
+/**
+ * A map being edited. It is the game's cell grid (2 floors of W×W, see layoutData.ts for the characters) plus what
+ * the editor adds: the lot size, a finish per cell, names for the rooms, and the start/exit/Carniceiro markers.
+ * Every operation returns a new map, so undo is a stack of snapshots.
+ */
+export interface RegionMeta { level: number; x: number; z: number; name: string; kind: ZoneKind; type: string }
+export interface EditMap {
+  v: 1; name: string;
+  /** lot side in cells (cells outside stay solid ground) and number of floors */
+  size: number; floors: 1 | 2;
+  grid: [string[], string[]];
+  /** finish id per cell, ' ' = default (finishes.ts) */
+  paint: [string[], string[]];
+  ramps: Ramp[];
+  regions: RegionMeta[];
+  /** "level,x,z" → lamp power */
+  lampPower: Record<string, number>;
+  spawn: { x: number; z: number; yaw: number } | null;
+  monster: { level: number; x: number; z: number } | null;
+  /** wall cell of the ground floor that holds the exit door */
+  exit: { cx: number; cz: number } | null;
+}
+export type Cell = [x: number, z: number];
+
+const SOLIDISH = new Set(['#', '~', 'D', 'W']);
+/** characters that need floor under them (furniture, interactive objects, lamps, decor) */
+export const FLOOR_ITEMS = new Set(['L', 'c', 'C', 'R', 'g', '*', '+', 'k', 't', 's', 'b', 'B', 'p', 'o', 'f', 'y', 'x', 'h', 'a', 'q', 'z', 'n', 'v', 'e', 'i']);
+/** characters that go in a wall */
+export const WALL_ITEMS = new Set(['D', 'W']);
+const DIRS: Cell[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const row = (ch: string) => ch.repeat(W);
+
+export function blankMap(name: string, size: number, floors: 1 | 2): EditMap {
+  return {
+    v: 1, name, size: Math.min(W, size), floors,
+    grid: [Array.from({ length: W }, () => row('#')), Array.from({ length: W }, () => row('#'))],
+    paint: [Array.from({ length: W }, () => row(' ')), Array.from({ length: W }, () => row(' '))],
+    ramps: [], regions: [], lampPower: {}, spawn: null, monster: null, exit: null,
+  };
+}
+/** The school as a starting point: 'walls' keeps walls, doors, windows and stairs; 'full' keeps everything. */
+export function fromSchool(mode: 'walls' | 'full', name = mode === 'full' ? 'Escola — cópia' : 'Escola — planta'): EditMap {
+  const keep = (c: string) => (mode === 'full' || c === '#' || c === '~' || c === 'D' || c === 'W' || c === '^' ? c : '.');
+  const grid = ESCOLA.floors.map((rows) => rows.map((r) => [...r].map(keep).join(''))) as [string[], string[]];
+  const regions: RegionMeta[] = ESCOLA.zones.map((z) => {
+    // anchor each named zone on one of its open cells
+    for (let cz = z.z0; cz <= z.z1; cz++) for (let cx = z.x0; cx <= z.x1; cx++) if (!SOLIDISH.has(grid[z.level][cz][cx])) return { level: z.level, x: cx, z: cz, name: z.name, kind: z.kind, type: z.type };
+    return null;
+  }).filter((r): r is RegionMeta => r !== null);
+  const lampPower = mode === 'full' ? { ...ESCOLA.lampPower } : {};
+  return {
+    ...blankMap(name, W, 2), grid, ramps: ESCOLA.ramps.map((r) => ({ ...r })), regions, lampPower,
+    spawn: { x: Math.floor(ESCOLA.spawn.x), z: Math.floor(ESCOLA.spawn.z), yaw: ESCOLA.spawn.yaw },
+    monster: { level: ESCOLA.monsterSpawn.level, x: Math.floor(ESCOLA.monsterSpawn.x), z: Math.floor(ESCOLA.monsterSpawn.z) },
+    exit: { cx: ESCOLA.exit.cx, cz: ESCOLA.exit.cz },
+  };
+}
+
+export const cell = (m: EditMap, level: number, x: number, z: number): string => (x < 0 || z < 0 || x >= W || z >= W ? '#' : m.grid[level][z][x]);
+export const inLot = (m: EditMap, x: number, z: number) => x >= 0 && z >= 0 && x < m.size && z < m.size;
+const isFloor = (c: string) => !SOLIDISH.has(c) && c !== '^';
+
+/** Writes characters into one layer ('grid' or 'paint'); copies only the touched rows. */
+function write(m: EditMap, layer: 'grid' | 'paint', level: number, cells: Cell[], ch: string | ((old: string, x: number, z: number) => string | null)): EditMap {
+  const rows = [...m[layer][level]], byRow = new Map<number, string[]>();
+  let changed = false;
+  for (const [x, z] of cells) {
+    if (!inLot(m, x, z)) continue;
+    const r = byRow.get(z) ?? [...rows[z]];
+    const next = typeof ch === 'string' ? ch : ch(r[x], x, z);
+    if (next === null || next === r[x]) continue;
+    r[x] = next; byRow.set(z, r); changed = true;
+  }
+  if (!changed) return m;
+  for (const [z, r] of byRow) rows[z] = r.join('');
+  const both = [...m[layer]] as [string[], string[]]; both[level] = rows;
+  return { ...m, [layer]: both };
+}
+
+export function rectCells(a: Cell, b: Cell): Cell[] {
+  const out: Cell[] = [];
+  for (let z = Math.min(a[1], b[1]); z <= Math.max(a[1], b[1]); z++) for (let x = Math.min(a[0], b[0]); x <= Math.max(a[0], b[0]); x++) out.push([x, z]);
+  return out;
+}
+/** Straight wall line from a along its longer axis. */
+export function lineCells(a: Cell, b: Cell): Cell[] {
+  const horiz = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
+  return horiz ? rectCells(a, [b[0], a[1]]) : rectCells(a, [a[0], b[1]]);
+}
+const clampCell = (m: EditMap, [x, z]: Cell): Cell => [Math.max(0, Math.min(m.size - 1, x)), Math.max(0, Math.min(m.size - 1, z))];
+export function roomOutline(m: EditMap, a: Cell, b: Cell): { wall: Cell[]; inside: Cell[] } {
+  const [x0, z0] = clampCell(m, [Math.min(a[0], b[0]), Math.min(a[1], b[1])]), [x1, z1] = clampCell(m, [Math.max(a[0], b[0]), Math.max(a[1], b[1])]);
+  const wall: Cell[] = [], inside: Cell[] = [];
+  for (const c of rectCells([x0, z0], [x1, z1])) (c[0] === x0 || c[0] === x1 || c[1] === z0 || c[1] === z1 ? wall : inside).push(c);
+  return { wall, inside };
+}
+
+// ── walls and floors ──
+export const drawWall = (m: EditMap, level: number, a: Cell, b: Cell) => clearMarkers(write(m, 'grid', level, lineCells(a, b), (old) => (old === '^' ? null : '#')), level);
+export function drawRoom(m: EditMap, level: number, a: Cell, b: Cell): EditMap {
+  const { wall, inside } = roomOutline(m, a, b);
+  let out = write(m, 'grid', level, wall, (old) => (old === '^' ? null : '#'));
+  out = write(out, 'grid', level, inside, (old) => (old === '#' || old === '~' ? '.' : null));
+  return clearMarkers(out, level);
+}
+export const eraseWalls = (m: EditMap, level: number, cells: Cell[]) => write(m, 'grid', level, cells, (old) => (old === '#' || old === 'D' || old === 'W' ? '.' : null));
+export const paintWalls = (m: EditMap, level: number, cells: Cell[], id: string) => write(m, 'paint', level, cells.filter(([x, z]) => cell(m, level, x, z) === '#'), id);
+export const paintFloor = (m: EditMap, level: number, cells: Cell[], id: string) => write(m, 'paint', level, cells.filter(([x, z]) => isFloor(cell(m, level, x, z))), id);
+export function fillRegion(m: EditMap, level: number, x: number, z: number, id: string): EditMap {
+  const r = detectRegions(m, level).find((g) => g.cells.includes(idx(x, z)));
+  return r ? paintFloor(m, level, r.cells.map((i) => [i % W, Math.floor(i / W)] as Cell), id) : m;
+}
+export const removeFloor = (m: EditMap, level: number, cells: Cell[]) => clearMarkers(write(m, 'grid', level, cells, (old) => (old === '^' ? null : '#')), level);
+
+/** Drops markers that no longer stand on a valid cell. */
+function clearMarkers(m: EditMap, level: number): EditMap {
+  let out = m;
+  if (level === 0 && m.spawn && !isFloor(cell(m, 0, m.spawn.x, m.spawn.z))) out = { ...out, spawn: null };
+  if (m.monster && m.monster.level === level && !isFloor(cell(m, level, m.monster.x, m.monster.z))) out = { ...out, monster: null };
+  if (level === 0 && m.exit && exitFront(m, m.exit.cx, m.exit.cz) === null) out = { ...out, exit: null };
+  return out;
+}
+
+// ── objects ──
+export interface PlaceOpts { alongX?: boolean; rise?: 1 | -1 }
+export const RAMP_LEN = 8, RAMP_W = 2;
+export function rampCells(x: number, z: number): Cell[] { return rectCells([x, z], [x + RAMP_LEN - 1, z + RAMP_W - 1]); }
+export function canPlace(m: EditMap, level: number, x: number, z: number, ch: string, o: PlaceOpts = {}): boolean {
+  if (!inLot(m, x, z)) return false;
+  const c = cell(m, level, x, z);
+  if (WALL_ITEMS.has(ch)) return c === '#' || WALL_ITEMS.has(c);
+  if (ch === 'P') { const [ox, oz] = o.alongX === false ? [0, 1] : [1, 0]; return isFloor(c) && inLot(m, x + ox, z + oz) && isFloor(cell(m, level, x + ox, z + oz)); }
+  if (ch === '^') return m.floors === 2 && rampCells(x, z).every(([cx, cz]) => inLot(m, cx, cz) && isFloor(cell(m, 0, cx, cz)));
+  if (ch === '~') return level === 1 && (isFloor(c) || c === '#');
+  return isFloor(c);
+}
+export function place(m: EditMap, level: number, x: number, z: number, ch: string, o: PlaceOpts = {}): EditMap {
+  if (!canPlace(m, level, x, z, ch, o)) return m;
+  if (ch === 'P') { const [ox, oz] = o.alongX === false ? [0, 1] : [1, 0]; return write(m, 'grid', level, [[x, z], [x + ox, z + oz]], 'P'); }
+  if (ch === '^') {
+    const cells = rampCells(x, z), z1 = z + RAMP_W - 1;
+    const openRow = (rz: number) => cells.filter(([cx]) => isFloor(cell(m, 0, cx, rz))).length;
+    const closeZ = openRow(z - 1) > openRow(z1 + 1) ? z : z1 + 1;
+    let out = write(write(m, 'grid', 0, cells, '^'), 'grid', 1, cells, '^');
+    out = { ...out, ramps: [...out.ramps, { x0: x, z0: z, x1: x + RAMP_LEN - 1, z1, rise: o.rise ?? 1, closeZ }] };
+    return out;
+  }
+  if (ch === '*' || ch === '+' || ch === 'y') return write(m, 'grid', level, [[x, z]], ch);
+  return clearMarkers(write(m, 'grid', level, [[x, z]], ch), level);
+}
+export function rampAt(m: EditMap, x: number, z: number): number { return m.ramps.findIndex((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1); }
+/** Removes what stands on the cell: an object (floor stays), a stairway (whole), a marker. Walls stay (Paredes tab). */
+export function erase(m: EditMap, level: number, x: number, z: number): EditMap {
+  const r = rampAt(m, x, z);
+  if (r >= 0) {
+    const ramp = m.ramps[r], cells = rectCells([ramp.x0, ramp.z0], [ramp.x1, ramp.z1]);
+    const out = write(write(m, 'grid', 0, cells, '.'), 'grid', 1, cells, '.');
+    return { ...out, ramps: m.ramps.filter((_, k) => k !== r) };
+  }
+  if (level === 0 && m.spawn && m.spawn.x === x && m.spawn.z === z) return { ...m, spawn: null };
+  if (m.monster && m.monster.level === level && m.monster.x === x && m.monster.z === z) return { ...m, monster: null };
+  if (level === 0 && m.exit && m.exit.cx === x && m.exit.cz === z) return { ...m, exit: null };
+  const c = cell(m, level, x, z);
+  if (c === 'D' || c === 'W') return write(m, 'grid', level, [[x, z]], '#');
+  if (c === 'P') {
+    // the whole barricade
+    const cells: Cell[] = [[x, z], ...DIRS.map(([dx, dz]) => [x + dx, z + dz] as Cell).filter(([cx, cz]) => cell(m, level, cx, cz) === 'P')];
+    return write(m, 'grid', level, cells, '.');
+  }
+  if (c === '~' || FLOOR_ITEMS.has(c)) {
+    const lp = { ...m.lampPower }; delete lp[`${level},${x},${z}`];
+    return { ...write(m, 'grid', level, [[x, z]], '.'), lampPower: lp };
+  }
+  return m;
+}
+export const setSpawn = (m: EditMap, x: number, z: number, yaw = m.spawn?.yaw ?? 0): EditMap => (inLot(m, x, z) && isFloor(cell(m, 0, x, z)) ? { ...m, spawn: { x, z, yaw } } : m);
+export const setMonster = (m: EditMap, level: number, x: number, z: number): EditMap => (inLot(m, x, z) && isFloor(cell(m, level, x, z)) ? { ...m, monster: { level, x, z } } : m);
+/** The floor cell in front of an exit placed on wall cell (cx, cz), or null when there is no single one. */
+export function exitFront(m: EditMap, cx: number, cz: number): Cell | null {
+  if (cell(m, 0, cx, cz) !== '#') return null;
+  const fronts = DIRS.map(([dx, dz]) => [cx + dx, cz + dz] as Cell).filter(([x, z]) => isFloor(cell(m, 0, x, z)));
+  return fronts.length === 1 ? fronts[0] : null;
+}
+export const setExit = (m: EditMap, cx: number, cz: number): EditMap => (inLot(m, cx, cz) && exitFront(m, cx, cz) ? { ...m, exit: { cx, cz } } : m);
+export const setLampPower = (m: EditMap, level: number, x: number, z: number, power: number): EditMap => ({ ...m, lampPower: { ...m.lampPower, [`${level},${x},${z}`]: power } });
+
+// ── rooms ──
+export interface Region { id: number; level: number; cells: number[]; x0: number; z0: number; x1: number; z1: number; name: string; kind: ZoneKind; type: string; meta: RegionMeta | null }
+export const ROOM_TYPES: [string, string][] = [['class', 'Sala de aula'], ['office', 'Sala dos professores'], ['hall', 'Salão'], ['library', 'Biblioteca'], ['lab', 'Laboratório'], ['music', 'Sala de música'], ['locker', 'Vestiário'], ['infirmary', 'Enfermaria'], ['reception', 'Recepção'], ['lobby', 'Saguão']];
+export const KIND_NAMES: Record<ZoneKind, string> = { room: 'Sala', corridor: 'Corredor', yard: 'Pátio', stairs: 'Escada' };
+
+/** Rooms as the player sees them: open cells joined up to walls, doorways and windows. */
+export function detectRegions(m: EditMap, level: number): Region[] {
+  const seen = new Uint8Array(W * W), out: Region[] = [], count: Record<string, number> = {};
+  for (let z0 = 0; z0 < m.size; z0++) for (let x0 = 0; x0 < m.size; x0++) {
+    if (seen[idx(x0, z0)] || !openForRegion(m, level, x0, z0)) continue;
+    const cells: number[] = [], stack: Cell[] = [[x0, z0]];
+    seen[idx(x0, z0)] = 1;
+    let bx0 = x0, bz0 = z0, bx1 = x0, bz1 = z0, ramp = false, sky = 0;
+    while (stack.length) {
+      const [x, z] = stack.pop()!; cells.push(idx(x, z));
+      bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); bz0 = Math.min(bz0, z); bz1 = Math.max(bz1, z);
+      if (cell(m, level, x, z) === '^') ramp = true;
+      if (level === 0 && m.floors === 2 && cell(m, 1, x, z) === '~') sky++;
+      for (const [dx, dz] of DIRS) {
+        const nx = x + dx, nz = z + dz;
+        if (!inLot(m, nx, nz) || seen[idx(nx, nz)] || !openForRegion(m, level, nx, nz)) continue;
+        seen[idx(nx, nz)] = 1; stack.push([nx, nz]);
+      }
+    }
+    cells.sort((a, b) => a - b);
+    const meta = m.regions.find((r) => r.level === level && cells.includes(idx(r.x, r.z))) ?? null;
+    const w = bx1 - bx0 + 1, h = bz1 - bz0 + 1;
+    // long and thin, or a ring/L of passages, reads as a corridor
+    const thin = Math.min(w, h) <= 4 && Math.max(w, h) >= 3 * Math.min(w, h);
+    const auto: ZoneKind = ramp ? 'stairs' : sky > cells.length * 0.6 ? 'yard' : thin || cells.length < w * h * 0.5 ? 'corridor' : 'room';
+    const kind = meta?.kind ?? auto;
+    count[kind] = (count[kind] ?? 0) + 1;
+    const name = meta?.name ?? (kind === 'yard' && count[kind] === 1 ? 'Pátio' : `${KIND_NAMES[kind]} ${count[kind]}`);
+    const type = meta?.type ?? (kind === 'room' ? 'class' : kind);
+    out.push({ id: out.length, level, cells, x0: bx0, z0: bz0, x1: bx1, z1: bz1, name, kind, type, meta });
+  }
+  return out;
+}
+function openForRegion(m: EditMap, level: number, x: number, z: number): boolean {
+  const c = cell(m, level, x, z);
+  return !SOLIDISH.has(c);
+}
+export function setRegionMeta(m: EditMap, r: Region, patch: Partial<Pick<RegionMeta, 'name' | 'kind' | 'type'>>): EditMap {
+  const anchor = r.meta ?? { level: r.level, x: r.cells[0] % W, z: Math.floor(r.cells[0] / W), name: r.name, kind: r.kind, type: r.type };
+  const next = { ...anchor, ...patch };
+  if (patch.kind && !patch.type) next.type = patch.kind === 'room' ? (ROOM_TYPES.some(([t]) => t === anchor.type) ? anchor.type : 'class') : patch.kind;
+  const others = m.regions.filter((g) => !(g.level === r.level && r.cells.includes(idx(g.x, g.z))));
+  return { ...m, regions: [...others, next] };
+}
+
+// ── to the game ──
+export function toLayout(m: EditMap): LayoutDef {
+  const levels = m.floors === 2 ? [0, 1] : [0];
+  const zones: ZoneDef[] = levels.flatMap((level) => detectRegions(m, level).map((r) => ({ level, name: r.name, kind: r.kind, type: r.type, x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1, cells: r.cells })));
+  const front = m.exit ? exitFront(m, m.exit.cx, m.exit.cz) : null;
+  const sp = m.spawn ?? { x: 1, z: 1, yaw: 0 }, mo = m.monster ?? { level: 0, x: 1, z: 1 };
+  return {
+    floors: [m.grid[0], m.floors === 2 ? m.grid[1] : Array.from({ length: W }, () => row('#'))],
+    paint: [m.paint[0], m.paint[1]],
+    zones, ramps: m.ramps.map((r) => ({ ...r })), marks: {}, lampPower: { ...m.lampPower },
+    spawn: { x: sp.x + 0.5, z: sp.z + 0.5, yaw: sp.yaw },
+    monsterSpawn: { level: mo.level, x: mo.x + 0.5, z: mo.z + 0.5 },
+    exit: m.exit && front ? { x: front[0] + 0.5, z: front[1] + 0.5, cx: m.exit.cx, cz: m.exit.cz } : { x: 1.5, z: 1.5, cx: 1, cz: 0 },
+  };
+}
+
+export interface Problem { level: 'erro' | 'aviso'; msg: string; at?: { level: number; x: number; z: number } }
+const WALKABLE_BLOCKERS = new Set(['L', 'c', 'C', 'R', 'k', 't', 's', 'b', 'B', 'p', 'o', 'f', 'y', 'x', 'h', 'a', 'q', 'z', 'n', 'v', 'e', 'i']);
+/** What the TESTAR button checks: the markers, 3 key containers, objects the game can build, and that it is all reachable. */
+export function validate(m: EditMap): Problem[] {
+  const out: Problem[] = [];
+  if (!m.spawn) out.push({ level: 'erro', msg: 'Falta o ponto de início do jogador (aba Jogo).' });
+  if (!m.exit) out.push({ level: 'erro', msg: 'Falta a saída: ponha numa parede do térreo com chão de um lado (aba Jogo).' });
+  if (!m.monster) out.push({ level: 'erro', msg: 'Falta o ponto de partida do Carniceiro (aba Jogo).' });
+  const levels = m.floors === 2 ? [0, 1] : [0];
+  const containers: { level: number; x: number; z: number }[] = [];
+  let lockers = 0;
+  for (const level of levels) for (let z = 0; z < m.size; z++) for (let x = 0; x < m.size; x++) {
+    const c = cell(m, level, x, z);
+    if (c === 'c' || c === 'C') containers.push({ level, x, z });
+    if (c === 'L') lockers++;
+  }
+  if (containers.length < 3) out.push({ level: 'erro', msg: `Faltam gavetas ou armários de busca para as 3 chaves: há ${containers.length} de 3 (aba Interativos).` });
+  if (!lockers) out.push({ level: 'aviso', msg: 'Nenhum armário do Carniceiro: ele não terá onde se esconder, nem você.' });
+  const problems: string[] = [];
+  parseLayout(toLayout(m), problems);
+  for (const p of problems) {
+    const g = /andar (\d+), linha (\d+), coluna (\d+)/.exec(p);
+    out.push({ level: 'erro', msg: p.replace(/^layout: /, '').replace(/^./, (s) => s.toUpperCase()) + '.', at: g ? { level: +g[1], x: +g[3], z: +g[2] } : undefined });
+  }
+  if (m.spawn) {
+    const reach = reachable(m);
+    const at = (level: number, x: number, z: number) => reach[level][idx(x, z)] === 1;
+    const near = (level: number, x: number, z: number) => DIRS.some(([dx, dz]) => at(level, x + dx, z + dz));
+    const front = m.exit && exitFront(m, m.exit.cx, m.exit.cz);
+    if (front && !at(0, front[0], front[1])) out.push({ level: 'erro', msg: 'A saída não se alcança a partir do início.', at: { level: 0, x: m.exit!.cx, z: m.exit!.cz } });
+    const ok = containers.filter((c) => near(c.level, c.x, c.z)).length;
+    if (containers.length >= 3 && ok < 3) out.push({ level: 'erro', msg: `Só ${ok} gavetas/armários de busca se alcançam do início; as 3 chaves precisam de 3.` });
+    if (m.monster && !at(m.monster.level, m.monster.x, m.monster.z)) out.push({ level: 'aviso', msg: 'O Carniceiro começa num lugar que não se liga ao início.', at: { ...m.monster } });
+  }
+  return out;
+}
+/** Cells the player can walk to from the start (doorways, windows and barricades pass; stairs join the floors). */
+export function reachable(m: EditMap): [Uint8Array, Uint8Array] {
+  const r: [Uint8Array, Uint8Array] = [new Uint8Array(W * W), new Uint8Array(W * W)];
+  if (!m.spawn) return r;
+  const walk = (level: number, x: number, z: number) => {
+    if (!inLot(m, x, z) || (level === 1 && m.floors === 1)) return false;
+    const c = cell(m, level, x, z);
+    return c !== '#' && c !== '~' && !WALKABLE_BLOCKERS.has(c);
+  };
+  const stack: [number, number, number][] = [[0, m.spawn.x, m.spawn.z]];
+  r[0][idx(m.spawn.x, m.spawn.z)] = 1;
+  while (stack.length) {
+    const [level, x, z] = stack.pop()!;
+    const next: [number, number, number][] = DIRS.map(([dx, dz]) => [level, x + dx, z + dz]);
+    if (cell(m, level, x, z) === '^') next.push([1 - level, x, z]);
+    for (const [l, nx, nz] of next) if (walk(l, nx, nz) && !r[l][idx(nx, nz)]) { r[l][idx(nx, nz)] = 1; stack.push([l, nx, nz]); }
+  }
+  return r;
+}
+
+/** Undo/redo as a stack of map snapshots. */
+export class History {
+  private past: EditMap[] = []; private future: EditMap[] = [];
+  constructor(public now: EditMap, private limit = 200) {}
+  push(next: EditMap) { if (next === this.now) return; this.past.push(this.now); if (this.past.length > this.limit) this.past.shift(); this.now = next; this.future = []; }
+  undo() { const p = this.past.pop(); if (p) { this.future.push(this.now); this.now = p; } }
+  redo() { const f = this.future.pop(); if (f) { this.past.push(this.now); this.now = f; } }
+  get canUndo() { return this.past.length > 0; }
+  get canRedo() { return this.future.length > 0; }
+}
