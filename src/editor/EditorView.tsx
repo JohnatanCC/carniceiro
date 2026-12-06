@@ -8,6 +8,7 @@ import { buildWorld } from '../render/world';
 import { Dynamic, type GameLike } from '../render/objects';
 import type { LightFn } from '../render/builder';
 import { toLayout, exitFront, type EditMap, type Cell } from './model';
+import { wallFinish, DEFAULT_WALL } from '../sim/finishes';
 
 export type WallMode = 'alta' | 'cortada' | 'baixa';
 export const WALL_H: Record<WallMode, number> = { alta: H, cortada: 1.15, baixa: 0.14 };
@@ -138,6 +139,7 @@ function Scene(p: ViewProps) {
     <>
       <primitive object={built.group} />
       <Ground size={p.map.size} y={y0} />
+      <WallCaps map={p.map} level={p.level} y={y0 + Math.min(WALL_H[p.wallMode], H - 0.06)} tex={tex} />
       {p.grid && <Grid size={p.map.size} y={y0} />}
       <Rulers size={p.map.size} y={y0} hover={p.hover} />
       {p.measure && <Label text={p.measure.text} x={p.measure.at[0] + 1} y={y0 + 0.6} z={p.measure.at[1] + 1} color="#f4ecdd" bg="rgba(158,28,22,0.92)" h={18} ox={10} oz={10} />}
@@ -169,6 +171,35 @@ function Ground({ size, y }: { size: number; y: number }) {
       <lineSegments geometry={border} position={[0, y + 0.014, 0]}><lineBasicMaterial color="#6b625a" /></lineSegments>
     </group>
   );
+}
+
+/** The cut leaves walls hollow; a lid on every wall cell at the cut height, in that wall's own finish, so walls read as solid from above. */
+function WallCaps({ map, level, y, tex }: { map: EditMap; level: number; y: number; tex: Textures }) {
+  const parts = useMemo(() => {
+    const by = new Map<string, number[][]>(), n = map.size;
+    const solid = (x: number, z: number) => x < 0 || z < 0 || x >= n || z >= n || map.grid[level][z][x] === '#';
+    for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+      if (map.grid[level][z][x] !== '#') continue;
+      // cells inside a thick block of wall are drawn darker, so the wall edges still read
+      const inner = solid(x - 1, z) && solid(x + 1, z) && solid(x, z - 1) && solid(x, z + 1) && solid(x - 1, z - 1) && solid(x + 1, z + 1) && solid(x - 1, z + 1) && solid(x + 1, z - 1);
+      const id = (map.paint[level][z][x] === ' ' ? DEFAULT_WALL : map.paint[level][z][x]) + (inner ? ':in' : '');
+      let a = by.get(id); if (!a) by.set(id, a = [[], []]);
+      a[0].push(x, 0, z, x, 0, z + 1, x + 1, 0, z + 1, x, 0, z, x + 1, 0, z + 1, x + 1, 0, z);
+      a[1].push(x / 2, z / 2, x / 2, (z + 1) / 2, (x + 1) / 2, (z + 1) / 2, x / 2, z / 2, (x + 1) / 2, (z + 1) / 2, (x + 1) / 2, z / 2);
+    }
+    return [...by].map(([id, [pos, uv]]) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      const fin = wallFinish(id.split(':')[0]), inner = id.endsWith(':in');
+      // the half-wall texture laid flat would be stripes: its top is plain plaster, so the lid is plaster of that colour
+      const base = fin.base === 'wall' ? 'ceil' : fin.base, tint = fin.base === 'wall' ? (fin.tint === 0xffffff ? 0xb9b39c : fin.tint) : fin.tint;
+      // darker than the faces, so the top of a wall stands apart from the floor next to it
+      const mat = new THREE.MeshBasicMaterial({ map: tex[base], color: new THREE.Color(tint).multiplyScalar(inner ? 0.3 : 0.74) });
+      return { id, g, mat };
+    });
+  }, [map, level, tex]);
+  useEffect(() => () => parts.forEach((p) => { p.g.dispose(); p.mat.dispose(); }), [parts]);
+  return <group position={[0, y, 0]}>{parts.map((p) => <mesh key={p.id} geometry={p.g} material={p.mat} />)}</group>;
 }
 
 const lines = (pts: number[]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); return g; };
