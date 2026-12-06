@@ -27,7 +27,7 @@ function seesLamp(map: GameMap, lvl: number, ax: number, az: number, bx: number,
 }
 /** Static lamp light at a point: distance falloff, facing, and wall occlusion on the grid. */
 export function makeLight(map: GameMap): LightFn {
-  const yardId = map.zones.find((z) => z.kind === 'yard')!.id;
+  const yardId = map.zones.find((z) => z.kind === 'yard')?.id ?? -2;
   return (x, y, z, nx, ny, nz) => {
     const lvl = y >= H - 0.06 ? 1 : 0;
     let r = 0.016, g = 0.017, b = 0.02;

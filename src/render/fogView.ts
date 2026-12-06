@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameMap, H, isOpen, levelOf } from '../sim/map';
+import { GameMap, H, W, isOpen, levelOf } from '../sim/map';
 import type { LightFn } from './builder';
 import type { Textures } from './textures';
 
@@ -18,7 +18,7 @@ export class FogView {
     for (let k = 0; k < 6; k++) {
       const a = Math.random() * 6.283, r = 3 + Math.random() * 10, x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r;
       if (!isOpen(this.map, lvl, Math.floor(x), Math.floor(z))) continue;
-      const y = lvl * H + 0.4 + Math.random() * 1.8, L = this.light(x, y, z, 0, 1, 0), yard = this.map.cells[1][Math.floor(x) + Math.floor(z) * 46] === 2;
+      const y = lvl * H + 0.4 + Math.random() * 1.8, L = this.light(x, y, z, 0, 1, 0), yard = this.map.cells[1][Math.floor(x) + Math.floor(z) * W] === 2;
       f.sp.position.set(x, y, z); f.sp.scale.setScalar((yard ? 5 : 3) + Math.random() * 3);
       f.base = Math.min(0.5, 0.05 + (L[0] + L[1] + L[2]) * 0.22) * (yard ? 1.6 : 1); f.vx = (Math.random() - 0.5) * 0.25; f.vz = (Math.random() - 0.5) * 0.25; f.life = 0; f.sp.visible = true;
       return;

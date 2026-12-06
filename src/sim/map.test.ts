@@ -5,7 +5,7 @@ import { ESCOLA } from './layoutData';
 import { Nav, P3 } from './nav';
 import { rng } from './rng';
 
-const build = (seed: number): GameMap => { const m = parseLayout(ESCOLA); assignLoot(m, rng(seed), ESCOLA.infirmaryMedkit); return m; };
+const build = (seed: number): GameMap => { const m = parseLayout(ESCOLA); assignLoot(m, rng(seed), ESCOLA.infirmaryMedkit!); return m; };
 const len = (p: P3[] | null, from: P3) => { if (!p) return Infinity; let d = 0, a = from; for (const b of p) { d += Math.hypot(b.x - a.x, b.z - a.z); a = b; } return d; };
 
 describe('escola nova', () => {

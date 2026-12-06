@@ -1,5 +1,6 @@
 import { GameMap, buildMap, surface, levelOf, idx, H, STEP, FLOOR, B_NONE, B_PALLET, Container, Locker, Pallet, WindowV } from './map';
 import { Nav } from './nav';
+import type { LayoutDef } from './layout';
 import { rng, Rng } from './rng';
 import { Monster } from './monster';
 import { Hands } from './hands';
@@ -18,7 +19,11 @@ export interface Player {
   /** seconds left held by A Mão */
   held: number;
 }
-export interface GameOpts { skillChecks?: boolean; hands?: boolean; twisted?: boolean }
+export interface GameOpts {
+  skillChecks?: boolean; hands?: boolean; twisted?: boolean;
+  /** a map made in the editor (the school when absent) */
+  layout?: LayoutDef;
+}
 /** Double-barrelled shotgun: shells in the barrels, spare shells, seconds left of a reload, seconds before it can fire again. */
 export interface Gun { loaded: number; reserve: number; reloading: number; cooldown: number }
 export const BARRELS = 2, START_SHELLS = 12, RELOAD_TIME = 1, FIRE_GAP = 0.25, SHOT_NOISE = 35;
@@ -38,11 +43,11 @@ export class Game {
   time = 0; status: 'playing' | 'dead' | 'escaped' = 'playing'; events: GameEvent[] = [];
   focus: Focus | null = null; prompt: string | null = null; skill: Skill | null = null;
   message: { text: string; t: number } | null = null;
-  private stepAcc = 0; private glassCd = 0; private skillTimer = 0; private actionPause = 0; private opts: Required<GameOpts>;
+  private stepAcc = 0; private glassCd = 0; private skillTimer = 0; private actionPause = 0; private opts: Required<Omit<GameOpts, 'layout'>>;
 
   constructor(seed = 1, opts: GameOpts = {}) {
     this.opts = { skillChecks: opts.skillChecks ?? true, hands: opts.hands ?? true, twisted: opts.twisted ?? true };
-    this.map = buildMap(seed); this.nav = new Nav(this.map); this.R = rng(seed * 7919 + 13);
+    this.map = buildMap(seed, opts.layout); this.nav = new Nav(this.map); this.R = rng(seed * 7919 + 13);
     const s = this.map.spawn;
     this.player = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, hp: MAX_HP, keys: 0, locks: 0, medkit: 0, action: null, vault: null, boost: 0, invuln: 0, moving: false, sneaking: false, running: false, held: 0 };
     this.monster = new Monster(this);
@@ -191,7 +196,8 @@ export class Game {
         for (const [cx, cz] of pl.cells) { const d = Math.hypot(cx + 0.5 - p.x, cz + 0.5 - p.z); if (d < bd) { bd = d; bx = cx + 0.5; bz = cz + 0.5; } }
         consider('pallet', pl.id, bx, bz, 1.6);
       }
-      if (lvl === 0) consider('exit', 0, m.exit.x, m.exit.z + 0.4, 1.8);
+      // the exit door is in the wall cell (cx, cz); (x, z) is the floor cell in front of it
+      if (lvl === 0) consider('exit', 0, m.exit.x + (m.exit.cx + 0.5 - m.exit.x) * 0.4, m.exit.z + (m.exit.cz + 0.5 - m.exit.z) * 0.4, 1.8);
     }
     this.focus = best;
     this.prompt = this.promptFor(best);

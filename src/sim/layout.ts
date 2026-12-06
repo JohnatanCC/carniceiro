@@ -3,7 +3,11 @@ import {
   B_NONE, B_LOCKER, B_CONTAINER, B_PROP, B_RUBBLE, B_WINDOW, B_TALL,
 } from './map';
 
-export interface ZoneDef { level: number; name: string; kind: ZoneKind; type: string; x0: number; z0: number; x1: number; z1: number }
+export interface ZoneDef {
+  level: number; name: string; kind: ZoneKind; type: string; x0: number; z0: number; x1: number; z1: number;
+  /** exact cells (idx) of the zone; without it the whole rectangle is used */
+  cells?: number[];
+}
 export interface LayoutDef {
   /** one string per row (z), one char per cell (x); W×W per floor */
   floors: [string[], string[]];
@@ -16,7 +20,10 @@ export interface LayoutDef {
   spawn: { x: number; z: number; yaw: number };
   monsterSpawn: { level: number; x: number; z: number };
   exit: { x: number; z: number; cx: number; cz: number };
-  infirmaryMedkit: [level: number, cx: number, cz: number];
+  /** container that always holds a medkit (the school's infirmary) */
+  infirmaryMedkit?: [level: number, cx: number, cz: number];
+  /** per-cell finish, one char per cell like `floors` (' ' or '.' = default): wall finish on solid cells, floor finish on open ones */
+  paint?: [string[], string[]];
 }
 
 import { WARM, COLD } from './colors';
@@ -29,12 +36,14 @@ const FLOORISH = new Set(['.', 'D', 'g', '*', '+']);
 const KNOWN = new Set(['#', '~', 'R', 'L', 'c', 'C', 'P', 'W', '^', ...FLOORISH, ...Object.keys(PROPS)]);
 const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-/** Builds the map structure (no loot) from the text layout. Throws on malformed layouts. */
-export function parseLayout(def: LayoutDef): GameMap {
+/** Builds the map structure (no loot) from the text layout. Throws on malformed layouts, unless `problems`
+ * is given: then each object problem is written there and the broken object is skipped (the editor draws half-made maps). */
+export function parseLayout(def: LayoutDef, problems?: string[]): GameMap {
+  const fail = (msg: string) => { if (!problems) throw new Error(msg); problems.push(msg); };
   const N = W * W;
   const map: GameMap = {
     cells: [new Uint8Array(N), new Uint8Array(N)], block: [new Uint8Array(N), new Uint8Array(N)],
-    glass: [new Uint8Array(N), new Uint8Array(N)], zoneOf: [new Int16Array(N).fill(-1), new Int16Array(N).fill(-1)],
+    glass: [new Uint8Array(N), new Uint8Array(N)], paint: [new Uint8Array(N), new Uint8Array(N)], zoneOf: [new Int16Array(N).fill(-1), new Int16Array(N).fill(-1)],
     ramp: new Uint8Array(N), ramps: def.ramps.map((r) => ({ ...r })), marks: {}, doorways: [],
     zones: [], lockers: [], containers: [], pallets: [], windows: [], lamps: [], props: [],
     spawn: { x: def.spawn.x, z: def.spawn.z, y: 0, yaw: def.spawn.yaw },
@@ -78,7 +87,7 @@ export function parseLayout(def: LayoutDef): GameMap {
     const c = ch(level, x, z), i = idx(x, z);
     if (c === 'L') {
       const fronts = DIRS.filter(([dx, dz]) => free(level, x + dx, z + dz));
-      if (!fronts.length) throw new Error(`layout: armário sem chão na frente no andar ${level}, linha ${z}, coluna ${x}`);
+      if (!fronts.length) { fail(`layout: armário sem chão na frente no andar ${level}, linha ${z}, coluna ${x}`); continue; }
       const [dx, dz] = fronts.find(([fx, fz]) => ch(level, x - fx, z - fz) === '#') ?? fronts[0];
       map.block[level][i] = B_LOCKER;
       map.lockers.push({ id: map.lockers.length, level, cx: x, cz: z, dx, dz, locked: false, lockUsed: false });
@@ -94,25 +103,46 @@ export function parseLayout(def: LayoutDef): GameMap {
       let lx = 0; while (ch(level, x + lx, z) === 'P') lx++;
       let lz = 0; while (ch(level, x, z + lz) === 'P') lz++;
       const alongX = lx >= lz, len = Math.max(lx, lz);
-      if (len !== 2 || (lx > 1 && lz > 1)) throw new Error(`layout: barricada precisa de 2 células em linha (andar ${level}, linha ${z}, coluna ${x})`);
+      if (len !== 2 || (lx > 1 && lz > 1)) { fail(`layout: barricada precisa de 2 células em linha (andar ${level}, linha ${z}, coluna ${x})`); continue; }
       const cells: [number, number][] = alongX ? [[x, z], [x + 1, z]] : [[x, z], [x, z + 1]];
       map.pallets.push({ id: map.pallets.length, level, cells, alongX, state: 'up' });
     }
   }
   // every P cell belongs to exactly one 2-cell barricade (catches L and T shapes)
   const claimed = new Set<string>();
-  for (const pl of map.pallets) for (const [x, z] of pl.cells) {
-    const k = `${pl.level},${x},${z}`;
-    if (claimed.has(k)) throw new Error(`layout: barricadas se cruzam no andar ${pl.level}, linha ${z}, coluna ${x}`);
-    claimed.add(k);
-  }
+  map.pallets = map.pallets.filter((pl) => {
+    const keys = pl.cells.map(([x, z]) => `${pl.level},${x},${z}`), hit = pl.cells.find((_, k) => claimed.has(keys[k]));
+    if (hit) { fail(`layout: barricadas se cruzam no andar ${pl.level}, linha ${hit[1]}, coluna ${hit[0]}`); return false; }
+    keys.forEach((k) => claimed.add(k)); return true;
+  });
+  map.pallets.forEach((pl, k) => (pl.id = k));
   for (let level = 0; level < 2; level++) for (let z = 0; z < W; z++) for (let x = 0; x < W; x++) {
-    if (ch(level, x, z) === 'P' && !claimed.has(`${level},${x},${z}`)) throw new Error(`layout: barricada precisa de 2 células em linha (andar ${level}, linha ${z}, coluna ${x})`);
+    if (ch(level, x, z) !== 'P' || claimed.has(`${level},${x},${z}`)) continue;
+    fail(`layout: barricada precisa de 2 células em linha (andar ${level}, linha ${z}, coluna ${x})`);
+    // one message per stray group of P cells
+    const stack = [[x, z]];
+    while (stack.length) { const [sx, sz] = stack.pop()!, k = `${level},${sx},${sz}`; if (claimed.has(k) || ch(level, sx, sz) !== 'P') continue; claimed.add(k); for (const [dx, dz] of DIRS) stack.push([sx + dx, sz + dz]); }
   }
   // zones
   for (const d of def.zones) {
     const z: Zone = { id: map.zones.length, name: d.name, level: d.level, kind: d.kind, type: d.type, x0: d.x0, z0: d.z0, x1: d.x1, z1: d.z1, doors: [], free: [] };
     map.zones.push(z);
+    if (d.cells) {
+      // exact cells (maps from the editor): doorways are the 'D' cells next to the zone
+      const own = new Set(d.cells);
+      for (const i of d.cells) if (map.zoneOf[d.level][i] < 0) map.zoneOf[d.level][i] = z.id;
+      if (d.kind !== 'room' && d.kind !== 'yard') continue;
+      for (const i of d.cells) {
+        const cx = i % W, cz = Math.floor(i / W);
+        for (const [dx, dz] of DIRS) {
+          const nx = cx + dx, nz = cz + dz;
+          if (ch(d.level, nx, nz) !== 'D' || own.has(idx(nx, nz)) || z.doors.some((o) => o.cx === nx && o.cz === nz)) continue;
+          z.doors.push({ cx: nx, cz: nz, ox: nx + dx, oz: nz + dz });
+          map.zoneOf[d.level][idx(nx, nz)] = z.id;
+        }
+      }
+      continue;
+    }
     for (let cz = d.z0; cz <= d.z1; cz++) for (let cx = d.x0; cx <= d.x1; cx++) if (map.zoneOf[d.level][idx(cx, cz)] < 0) map.zoneOf[d.level][idx(cx, cz)] = z.id;
     if (d.kind !== 'room' && d.kind !== 'yard') continue;
     for (let cz = d.z0 - 1; cz <= d.z1 + 1; cz++) for (let cx = d.x0 - 1; cx <= d.x1 + 1; cx++) {
@@ -129,6 +159,9 @@ export function parseLayout(def: LayoutDef): GameMap {
     if (map.cells[z.level][i] === FLOOR && map.block[z.level][i] === B_NONE && map.zoneOf[z.level][i] === z.id) z.free.push(i);
   }
   for (const l of def.extraLamps ?? []) map.lamps.push({ ...l });
+  def.paint?.forEach((rows, level) => rows.forEach((row, z) => {
+    for (let x = 0; x < Math.min(W, row.length); x++) if (row[x] !== ' ' && row[x] !== '.') map.paint[level][idx(x, z)] = row.charCodeAt(x);
+  }));
   for (const [name, [level, x, z]] of Object.entries(def.marks)) map.marks[name] = { x: x + 0.5, y: level * H, z: z + 0.5 };
   return map;
 }

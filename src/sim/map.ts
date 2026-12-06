@@ -1,5 +1,5 @@
 import { rng, Rng } from './rng';
-import { parseLayout } from './layout';
+import { parseLayout, type LayoutDef } from './layout';
 import { ESCOLA } from './layoutData';
 
 export const W = 64, H = 3.5, CEIL = 3.2, STEP = 0.7;
@@ -19,6 +19,8 @@ export interface Prop { level: number; cx: number; cz: number; kind: string }
 export interface Ramp { x0: number; z0: number; x1: number; z1: number; rise: 1 | -1; closeZ: number }
 export interface GameMap {
   cells: Uint8Array[]; block: Uint8Array[]; glass: Uint8Array[]; zoneOf: Int16Array[];
+  /** per-cell finish char code (0 = default), see finishes.ts */
+  paint: Uint8Array[];
   /** ramp index + 1 per cell, 0 = no ramp */
   ramp: Uint8Array; ramps: Ramp[]; marks: Record<string, { x: number; y: number; z: number }>;
   /** every doorway cell (drawn with a lintel) */
@@ -57,11 +59,25 @@ export function zoneAt(map: GameMap, x: number, z: number, y: number): number {
   return map.zoneOf[levelOf(y)][idx(cx, cz)];
 }
 
-/** The school: the drawn layout (layoutData.ts) plus per-seed loot. */
-export function buildMap(seed: number): GameMap {
-  const map = parseLayout(ESCOLA);
-  assignLoot(map, rng(seed), ESCOLA.infirmaryMedkit);
+/** A map from its drawn layout (the school by default, or one made in the editor) plus per-seed loot. */
+export function buildMap(seed: number, def: LayoutDef = ESCOLA): GameMap {
+  const map = parseLayout(def);
+  if (def === ESCOLA) assignLoot(map, rng(seed), ESCOLA.infirmaryMedkit!);
+  else assignLootAnywhere(map, rng(seed), def.infirmaryMedkit);
   return map;
+}
+/** Loot for maps made in the editor: 3 keys in different zones when it can, 3 medkits, up to 12 locks. */
+export function assignLootAnywhere(map: GameMap, R: Rng, medkitAt?: [level: number, cx: number, cz: number]): void {
+  if (map.containers.length < 3) throw new Error(`mapa: são precisas ao menos 3 gavetas ou armários de busca para as 3 chaves (há ${map.containers.length})`);
+  const order = R.shuffle([...map.containers]), keys: Container[] = [], zones = new Set<number>();
+  for (const c of order) if (keys.length < 3 && !zones.has(c.zone)) { keys.push(c); zones.add(c.zone); }
+  for (const c of order) if (keys.length < 3 && !keys.includes(c)) keys.push(c);
+  keys.forEach((c) => (c.loot = 'key'));
+  const med = medkitAt ? map.containers.find((c) => c.level === medkitAt[0] && c.cx === medkitAt[1] && c.cz === medkitAt[2] && !c.loot) : undefined;
+  if (med) med.loot = 'medkit';
+  const rest = order.filter((c) => !c.loot), meds = med ? 2 : 3;
+  rest.slice(0, meds).forEach((c) => (c.loot = 'medkit'));
+  rest.slice(meds, meds + 12).forEach((c) => (c.loot = 'lock'));
 }
 /** 3 keys in 3 different rooms (at least one per floor, never lobby/reception), a medkit at medkitAt plus 2 more, 12 locks. */
 export function assignLoot(map: GameMap, R: Rng, medkitAt: [level: number, cx: number, cz: number]): void {
