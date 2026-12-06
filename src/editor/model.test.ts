@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
+import { fromMiddle,
   blankMap, fromSchool, cell, drawWall, drawRoom, eraseWalls, paintWalls, paintFloor, fillRegion, removeFloor,
   place, erase, setSpawn, setExit, setMonster, detectRegions, setRegionMeta, toLayout, validate, rectCells, lineCells, History,
 } from './model';
@@ -171,5 +171,13 @@ describe('escola copiada', () => {
     expect(r1.filter((r) => r.kind === 'stairs').length).toBe(2);
     expect(r0.find((r) => r.name === 'Enfermaria')?.type).toBe('infirmary');
     expect(r1.find((r) => r.name === 'Biblioteca')?.kind).toBe('room');
+  });
+});
+
+describe('fromMiddle', () => {
+  it('says where a cell is from the middle of the lot, north being -Z', () => {
+    expect(fromMiddle([31, 32], 64)).toBe('no meio');
+    expect(fromMiddle([37, 28], 64)).toBe('3 m ao norte, 5 m a leste do meio');
+    expect(fromMiddle([10, 40], 64)).toBe('8 m ao sul, 21 m a oeste do meio');
   });
 });
