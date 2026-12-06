@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Game } from './sim/game';
 import { Controls } from './controls';
 import { AudioEngine } from './audio';
@@ -6,8 +6,14 @@ import { GameCanvas } from './render/scene';
 import { MenuBackground } from './render/menuScene';
 import { MenuMusic } from './menuMusic';
 import { Hud } from './hud';
+import type { LayoutDef } from './sim/layout';
+import { EditorHome } from './editor/EditorHome';
+import { History, toLayout, validate, type EditMap } from './editor/model';
+import { listMaps, saveMap, playMapId, setPlayMap, type Saved } from './editor/storage';
+import type { Session } from './editor/Editor';
 
-type Screen = 'menu' | 'playing' | 'paused' | 'dead' | 'escaped';
+const Editor = lazy(() => import('./editor/Editor'));
+type Screen = 'menu' | 'playing' | 'paused' | 'dead' | 'escaped' | 'editorHome' | 'editor';
 const params = new URLSearchParams(location.search);
 interface Item { label: string; act: () => void }
 
@@ -66,7 +72,7 @@ export default function App() {
   useEffect(() => { if (screen !== 'playing') setPs2(controls.ps2); }, [screen, controls]);
   // menu music: only on the main menu; the browser lets it start on the first click or key press
   useEffect(() => {
-    if (screen !== 'menu') { music.stop(); return; }
+    if (screen !== 'menu' && screen !== 'editorHome') { music.stop(); return; }
     const prep = window.setTimeout(() => music.prepare(), 800);
     if (sound) music.start();
     const go = () => { music.start(); setSound(true); };
@@ -74,24 +80,68 @@ export default function App() {
     return () => { window.clearTimeout(prep); window.removeEventListener('pointerdown', go); window.removeEventListener('keydown', go); };
   }, [screen, music, sound]);
 
-  const start = () => {
+  // maps made in the editor: which one NOVO JOGO plays, the open editing session, and whether a match is a test
+  const [playId, setPlayId] = useState(playMapId);
+  const [saves, setSaves] = useState(listMaps);
+  const session = useRef<Session | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const lastLayout = useRef<LayoutDef | undefined>(undefined), lastError = useRef('');
+  const [, setTick] = useState(0);
+  const playMap = saves.find((s) => s.id === playId) ?? null;
+
+  const start = (layout: LayoutDef | undefined = lastLayout.current) => {
     const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e9) + 1;
-    setPanel('none'); setGame(new Game(seed)); setGid((n) => n + 1); setScreen('playing');
+    let g: Game;
+    try { g = new Game(seed, { layout }); } catch (e) { lastError.current = `Não deu para abrir o mapa: ${(e as Error).message}`; setNote(lastError.current); return false; }
+    lastLayout.current = layout;
+    setPanel('none'); setNote(null); setGame(g); setGid((n) => n + 1); setScreen('playing');
     void audio.init(); audio.resume(); controls.requestLock();
     window.setTimeout(() => { if (!controls.locked && ref.current === 'playing') { setScreen('paused'); audio.suspend(); } }, 700);
+    return true;
   };
-  const toMenu = () => {
+  const newGame = () => {
+    setTesting(false);
+    if (!playMap) { start(undefined); return; }
+    const errs = validate(playMap.map).filter((p) => p.level === 'erro');
+    if (errs.length) { setNote(`"${playMap.name}" ainda não está pronto: ${errs[0].msg} Abra no editor.`); return; }
+    start(toLayout(playMap.map));
+  };
+  const cycleMap = () => {
+    const ids = ['', ...saves.map((s) => s.id)], next = ids[(ids.indexOf(playId) + 1) % ids.length];
+    setPlayId(next); setPlayMap(next); setNote(null);
+  };
+  const leaveGame = () => {
     if (!controls.noLock) document.exitPointerLock?.();
-    controls.locked = false; controls.keys.clear(); audio.suspend(); setGame(null); setPanel('none'); setScreen('menu');
+    controls.locked = false; controls.keys.clear(); audio.suspend(); setGame(null); setPanel('none');
+  };
+  const toMenu = () => { leaveGame(); setTesting(false); setSaves(listMaps()); setScreen('menu'); };
+  const toEditor = () => { leaveGame(); setTesting(false); setScreen('editor'); };
+  const openEditor = (map: EditMap, saved: Saved | null) => {
+    session.current = { history: new History(map), id: saved?.id ?? null, saved: saved ? map : null };
+    setScreen('editor');
+  };
+  const saveEditing = (map: EditMap) => {
+    const s = session.current; if (!s) return;
+    const saved = saveMap(s.id, map); s.id = saved.id; s.saved = map; setSaves(listMaps()); setTick((n) => n + 1);
+  };
+  const testEditing = (map: EditMap) => { setTesting(true); if (!start(toLayout(map))) { setTesting(false); window.alert(lastError.current); } };
+  const exitEditor = () => {
+    const s = session.current;
+    if (s && s.history.now !== s.saved && !window.confirm('Sair sem salvar? As mudanças deste mapa serão perdidas.')) return;
+    session.current = null; setSaves(listMaps()); setScreen('editorHome');
   };
   const end = (r: 'dead' | 'escaped') => { setScreen(r); if (!controls.noLock) document.exitPointerLock?.(); controls.locked = false; controls.keys.clear(); };
   const togglePs2 = () => { controls.ps2 = !controls.ps2; setPs2(controls.ps2); };
   const time = game ? `${Math.floor(game.time / 60)}:${String(Math.floor(game.time % 60)).padStart(2, '0')}` : '';
   const ps2Item = { label: `FILTRO PS2: ${ps2 ? 'LIGADO' : 'DESLIGADO'}`, act: togglePs2 };
+  const back = testing ? { label: 'VOLTAR AO EDITOR', act: toEditor } : { label: 'MENU PRINCIPAL', act: toMenu };
 
   return (
-    <div className={'app' + (screen === 'playing' ? '' : ' in-menu')}>
-      {screen === 'menu' && <MenuBackground ps2={ps2} music={music} />}
+    <div className={'app' + (screen === 'playing' ? '' : screen === 'editor' ? ' in-editor' : ' in-menu')}>
+      {(screen === 'menu' || screen === 'editorHome') && <MenuBackground ps2={ps2} music={music} />}
+      {screen === 'editorHome' && <EditorHome onOpen={openEditor} onBack={toMenu} />}
+      {screen === 'editor' && session.current && <Suspense fallback={<div className="ps2-screen"><p className="ps2-note">CARREGANDO O EDITOR…</p></div>}><Editor session={session.current} onSave={saveEditing} onTest={testEditing} onExit={exitEditor} /></Suspense>}
       {game && screen !== 'menu' && <GameCanvas key={gid} game={game} controls={controls} audio={audio} paused={screen !== 'playing'} onEnd={end} />}
       {game && (screen === 'playing' || screen === 'paused') && <Hud game={game} />}
       {screen === 'menu' && (
@@ -101,7 +151,15 @@ export default function App() {
             <p>A escola está vazia. Os armários, não.</p>
           </header>
           {panel === 'none' ? (
-            <MenuList items={[{ label: 'NOVO JOGO', act: start }, { label: 'CONTROLES', act: () => setPanel('controls') }, ps2Item]} />
+            <>
+              <MenuList items={[
+                { label: 'NOVO JOGO', act: newGame },
+                ...(saves.length ? [{ label: `MAPA: ${playMap ? playMap.name.toUpperCase() : 'ESCOLA'}`, act: cycleMap }] : []),
+                { label: 'EDITOR DE MAPA', act: () => { setNote(null); setSaves(listMaps()); setScreen('editorHome'); } },
+                { label: 'CONTROLES', act: () => setPanel('controls') }, ps2Item,
+              ]} />
+              {note && <p className="ps2-note">{note}</p>}
+            </>
           ) : (
             <div className="ps2-panel">
               <h2>CONTROLES</h2>
@@ -118,22 +176,22 @@ export default function App() {
       {screen === 'paused' && (
         <div className="ps2-screen dim">
           <header className="ps2-title small"><h1>PAUSA</h1></header>
-          <MenuList items={[{ label: 'CONTINUAR', act: () => controls.requestLock() }, ps2Item, { label: 'MENU PRINCIPAL', act: toMenu }]} />
+          <MenuList items={[{ label: 'CONTINUAR', act: () => controls.requestLock() }, ps2Item, back]} />
         </div>
       )}
       {screen === 'dead' && (
         <div className="ps2-screen dead">
           <header className="ps2-title"><h1>VOCÊ FOI PEGO</h1><p>Sobreviveu por {time} · chaves {game?.player.keys}/3</p></header>
-          <MenuList items={[{ label: 'TENTAR DE NOVO', act: start }, { label: 'MENU PRINCIPAL', act: toMenu }]} />
+          <MenuList items={[{ label: 'TENTAR DE NOVO', act: () => start() }, back]} />
         </div>
       )}
       {screen === 'escaped' && (
         <div className="ps2-screen win">
           <header className="ps2-title"><h1>VOCÊ ESCAPOU</h1><p>Tempo: {time}</p></header>
-          <MenuList items={[{ label: 'JOGAR DE NOVO', act: start }, { label: 'MENU PRINCIPAL', act: toMenu }]} />
+          <MenuList items={[{ label: 'JOGAR DE NOVO', act: () => start() }, back]} />
         </div>
       )}
-      {screen !== 'playing' && <div className="crt" />}
+      {screen !== 'playing' && screen !== 'editor' && <div className="crt" />}
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { buildDecor } from './decor';
 
 export interface World { group: THREE.Group; light: LightFn; mats: Record<string, THREE.Material>; dispose(): void }
 /** The editor draws the same world without ceilings and blood, under a flat light. */
-export interface WorldOpts { light?: LightFn; ceilings?: boolean; blood?: boolean }
+export interface WorldOpts { light?: LightFn; ceilings?: boolean; blood?: boolean; exit?: boolean; furniture?: boolean; decor?: boolean }
 
 export function buildWorld(map: GameMap, tex: Textures, opts: WorldOpts = {}): World {
   const light = opts.light ?? makeLight(map);
@@ -102,8 +102,8 @@ export function buildWorld(map: GameMap, tex: Textures, opts: WorldOpts = {}): W
     B.dark.box((ra + rb) / 2, H + 0.5, edgeZ, rb - ra, 1.0, 0.08);
   }
   // furniture (search containers are dynamic now: objects/containers.ts); rubble stays here
-  buildFurniture(map, B, rng(4242));
-  buildDecor(map, B, rng(5151));
+  if (opts.furniture !== false) buildFurniture(map, B, rng(4242));
+  if (opts.decor !== false) buildDecor(map, B, rng(5151));
   const R = rng(4242);
   for (const p of map.props) {
     const x = p.cx + 0.5, z = p.cz + 0.5, y = p.level * H;
@@ -121,7 +121,7 @@ export function buildWorld(map: GameMap, tex: Textures, opts: WorldOpts = {}): W
     else glow.push({ x: L.x, y: L.level * H + CEIL - 0.04, z: L.z, sx: 1.1, sy: 0.06, sz: 0.22, color: new THREE.Color(L.color[0], L.color[1], L.color[2]).multiplyScalar(0.6 + L.power * 0.6) });
   }
   // exit door + sign, on the face of the wall cell (cx, cz) seen from the floor cell (x, z)
-  {
+  if (opts.exit !== false) {
     const e = map.exit, dx = Math.sign(e.cx + 0.5 - e.x), dz = Math.sign(e.cz + 0.5 - e.z), fx = e.x + dx * 0.5, fz = e.z + dz * 0.5, rot = dx ? Math.PI / 2 : 0;
     B.dark.box(fx + dx * 0.02, 1.15, fz + dz * 0.02, 1.8, 2.3, 0.12, rot);
     B.metal.box(fx - dx * 0.03, 1.15, fz - dz * 0.03, 1.5, 2.1, 0.06, rot);
