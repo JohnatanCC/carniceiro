@@ -13,15 +13,19 @@ export type WallMode = 'alta' | 'cortada' | 'baixa';
 export const WALL_H: Record<WallMode, number> = { alta: H, cortada: 1.15, baixa: 0.14 };
 export interface Preview { cells: Cell[]; ok: boolean; h: number }
 export interface PointerInfo { button: number; shift: boolean }
+export type ViewMode = 'planta' | '3d';
+export interface Measure { at: Cell; text: string }
 export interface ViewProps {
-  map: EditMap; level: number; wallMode: WallMode; rot: number;
+  map: EditMap; level: number; wallMode: WallMode; rot: number; mode: ViewMode; grid: boolean; measure: Measure | null;
   preview: Preview | null; hover: Cell | null; selected: Cell | null; regionCells: number[] | null;
   onPointer(kind: 'down' | 'move' | 'up' | 'leave', cell: Cell | null, e: PointerInfo): void;
 }
 
 /** Even editor light: brighter from above and from one side, so walls and objects read at a glance. */
 const flat: LightFn = (_x, _y, _z, nx, ny, nz) => { const k = 0.34 + 0.2 * Math.max(0, ny) + 0.09 * nx + 0.05 * nz; return [k, k * 0.97, k * 0.92]; };
-const PITCH = 0.62;
+const PITCH = 0.62, TOP = Math.PI / 2 - 0.0005;
+const pitchOf = (m: ViewMode) => (m === 'planta' ? TOP : PITCH);
+const yawOf = (m: ViewMode, rot: number) => (m === 'planta' ? 0 : Math.PI / 4) + (rot * Math.PI) / 2;
 
 export default function EditorView(p: ViewProps) {
   return (
@@ -69,14 +73,15 @@ function Scene(p: ViewProps) {
   }, [built, p.level, p.wallMode, planes]);
 
   // camera: isometric, turns in 90° steps, zoom with the wheel, pan with right/middle drag or WASD/arrows
-  const view = useRef({ tx: p.map.size / 2, tz: p.map.size / 2, yaw: Math.PI / 4, pan: null as null | { x: number; y: number } });
+  const view = useRef({ tx: p.map.size / 2, tz: p.map.size / 2, yaw: yawOf(p.mode, p.rot), pitch: pitchOf(p.mode), pan: null as null | { x: number; y: number } });
   const { size: screen } = useThree();
   useEffect(() => {
-    // start framed on the whole lot (its diamond is about 1.45 × side wide and 0.85 × side tall on screen)
+    // start framed on the whole lot (in 3D its diamond is about 1.45 × side wide and 0.85 × side tall on screen; from above it is a square plus the rulers)
     view.current.tx = p.map.size / 2; view.current.tz = p.map.size / 2;
     const c = camera as THREE.OrthographicCamera, s = p.map.size;
-    c.zoom = Math.max(6, Math.min(screen.width / (s * 1.45), screen.height / (s * 0.9))); c.updateProjectionMatrix();
-  }, [p.map.size]); // eslint-disable-line react-hooks/exhaustive-deps
+    c.zoom = p.mode === 'planta' ? Math.max(4, Math.min((screen.width - 120) / s, (screen.height - 90) / s)) : Math.max(6, Math.min(screen.width / (s * 1.45), screen.height / (s * 0.9)));
+    c.updateProjectionMatrix();
+  }, [p.map.size, p.mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const keys = useRef(new Set<string>());
   const levelRef = useRef(p.level); levelRef.current = p.level;
   useEffect(() => {
@@ -90,7 +95,7 @@ function Scene(p: ViewProps) {
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       const c = camera as THREE.OrthographicCamera, before = ground(e, c);
-      c.zoom = Math.max(6, Math.min(90, c.zoom * Math.exp(-e.deltaY * 0.0015))); c.updateProjectionMatrix(); c.updateMatrixWorld();
+      c.zoom = Math.max(4, Math.min(90, c.zoom * Math.exp(-e.deltaY * 0.0015))); c.updateProjectionMatrix(); c.updateMatrixWorld();
       const after = ground(e, c);
       if (before && after) { view.current.tx += before.x - after.x; view.current.tz += before.z - after.z; }
     };
@@ -100,7 +105,7 @@ function Scene(p: ViewProps) {
       const z = (camera as THREE.OrthographicCamera).zoom, dx = (e.clientX - v.pan.x) / z, dy = (e.clientY - v.pan.y) / z;
       v.pan = { x: e.clientX, y: e.clientY };
       const s = Math.sin(v.yaw), c = Math.cos(v.yaw);
-      v.tx += -dx * c - (dy / Math.sin(PITCH)) * s; v.tz += dx * s - (dy / Math.sin(PITCH)) * c;
+      v.tx += -dx * c - (dy / Math.sin(v.pitch)) * s; v.tz += dx * s - (dy / Math.sin(v.pitch)) * c;
     };
     const up = () => { view.current.pan = null; };
     const typing = () => { const a = document.activeElement; return a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement; };
@@ -116,11 +121,13 @@ function Scene(p: ViewProps) {
     const f = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0), r = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
     v.tx += (-f * s + r * c) * sp; v.tz += (-f * c - r * s) * sp;
     v.tx = Math.max(-4, Math.min(W + 4, v.tx)); v.tz = Math.max(-4, Math.min(W + 4, v.tz));
-    // ease the turn
-    const want = Math.PI / 4 + (p.rot * Math.PI) / 2;
-    v.yaw += (want - v.yaw) * Math.min(1, dt * 10);
+    // ease the turn and the tilt (Planta looks straight down, north up)
+    const ease = Math.min(1, dt * 10);
+    v.yaw += (yawOf(p.mode, p.rot) - v.yaw) * ease; v.pitch += (pitchOf(p.mode) - v.pitch) * ease;
     const ty = p.level * H, d = 60;
-    camera.position.set(v.tx + Math.sin(v.yaw) * Math.cos(PITCH) * d, ty + Math.sin(PITCH) * d, v.tz + Math.cos(v.yaw) * Math.cos(PITCH) * d);
+    camera.position.set(v.tx + Math.sin(v.yaw) * Math.cos(v.pitch) * d, ty + Math.sin(v.pitch) * d, v.tz + Math.cos(v.yaw) * Math.cos(v.pitch) * d);
+    // "up" on screen is the way the camera faces over the ground: works for the tilted view and for straight down
+    camera.up.set(-Math.sin(v.yaw), 0, -Math.cos(v.yaw));
     camera.lookAt(v.tx, ty, v.tz);
   });
 
@@ -131,6 +138,9 @@ function Scene(p: ViewProps) {
     <>
       <primitive object={built.group} />
       <Ground size={p.map.size} y={y0} />
+      {p.grid && <Grid size={p.map.size} y={y0} />}
+      <Rulers size={p.map.size} y={y0} hover={p.hover} />
+      {p.measure && <Label text={p.measure.text} x={p.measure.at[0] + 1} y={y0 + 0.6} z={p.measure.at[1] + 1} color="#f4ecdd" bg="rgba(158,28,22,0.92)" h={18} ox={10} oz={10} />}
       <Markers map={p.map} level={p.level} />
       <mesh position={[W / 2, y0, W / 2]} rotation={[-Math.PI / 2, 0, 0]}
         onPointerDown={(e) => { if (e.nativeEvent.button === 0) p.onPointer('down', cellOf(e), info(e)); }}
@@ -148,21 +158,79 @@ function Scene(p: ViewProps) {
   );
 }
 
-/** Dark ground around the lot, a lighter lot with a 1 m grid. */
+/** Dark ground around the lot, a lighter lot and its border. */
 function Ground({ size, y }: { size: number; y: number }) {
-  const grid = useMemo(() => {
-    const pts: number[] = [];
-    for (let k = 0; k <= size; k++) { pts.push(k, 0, 0, k, 0, size, 0, 0, k, size, 0, k); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); return g;
-  }, [size]);
   const border = useMemo(() => new THREE.EdgesGeometry(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2).translate(size / 2, 0, size / 2)), [size]);
-  useEffect(() => () => { grid.dispose(); border.dispose(); }, [grid, border]);
+  useEffect(() => () => border.dispose(), [border]);
   return (
     <group>
       <mesh position={[W / 2, y - 0.04, W / 2]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[W * 3, W * 3]} /><meshBasicMaterial color="#0d0e10" /></mesh>
       <mesh position={[size / 2, y - 0.03, size / 2]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[size, size]} /><meshBasicMaterial color="#1a1c1f" /></mesh>
-      <lineSegments geometry={grid} position={[0, y + 0.012, 0]}><lineBasicMaterial color="#000000" transparent opacity={0.35} /></lineSegments>
       <lineSegments geometry={border} position={[0, y + 0.014, 0]}><lineBasicMaterial color="#6b625a" /></lineSegments>
+    </group>
+  );
+}
+
+const lines = (pts: number[]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); return g; };
+/** The measuring grid, drawn just above the floors: a line every metre, a stronger one every 5 m, and the two middle lines in red. */
+function Grid({ size, y }: { size: number; y: number }) {
+  const g = useMemo(() => {
+    const thin: number[] = [], five: number[] = [], mid: number[] = [], m = size / 2;
+    for (let k = 0; k <= size; k++) {
+      const to = k === m ? mid : k % 5 === 0 ? five : thin;
+      to.push(k, 0, 0, k, 0, size, 0, 0, k, size, 0, k);
+    }
+    return { thin: lines(thin), five: lines(five), mid: lines(mid) };
+  }, [size]);
+  useEffect(() => () => { g.thin.dispose(); g.five.dispose(); g.mid.dispose(); }, [g]);
+  return (
+    <group position={[0, y + 0.02, 0]}>
+      <lineSegments geometry={g.thin} renderOrder={2}><lineBasicMaterial color="#e6dccb" transparent opacity={0.13} depthWrite={false} /></lineSegments>
+      <lineSegments geometry={g.five} renderOrder={2}><lineBasicMaterial color="#e6dccb" transparent opacity={0.4} depthWrite={false} /></lineSegments>
+      <lineSegments geometry={g.mid} renderOrder={3}><lineBasicMaterial color="#e0473a" transparent opacity={0.85} depthWrite={false} /></lineSegments>
+    </group>
+  );
+}
+
+/** Text on a little card that always faces the camera, h pixels tall on screen whatever the zoom; ox/oz push it out by that many pixels along X/Z. */
+function Label({ text, x, y, z, color = '#cfc8b8', bg, h = 14, ox = 0, oz = 0 }: { text: string; x: number; y: number; z: number; color?: string; bg?: string; h?: number; ox?: number; oz?: number }) {
+  const ref = useRef<THREE.Sprite>(null);
+  const { tex, aspect } = useMemo(() => {
+    const c = document.createElement('canvas'), g = c.getContext('2d')!, px = 64;
+    g.font = `bold ${px * 0.62}px system-ui, sans-serif`;
+    const w = Math.ceil(g.measureText(text).width + px * 0.5);
+    c.width = w; c.height = px;
+    if (bg) { g.fillStyle = bg; g.fillRect(0, 0, w, px); }
+    g.font = `bold ${px * 0.62}px system-ui, sans-serif`; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, w / 2, px * 0.54);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    return { tex: t, aspect: w / px };
+  }, [text, color, bg]);
+  useEffect(() => () => tex.dispose(), [tex]);
+  useFrame(({ camera }) => {
+    const sp = ref.current; if (!sp) return;
+    const k = 1 / (camera as THREE.OrthographicCamera).zoom;
+    sp.scale.set(h * aspect * k, h * k, 1); sp.position.set(x + ox * k, y, z + oz * k);
+  });
+  return <sprite ref={ref} position={[x, y, z]} renderOrder={9}><spriteMaterial map={tex} depthTest={false} transparent /></sprite>;
+}
+
+/** Metre marks along the north and west edges (every 5 m, and MEIO in red at the middle), and the hovered row and column. */
+function Rulers({ size, y, hover }: { size: number; y: number; hover: Cell | null }) {
+  const m = size / 2, marks: number[] = [];
+  for (let k = 0; k <= size; k += 5) if (Math.abs(k - m) > 1.5) marks.push(k);
+  const cross = useMemo(() => hover ? lines([hover[0] + 0.5, 0, -1.4, hover[0] + 0.5, 0, size, -1.4, 0, hover[1] + 0.5, size, 0, hover[1] + 0.5]) : null, [hover, size]);
+  useEffect(() => () => cross?.dispose(), [cross]);
+  return (
+    <group>
+      {marks.map((k) => <Label key={'n' + k} text={String(k)} x={k} y={y + 0.05} z={0} oz={-11} />)}
+      {marks.map((k) => <Label key={'w' + k} text={String(k)} x={0} y={y + 0.05} z={k} ox={-14} />)}
+      <Label text="MEIO" x={m} y={y + 0.05} z={0} oz={-11} color="#ff6a5c" />
+      <Label text="MEIO" x={0} y={y + 0.05} z={m} ox={-22} color="#ff6a5c" />
+      <Label text="NORTE ↑" x={m} y={y + 0.05} z={0} oz={-30} color="#8f877c" h={12} />
+      {hover && <Label text={String(hover[0])} x={hover[0] + 0.5} y={y + 0.06} z={0} oz={-11} color="#f4ecdd" bg="rgba(30,31,34,0.95)" h={16} />}
+      {hover && <Label text={String(hover[1])} x={0} y={y + 0.06} z={hover[1] + 0.5} ox={-14} color="#f4ecdd" bg="rgba(30,31,34,0.95)" h={16} />}
+      {cross && <lineSegments geometry={cross} position={[0, y + 0.025, 0]} renderOrder={3}><lineBasicMaterial color="#e6dccb" transparent opacity={0.3} depthWrite={false} /></lineSegments>}
     </group>
   );
 }

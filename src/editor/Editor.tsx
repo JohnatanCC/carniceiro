@@ -3,13 +3,13 @@ import './editor.css';
 import { W, idx } from '../sim/map';
 import { WALL_FINISHES, FLOOR_FINISHES, wallFinish, floorFinish, type Finish } from '../sim/finishes';
 import {
-  type EditMap, type Cell, type Region, History, cell, rectCells, lineCells, roomOutline, drawRoom, drawWall, eraseWalls, paintWalls,
+  type EditMap, type Cell, type Region, History, fromMiddle, cell, rectCells, lineCells, roomOutline, drawRoom, drawWall, eraseWalls, paintWalls,
   paintFloor, fillRegion, removeFloor, place, canPlace, erase, setSpawn, setExit, setMonster, exitFront, detectRegions, setRegionMeta,
   validate, rampAt, rampCells, setLampPower, inLot, ROOM_TYPES, KIND_NAMES, type Problem,
 } from './model';
 import { TABS, WALL_TOOLS, FLOOR_TOOLS, ITEMS, itemByCh, cellName, type TabId, type ToolId, type Item } from './catalog';
 import { Icon, ItemArt } from './icons';
-import type { WallMode, Preview, PointerInfo } from './EditorView';
+import type { WallMode, Preview, PointerInfo, ViewMode } from './EditorView';
 import type { ZoneKind } from '../sim/map';
 
 const EditorView = lazy(() => import('./EditorView'));
@@ -36,6 +36,10 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
   const [level, setLevel] = useState(0);
   const [wallMode, setWallMode] = useState<WallMode>('cortada');
   const [rot, setRot] = useState(0);
+  // Planta (straight down, north up) is the default: easiest to build in; 3D is for checking how it looks
+  const [mode, setModeState] = useState<ViewMode>(() => (localStorage.getItem('carniceiro.editorVista') === '3d' ? '3d' : 'planta'));
+  const setMode = (m: ViewMode) => { setModeState(m); setRot(0); try { localStorage.setItem('carniceiro.editorVista', m); } catch { /* private mode */ } };
+  const [grid, setGrid] = useState(true);
   const [alongX, setAlongX] = useState(true);
   const [rise, setRise] = useState<1 | -1>(1);
   const [hover, setHover] = useState<Cell | null>(null);
@@ -151,6 +155,8 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
     if (ctrl && e.code === 'KeyY') { e.preventDefault(); redo(); return; }
     if (ctrl && e.code === 'KeyS') { e.preventDefault(); onSave(map); return; }
     if (e.code === 'Escape') { if (drag) setDrag(null); else if (item) { setItem(null); setTool('select'); } else { setSelected(null); setRegionSel(null); } return; }
+    if (e.code === 'KeyV') setMode(mode === 'planta' ? '3d' : 'planta');
+    if (e.code === 'KeyG') setGrid((g) => !g);
     if (e.code === 'KeyQ') setRot((r) => r - 1);
     if (e.code === 'KeyE') setRot((r) => r + 1);
     if (e.code === 'KeyR') { if (item === 'P') setAlongX((v) => !v); else if (item === '^') setRise((v) => (v === 1 ? -1 : 1)); else if (selected && level === 0 && map.spawn && map.spawn.x === selected[0] && map.spawn.z === selected[1]) commit({ ...map, spawn: { ...map.spawn, yaw: map.spawn.yaw - Math.PI / 2 } }); }
@@ -214,6 +220,12 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
           <button className={'ed-chip' + (level === 1 ? ' on' : '')} disabled={map.floors === 1} onClick={() => setLevel(1)}>2º andar</button>
         </div>
         <div className="ed-group">
+          <span className="cap">VISTA</span>
+          <button className={'ed-chip' + (mode === 'planta' ? ' on' : '')} title="De cima, norte para cima (V)" onClick={() => setMode('planta')}>Planta</button>
+          <button className={'ed-chip' + (mode === '3d' ? ' on' : '')} title="Em perspectiva (V)" onClick={() => setMode('3d')}>3D</button>
+          <button className={'ed-chip' + (grid ? ' on' : '')} title="Grade de 1 m, linhas fortes a cada 5 m, meio em vermelho (G)" onClick={() => setGrid((g) => !g)}>Grade</button>
+        </div>
+        <div className="ed-group">
           <span className="cap">PAREDES</span>
           {(['alta', 'cortada', 'baixa'] as WallMode[]).map((m) => <button key={m} className={'ed-chip' + (wallMode === m ? ' on' : '')} onClick={() => setWallMode(m)}>{m === 'alta' ? 'Altas' : m === 'cortada' ? 'Cortadas' : 'Baixas'}</button>)}
         </div>
@@ -229,11 +241,11 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
       <div className="ed-mid">
         <main className="ed-view">
           <Suspense fallback={<div className="ed-loading">CARREGANDO…</div>}>
-            <EditorView map={map} level={level} wallMode={wallMode} rot={rot} preview={preview} hover={hover} selected={selected}
+            <EditorView map={map} level={level} wallMode={wallMode} rot={rot} mode={mode} grid={grid} measure={drag && tool !== 'select' && tool !== 'pick' ? { at: drag.b, text: dragHint() } : null} preview={preview} hover={hover} selected={selected}
               regionCells={selRegion && (regionSel !== null || tool === 'select') ? selRegion.cells : null} onPointer={onPointer} />
           </Suspense>
           <div className="ed-hint">{hint}</div>
-          <div className="ed-status">{hover ? `X ${hover[0]} · Z ${hover[1]} · ${level === 0 ? 'térreo' : '2º andar'}${regionAt(hover[0], hover[1]) ? ' · ' + regionAt(hover[0], hover[1])!.name : ''}` : 'WASD move a vista · roda dá zoom'}</div>
+          <div className="ed-status">{hover ? `X ${hover[0]} · Z ${hover[1]} · ${fromMiddle(hover, map.size)} · ${level === 0 ? 'térreo' : '2º andar'}${regionAt(hover[0], hover[1]) ? ' · ' + regionAt(hover[0], hover[1])!.name : ''}` : 'WASD move a vista · roda dá zoom'}</div>
           {toast && <div className="ed-toast">{toast}</div>}
         </main>
         <Outliner map={map} level={level} regions={regions} problems={problems} filter={filter} setFilter={setFilter} open={open} setOpen={setOpen}

@@ -320,3 +320,11 @@ export class History {
   get canUndo() { return this.past.length > 0; }
   get canRedo() { return this.future.length > 0; }
 }
+
+/** Where a cell is from the middle of the lot, in words: "3 m ao norte, 5 m a leste do meio" (north is −Z, as on the Planta view). */
+export function fromMiddle([x, z]: Cell, size: number): string {
+  const m = size / 2, dx = x + 0.5 - m, dz = z + 0.5 - m, p: string[] = [];
+  if (Math.abs(dz) >= 1) p.push(`${Math.floor(Math.abs(dz))} m ${dz < 0 ? 'ao norte' : 'ao sul'}`);
+  if (Math.abs(dx) >= 1) p.push(`${Math.floor(Math.abs(dx))} m ${dx < 0 ? 'a oeste' : 'a leste'}`);
+  return p.length ? p.join(', ') + ' do meio' : 'no meio';
+}
