@@ -3,25 +3,33 @@ import { GameMap, H, W, CEIL, SOLID, B_NONE, idx, isOpen, rampHeight } from '../
 import { rng } from '../sim/rng';
 import { GeoBuilder, bakedMat, makeLight, LightFn, V3 } from './builder';
 import { Textures } from './textures';
-import { Finish, wallFinish, floorFinish, DEFAULT_WALL, DEFAULT_FLOOR, DEFAULT_YARD } from '../sim/finishes';
+import { Finish, FinishPart, wallFinish, floorFinish, DEFAULT_WALL, DEFAULT_FLOOR, DEFAULT_YARD, LOWER_H } from '../sim/finishes';
+import { variantAt, type DecalDef } from '../sim/visual';
+import { allDecals, decalHeight } from '../sim/decals';
+import { decalById, decalKey } from './textureSet';
 import { buildFurniture } from './furniture';
 import { buildDecor } from './decor';
 
 export interface World { group: THREE.Group; light: LightFn; mats: Record<string, THREE.Material>; dispose(): void }
-/** The editor draws the same world without ceilings and blood, under a flat light. */
-export interface WorldOpts { light?: LightFn; ceilings?: boolean; blood?: boolean; exit?: boolean; furniture?: boolean; decor?: boolean }
+/** The editor draws the same world without ceilings, under a flat light. `decals: false` leaves out the wear decals. */
+export interface WorldOpts { light?: LightFn; ceilings?: boolean; decals?: boolean; exit?: boolean; furniture?: boolean; decor?: boolean }
 
 export function buildWorld(map: GameMap, tex: Textures, opts: WorldOpts = {}): World {
   const light = opts.light ?? makeLight(map);
-  const names = ['wall', 'floor', 'ceil', 'yard', 'wood', 'metal', 'cabinet', 'concrete', 'cloth', 'dark', 'glass', 'blood', 'board', 'paper', 'cork', 'red'] as const;
+  const names = ['wall', 'floor', 'ceil', 'yard', 'wood', 'metal', 'cabinet', 'concrete', 'cloth', 'dark', 'glass', 'board', 'paper', 'cork', 'red'] as const;
   const B = Object.fromEntries(names.map((n) => [n, new GeoBuilder(light)])) as Record<(typeof names)[number], GeoBuilder>;
-  // painted finishes: one builder + material per finish in use ('wall:a' is the plain wall, 'floor:a' the plain floor)
-  const fin = new Map<string, { b: GeoBuilder; f: Finish }>();
-  const finB = (kind: 'wall' | 'floor', code: number, fallback: string): GeoBuilder => {
-    const f = kind === 'wall' ? wallFinish(code ? String.fromCharCode(code) : fallback) : floorFinish(code ? String.fromCharCode(code) : fallback), key = `${kind}:${f.id}`;
-    if (!fin.has(key)) fin.set(key, { b: new GeoBuilder(light), f });
-    return fin.get(key)!.b;
+  const seed = map.visual.seed;
+  // surfaces: one builder + material per texture variant and tint in use ('surf:reboco_b:c4bea6')
+  const surf = new Map<string, { b: GeoBuilder; map: string; tint: number }>();
+  const surfB = (p: FinishPart, v: string): GeoBuilder => {
+    const tint = p.tint ?? 0xffffff, key = `surf:${p.tex}_${v}:${tint.toString(16).padStart(6, '0')}`;
+    if (!surf.has(key)) surf.set(key, { b: new GeoBuilder(light), map: `${p.tex}_${v}`, tint });
+    return surf.get(key)!.b;
   };
+  const finOf = (kind: 'wall' | 'floor', code: number, fallback: string): Finish =>
+    kind === 'wall' ? wallFinish(code ? String.fromCharCode(code) : fallback) : floorFinish(code ? String.fromCharCode(code) : fallback);
+  const decalB = new Map<string, GeoBuilder>();
+  const dB = (id: string) => { if (!decalB.has(id)) decalB.set(id, new GeoBuilder(light)); return decalB.get(id)!; };
   const glow: { x: number; y: number; z: number; sx: number; sy: number; sz: number; color: THREE.Color }[] = [];
   const mats: Record<string, THREE.Material> = {
     wall: bakedMat({ map: tex.wall }), floor: bakedMat({ map: tex.floor }), ceil: bakedMat({ map: tex.ceil }), yard: bakedMat({ map: tex.yard }),
@@ -30,41 +38,49 @@ export function buildWorld(map: GameMap, tex: Textures, opts: WorldOpts = {}): W
     glass: bakedMat({ map: tex.glass, transparent: true, alphaTest: 0.3, polygonOffset: true, polygonOffsetFactor: -2 }),
     board: bakedMat({ map: tex.concrete, color: 0x3d5a46 }), paper: bakedMat({ map: tex.ceil, color: 0xcfc6ad }),
     cork: bakedMat({ map: tex.wood, color: 0xa8774a }), red: bakedMat({ map: tex.metal, color: 0x9a2a1e }),
-    blood: bakedMat({ map: tex.blood, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }),
   };
   const yardId = map.zones.find((z) => z.kind === 'yard')?.id ?? -2;
-  const wallQuad = (x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, b = B.wall) => {
-    const u0 = (x0 + z0) / 2, u1 = (x1 + z1) / 2 + (x1 === x0 && z1 === z0 ? 0 : 0), v0 = 0, v1 = (y1 - y0) / H;
-    const uu1 = u0 + Math.hypot(x1 - x0, z1 - z0) / 2;
-    void u1;
-    b.quad([x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], [[u0, v0], [uu1, v0], [uu1, v1], [u0, v1]]);
+  /** A wall quad from (x0, z0) to (x1, z1), seen from its front; textures repeat every 2 m, measured from `base` (its floor) up. */
+  const wallQuad = (x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, b: GeoBuilder, base = 0) => {
+    const len = Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) / len, dz = (z1 - z0) / len;
+    const u0 = (dx * x0 + dz * z0) / 2, u1 = u0 + len / 2, v0 = (y0 - base) / 2, v1 = (y1 - base) / 2;
+    b.quad([x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
   };
+  /** A wall face with its finish: the variant is picked per 2 m tile of the face, and a half wall is a dado up to LOWER_H. */
+  const wallFace = (x0: number, z0: number, x1: number, z1: number, level: number, top: number, f: Finish) => {
+    const base = level * H, dx = Math.sign(x1 - x0), dz = Math.sign(z1 - z0), face = dx === 1 ? 0 : dx === -1 ? 1 : dz === 1 ? 2 : 3;
+    const v = variantAt(seed, 10 + level * 4 + face, Math.floor((dx * x0 + dz * z0) / 2 + 1e-6), dx ? z0 : x0);
+    const cut = f.lower ? Math.min(top, base + LOWER_H) : base;
+    if (f.lower) wallQuad(x0, z0, x1, z1, base, cut, surfB(f.lower, v), base);
+    if (top > cut) wallQuad(x0, z0, x1, z1, cut, top, surfB(f, v), base);
+  };
+  const plain = wallFinish(DEFAULT_WALL);
   for (let level = 0; level < 2; level++) {
     const y0 = level * H;
     for (let cz = 0; cz < W; cz++) for (let cx = 0; cx < W; cx++) {
       if (!isOpen(map, level, cx, cz)) continue;
       const i = idx(cx, cz), ramp = map.ramp[i], yardCell = level === 0 && map.zoneOf[0][i] === yardId;
       if (!ramp) {
-        finB('floor', map.paint[level][i], yardCell ? DEFAULT_YARD : DEFAULT_FLOOR).quad([cx, y0, cz + 1], [cx + 1, y0, cz + 1], [cx + 1, y0, cz], [cx, y0, cz], [[cx / 2, -(cz + 1) / 2], [(cx + 1) / 2, -(cz + 1) / 2], [(cx + 1) / 2, -cz / 2], [cx / 2, -cz / 2]]);
+        surfB(finOf('floor', map.paint[level][i], yardCell ? DEFAULT_YARD : DEFAULT_FLOOR), variantAt(seed, level, cx >> 1, cz >> 1)).quad([cx, y0, cz + 1], [cx + 1, y0, cz + 1], [cx + 1, y0, cz], [cx, y0, cz], [[cx / 2, -(cz + 1) / 2], [(cx + 1) / 2, -(cz + 1) / 2], [(cx + 1) / 2, -cz / 2], [cx / 2, -cz / 2]]);
       }
       if (opts.ceilings !== false && !yardCell && !(ramp && level === 0)) {
         const y = y0 + CEIL;
-        B.ceil.quad([cx, y, cz], [cx + 1, y, cz], [cx + 1, y, cz + 1], [cx, y, cz + 1], [[cx, cz], [cx + 1, cz], [cx + 1, cz + 1], [cx, cz + 1]]);
+        surfB({ tex: 'forro' }, variantAt(seed, 20 + level, cx >> 1, cz >> 1)).quad([cx, y, cz], [cx + 1, y, cz], [cx + 1, y, cz + 1], [cx, y, cz + 1], [[cx / 2, cz / 2], [(cx + 1) / 2, cz / 2], [(cx + 1) / 2, (cz + 1) / 2], [cx / 2, (cz + 1) / 2]]);
       }
       const top = yardCell ? 2 * H : y0 + H;
       // each face takes the finish painted on the solid cell behind it
-      const wb = (nx: number, nz: number) => finB('wall', nx >= 0 && nz >= 0 && nx < W && nz < W ? map.paint[level][idx(nx, nz)] : 0, DEFAULT_WALL);
-      if (!isOpen(map, level, cx - 1, cz)) wallQuad(cx, cz + 1, cx, cz, y0, top, wb(cx - 1, cz));
-      if (!isOpen(map, level, cx + 1, cz)) wallQuad(cx + 1, cz, cx + 1, cz + 1, y0, top, wb(cx + 1, cz));
-      if (!isOpen(map, level, cx, cz - 1)) wallQuad(cx, cz, cx + 1, cz, y0, top, wb(cx, cz - 1));
-      if (!isOpen(map, level, cx, cz + 1)) wallQuad(cx + 1, cz + 1, cx, cz + 1, y0, top, wb(cx, cz + 1));
+      const wf = (nx: number, nz: number) => finOf('wall', nx >= 0 && nz >= 0 && nx < W && nz < W ? map.paint[level][idx(nx, nz)] : 0, DEFAULT_WALL);
+      if (!isOpen(map, level, cx - 1, cz)) wallFace(cx, cz + 1, cx, cz, level, top, wf(cx - 1, cz));
+      if (!isOpen(map, level, cx + 1, cz)) wallFace(cx + 1, cz, cx + 1, cz + 1, level, top, wf(cx + 1, cz));
+      if (!isOpen(map, level, cx, cz - 1)) wallFace(cx, cz, cx + 1, cz, level, top, wf(cx, cz - 1));
+      if (!isOpen(map, level, cx, cz + 1)) wallFace(cx + 1, cz + 1, cx, cz + 1, level, top, wf(cx, cz + 1));
       if (map.glass[level][i] && !ramp) B.glass.quad([cx, y0 + 0.02, cz + 1], [cx + 1, y0 + 0.02, cz + 1], [cx + 1, y0 + 0.02, cz], [cx, y0 + 0.02, cz], [[0, 0], [1, 0], [1, 1], [0, 1]]);
     }
     // door lintels
-    for (const { cx, cz } of map.doorways.filter((d) => d.level === level)) B.wall.box(cx + 0.5, y0 + (2.3 + H) / 2, cz + 0.5, 1, H - 2.3, 1, 0, 0.5);
+    for (const { cx, cz } of map.doorways.filter((d) => d.level === level)) surfB(plain, 'a').box(cx + 0.5, y0 + (2.3 + H) / 2, cz + 0.5, 1, H - 2.3, 1, 0, 0.5);
     for (const w of map.windows) if (w.level === level) {
-      B.wall.box(w.cx + 0.5, y0 + 0.475, w.cz + 0.5, 1, 0.95, 1, 0, 0.5);
-      B.wall.box(w.cx + 0.5, y0 + (2.15 + H) / 2, w.cz + 0.5, 1, H - 2.15, 1, 0, 0.5);
+      surfB(plain, 'a').box(w.cx + 0.5, y0 + 0.475, w.cz + 0.5, 1, 0.95, 1, 0, 0.5);
+      surfB(plain, 'a').box(w.cx + 0.5, y0 + (2.15 + H) / 2, w.cz + 0.5, 1, H - 2.15, 1, 0, 0.5);
       B.wood.box(w.cx + 0.5, y0 + 0.98, w.cz + 0.5, w.passX ? 1.04 : 1, 0.06, w.passX ? 1 : 1.04);
     }
   }
@@ -128,24 +144,55 @@ export function buildWorld(map: GameMap, tex: Textures, opts: WorldOpts = {}): W
     glow.push({ x: fx - dx * 0.05, y: 2.6, z: fz - dz * 0.05, sx: dx ? 0.04 : 0.7, sy: 0.2, sz: dx ? 0.7 : 0.04, color: new THREE.Color(0.1, 0.9, 0.3) });
   }
   if (yardId >= 0) yardDetails(map, B, yardId);
-  // blood stains
-  const all = map.zones.filter((z) => z.kind !== 'stairs').flatMap((z) => z.free.map((c) => ({ c, level: z.level })));
-  for (let k = 0; k < (opts.blood === false || !all.length ? 0 : 26); k++) {
-    const { c, level } = R.pick(all), cx = c % W, cz = Math.floor(c / W), s = R.range(0.7, 1.6), x = cx + 0.5, z = cz + 0.5, y = level * H + 0.012;
-    B.blood.quad([x - s, y, z + s], [x + s, y, z + s], [x + s, y, z - s], [x - s, y, z - s], [[0, 0], [1, 0], [1, 1], [0, 1]]);
-  }
+  // wear decals: the hand-placed ones and the ones the map spreads by itself
+  if (opts.decals !== false) for (const d of allDecals(map)) addDecal(d, dB(d.id));
   const group = new THREE.Group(); const geoms: THREE.BufferGeometry[] = [];
-  for (const n of names) if (!B[n].empty) { const g = B[n].build(); geoms.push(g); const m = new THREE.Mesh(g, mats[n]); m.renderOrder = n === 'blood' ? 1 : n === 'glass' ? 2 : 0; group.add(m); }
-  for (const [key, { b, f }] of fin) {
+  for (const n of names) if (!B[n].empty) { const g = B[n].build(); geoms.push(g); const m = new THREE.Mesh(g, mats[n]); m.renderOrder = n === 'glass' ? 2 : 0; group.add(m); }
+  for (const [key, { b, map: t, tint }] of surf) {
     if (b.empty) continue;
-    mats[key] ??= bakedMat({ map: tex[`${f.tex}_a`], color: f.tint ?? 0xffffff });
+    mats[key] ??= bakedMat({ map: tex[t], color: tint });
     const g = b.build(); geoms.push(g); group.add(new THREE.Mesh(g, mats[key]));
+  }
+  for (const [id, b] of decalB) {
+    if (b.empty) continue;
+    const key = `decal:${id}`;
+    mats[key] ??= bakedMat({ map: tex[decalKey(id)], transparent: true, alphaTest: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+    const g = b.build(); geoms.push(g); const m = new THREE.Mesh(g, mats[key]); m.renderOrder = 1; group.add(m);
   }
   const glowGeo = new THREE.BoxGeometry(1, 1, 1); geoms.push(glowGeo);
   for (const gl of glow) { const m = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({ color: gl.color })); m.position.set(gl.x, gl.y, gl.z); m.scale.set(gl.sx, gl.sy, gl.sz); group.add(m); }
   return { group, light, mats, dispose() { geoms.forEach((g) => g.dispose()); Object.values(mats).forEach((m) => m.dispose()); } };
 }
 export const _unused: V3 | null = null;
+
+const PX = 32;
+const UV: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+/** One decal as a quad just off its floor, ceiling or wall: 32 px = 1 m, centred on the cells it covers. */
+function addDecal(d: DecalDef, b: GeoBuilder) {
+  const t = decalById(d.id);
+  if (!t) return;
+  const ww = (t.w * d.scale) / PX, hh = (t.h * d.scale) / PX, base = d.level * H;
+  const flip = (uv: [number, number]): [number, number] => (d.flip ? [1 - uv[0], uv[1]] : uv);
+  if (d.face === 'chao' || d.face === 'teto') {
+    const wc = Math.max(1, Math.ceil(ww - 0.01)), hc = Math.max(1, Math.ceil(hh - 0.01));
+    const [cw, ch] = d.rot % 2 ? [hc, wc] : [wc, hc], [sx, sz] = d.rot % 2 ? [hh, ww] : [ww, hh];
+    const mx = d.x + cw / 2, mz = d.z + ch / 2, x0 = mx - sx / 2, x1 = mx + sx / 2, z0 = mz - sz / 2, z1 = mz + sz / 2;
+    const uv = [0, 1, 2, 3].map((k) => flip(UV[(k + d.rot) % 4]));
+    if (d.face === 'chao') { const y = base + 0.012; b.quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], uv); }
+    else { const y = base + CEIL - 0.012; b.quad([x0, y, z1], [x0, y, z0], [x1, y, z0], [x1, y, z1], [uv[0], uv[3], uv[2], uv[1]]); }
+    return;
+  }
+  const run = Math.max(1, Math.ceil(ww - 0.01)), yc = base + decalHeight(t.where, t.h, d.scale), y0 = yc - hh / 2, y1 = yc + hh / 2, e = 0.006;
+  // the plane of the wall (just in front of it) and the way the face runs, left to right as seen from the floor
+  const P = {
+    n: { a: [d.x + run / 2 - ww / 2, d.z + e], b: [d.x + run / 2 + ww / 2, d.z + e] },
+    s: { a: [d.x + run / 2 + ww / 2, d.z + 1 - e], b: [d.x + run / 2 - ww / 2, d.z + 1 - e] },
+    l: { a: [d.x + 1 - e, d.z + run / 2 - ww / 2], b: [d.x + 1 - e, d.z + run / 2 + ww / 2] },
+    o: { a: [d.x + e, d.z + run / 2 + ww / 2], b: [d.x + e, d.z + run / 2 - ww / 2] },
+  }[d.face];
+  const [ax, az] = P.a, [bx, bz] = P.b;
+  b.quad([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], UV.map(flip));
+}
 
 /** Concrete paths from every yard door to the others, dark windows on the upper walls, drainpipes in the corners. */
 function yardDetails(map: GameMap, B: Record<string, GeoBuilder>, yardId: number) {

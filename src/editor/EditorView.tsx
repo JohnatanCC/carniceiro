@@ -49,8 +49,8 @@ function Scene(p: ViewProps) {
     const gm = parseLayout(layout, problems);
     const group = new THREE.Group();
     let world;
-    try { world = buildWorld(gm, tex, { light: flat, ceilings: false, blood: false, exit: !!p.map.exit }); }
-    catch { world = buildWorld(gm, tex, { light: flat, ceilings: false, blood: false, exit: !!p.map.exit, decor: false, furniture: false }); }
+    try { world = buildWorld(gm, tex, { light: flat, ceilings: false, exit: !!p.map.exit }); }
+    catch { world = buildWorld(gm, tex, { light: flat, ceilings: false, exit: !!p.map.exit, decor: false, furniture: false }); }
     const fake = { map: gm, monster: { x: -99, y: -99, z: -99, state: 'patrol', fog: false, lockerId: -1 }, player: { action: null } } as unknown as GameLike;
     const dyn = new Dynamic(fake, flat, tex);
     for (let k = 0; k < 3; k++) dyn.update(0.016);
