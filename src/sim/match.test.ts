@@ -5,7 +5,7 @@ import { newSkill, BARRELS, START_SHELLS } from './rules';
 import { rng } from './rng';
 import { W, idx, FLOOR, B_NONE } from './map';
 import { noInput, SEARCH_TIME, type Input } from './game';
-import { Match, SIM_DT, MAX_QUEUE, SKILL_TIMEOUT, spawnPoints, modsOf, scratchList } from './match';
+import { Match, SIM_DT, MAX_QUEUE, SKILL_TIMEOUT, spawnPoints, modsOf, scratchList, applyWorld } from './match';
 import { lane } from './testLane';
 const fwd = (): Input => ({ ...noInput(), mz: 1 });
 const trio = () => new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }]);
@@ -440,5 +440,28 @@ describe('Match: portas e fim', () => {
     const mt = quiet(); kill(mt, 'g1');
     mt.remove('g2'); mt.step();
     expect(mt.result).toMatchObject({ nightmareWins: false, dreamers: [{ id: 'h', outcome: 'fugiu' }, { id: 'g1', outcome: 'fugiu' }] });
+  });
+});
+
+describe('Match 2.2: regras e trancas', () => {
+  it('the match map has 12 locks in its containers, and a dreamer can carry them', () => {
+    const mt = trio();
+    expect(mt.map.containers.filter((c) => c.loot === 'lock')).toHaveLength(12);
+    expect(mt.players.get('h')!.son!.inv.locks).toBe(0);
+  });
+  it('the lockers go in the world state (free, locked, lock broken) and come back on a guest map', () => {
+    const mt = trio(), other = trio();
+    mt.map.lockers[0].locked = true; mt.map.lockers[0].lockUsed = true;
+    mt.map.lockers[1].lockUsed = true;
+    const w = mt.world();
+    expect(w.lockers.slice(0, 3)).toBe('120');
+    expect(w.lockers).toHaveLength(mt.map.lockers.length);
+    applyWorld(other.map, w);
+    expect(other.map.lockers.slice(0, 3).map((l) => [l.locked, l.lockUsed])).toEqual([[true, true], [false, true], [false, false]]);
+  });
+  it('the nightmare and the dreamer start with the power and hiding free', () => {
+    const mt = trio();
+    expect(mt.players.get('g2')!.pes!.power).toEqual({ mode: 'livre', locker: -1, t: 0, cooldown: 0, stealth: 0, victim: null });
+    expect(mt.players.get('h')!.son!.hide).toBeNull();
   });
 });

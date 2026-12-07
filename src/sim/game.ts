@@ -16,8 +16,10 @@ export interface Input { mx: number; mz: number; yaw: number; run: boolean; snea
   /** left button held now (the nightmare's lunge) */
   fire: boolean;
   /** answer to a skill check the client ran itself (multiplayer): which check (0 = none) and whether it was hit */
-  skillId: number; skillOk: boolean }
-export const noInput = (): Input => ({ mx: 0, mz: 0, yaw: 0, run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false, firePressed: false, reloadPressed: false, fire: false, skillId: 0, skillOk: false });
+  skillId: number; skillOk: boolean;
+  /** multiplayer nightmare: the locker aimed at while holding the right button (-1 = not aiming); the scene fills it */
+  aim: number }
+export const noInput = (): Input => ({ mx: 0, mz: 0, yaw: 0, run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false, firePressed: false, reloadPressed: false, fire: false, skillId: 0, skillOk: false, aim: -1 });
 export interface GameEvent { type: string; x?: number; y?: number; z?: number; id?: number; kind?: string }
 export interface Action { kind: 'search' | 'heal' | 'lock' | 'exit'; progress: number; target: number }
 export type { Skill, Gun };

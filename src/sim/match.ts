@@ -77,6 +77,8 @@ export interface WorldState {
   loot: string;
   /** per pallet: 'u' up, 'd' down, 'b' broken */
   pallets: string;
+  /** per locker: '0' free, '1' locked, '2' its lock broken (cannot be locked again) */
+  lockers: string;
   dropped: Dropped[]; doors: Doors; alerts: Alert[];
   /** the scratch marks packed flat, x, y, z, yaw, t each (rounded): they are most of a snap; read them with scratchList */
   scratches: number[];
@@ -95,6 +97,7 @@ const UNLOOT: Record<string, 'key' | 'medkit' | 'lock' | null> = { k: 'key', m: 
 /** Puts the host's world on a guest's map: containers searched and their loot, barricades down or broken (with their blocking). */
 export function applyWorld(m: GameMap, w: WorldState): void {
   m.containers.forEach((c, k) => { c.searched = w.searched[k] === '1'; c.loot = UNLOOT[w.loot[k]] ?? null; });
+  m.lockers.forEach((l, k) => { const c = w.lockers[k] ?? '0'; l.locked = c === '1'; l.lockUsed = c !== '0'; });
   m.pallets.forEach((pl, k) => {
     const st = w.pallets[k];
     if (st === 'd' && pl.state === 'up') dropPalletRule(m, pl);
@@ -171,7 +174,7 @@ export class Match {
   skillChecks: boolean;
   private skillSeq = 0;
   constructor(seed: number, members: { id: string; side: Side }[], opts: MatchOpts = {}) {
-    this.map = buildMap(seed, undefined, { keys: opts.keys ?? 3, locks: false, secondExit: true });
+    this.map = buildMap(seed, undefined, { keys: opts.keys ?? 3, locks: true, secondExit: true });
     this.nav = new Nav(this.map); this.R = rng(seed * 31 + 7);
     this.doors = { keys: 0, need: opts.keys ?? 3, open: false, timer: null, spikes: false };
     this.friendlyFire = opts.friendlyFire ?? true; this.skillChecks = opts.skillChecks ?? true;
@@ -182,8 +185,8 @@ export class Match {
         const body: Body = { x: s.x, y: s.y, z: s.z, yaw: this.map.spawn.yaw, vault: null, moving: false, running: false, sneaking: false };
         const none: Input = { ...noInput(), yaw: body.yaw };
         const p: MPlayer = { id: x.id, side, body, ack: 0, queue: [], qseq: 0, owed: 0, last: none, aux: { focus: null, walk: 0, glassCd: 0, pause: 0, skillTimer: 0 } };
-        if (side === 'sonhador') p.son = { hp: SON_HP, chances: CHANCES, life: 'vivo', respawn: 0, corpse: null, inv: { keys: 0, locks: 0, medkit: 0, gun: newGun() }, boost: 0, invuln: 0, action: null, skill: null, aura: false };
-        else p.pes = { attack: 'pronto', t: 0, stun: 0, pause: 0, breaking: null };
+        if (side === 'sonhador') p.son = { hp: SON_HP, chances: CHANCES, life: 'vivo', respawn: 0, corpse: null, inv: { keys: 0, locks: 0, medkit: 0, gun: newGun() }, boost: 0, invuln: 0, action: null, skill: null, aura: false, hide: null };
+        else p.pes = { attack: 'pronto', t: 0, stun: 0, pause: 0, breaking: null, power: { mode: 'livre', locker: -1, t: 0, cooldown: 0, stealth: 0, victim: null } };
         this.players.set(x.id, p);
       });
     };
@@ -578,6 +581,7 @@ export class Match {
       searched: m.containers.map((c) => (c.searched ? '1' : '0')).join(''),
       loot: m.containers.map((c) => (c.loot ? LOOT[c.loot] : '-')).join(''),
       pallets: m.pallets.map((pl) => pl.state[0]).join(''),
+      lockers: m.lockers.map((l) => (l.locked ? '1' : l.lockUsed ? '2' : '0')).join(''),
       dropped: this.dropped.map((d) => ({ ...d })), doors: { ...this.doors },
       alerts: this.alerts.map((a) => ({ ...a })), scratches: this.scratches.flatMap((c) => [r2(c.x), r1(c.y), r2(c.z), r2(c.yaw), r1(c.t)]),
       result: this.result,
