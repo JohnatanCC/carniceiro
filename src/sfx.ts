@@ -194,6 +194,69 @@ export const retPasso: Sfx = (sr, rnd = Math.random) => {
   return finish(d, sr, 1.3, 0.0008, 0.03);
 };
 
+/** band-limited saw (polyBLEP) at phase `p` (0..1), phase step `dt` */
+function sawB(p: number, dt: number) {
+  let v = 2 * p - 1;
+  if (p < dt) { const x = p / dt; v -= x + x - x * x - 1; } else if (p > 1 - dt) { const x = (p - 1) / dt; v -= x * x + x + x + 1; }
+  return v;
+}
+/** a scream's shape: length, pitch over the scream (`u` 0..1), a second voice at `ratio` rubbing against the first, roughness, shake, the mouth (formants: Hz, damping, gain) */
+interface Voz {
+  L: number; f: (u: number) => number; ratio: number; rough: number; vibHz: number; vibAmt: number; jitter: number;
+  forms: [number, number, number][]; formSlide: number; breath: number; drive: number; att: number;
+  /** a steel ring beaten into the voice (Hz): the Lâmina's */
+  ringHz?: number;
+}
+/**
+ * A throat torn open: a pulse at pitch f(u) that shakes and wanders, every other cycle weaker (the rasp of a broken
+ * voice), a second voice a dissonant step away, breath, all through the mouth's resonances and driven hard.
+ */
+function voz(sr: number, rnd: Rnd, o: Voz): Float32Array {
+  const d = new Float32Array(Math.floor(sr * o.L)), fs = o.forms.map(() => band(sr));
+  let p1 = rnd(), p2 = rnd(), j1 = 0, j2 = 0, half = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, u = t / o.L;
+    j1 += ((rnd() * 2 - 1) * o.jitter * 20 - j1) * 0.002; j2 += ((rnd() * 2 - 1) * o.jitter * 20 - j2) * 0.002;
+    const vib = 1 + o.vibAmt * Math.sin(TAU * o.vibHz * t + 3 * u) * Math.min(1, u * 4), f = o.f(u) * vib, f1 = f * (1 + j1), f2 = f * o.ratio * (1 + j2);
+    p1 += f1 / sr; if (p1 >= 1) { p1 -= 1; half ^= 1; }
+    p2 += f2 / sr; if (p2 >= 1) p2 -= 1;
+    const src = sawB(p1, f1 / sr) * (1 - o.rough * half) + 0.7 * sawB(p2, f2 / sr) + (rnd() * 2 - 1) * o.breath;
+    const slide = 1 + o.formSlide * Math.sin(Math.PI * u);
+    let v = 0; for (let k = 0; k < fs.length; k++) v += fs[k](src, o.forms[k][0] * slide, o.forms[k][1]) * o.forms[k][2];
+    if (o.ringHz) v *= 0.55 + 0.45 * Math.sin(TAU * o.ringHz * t);
+    const env = Math.min(1, t / o.att) * (u < 0.8 ? 1 : ((1 - u) / 0.2) ** 1.3);
+    d[i] = Math.tanh(v * o.drive) * env;
+  }
+  return finish(d, sr, 1, 0.002, 0.04);
+}
+/** The Retorcido's scream: a deep, torn roar out of the chest, a growl under it and a second voice grinding a half step above, the voice breaking down at the end. */
+export const retGrito: Sfx = (sr, rnd = Math.random) => {
+  const L = 1.0 + 0.45 * rnd(), top = 175 + 45 * rnd(), lo = 95 + 20 * rnd(), crack = 0.55 + 0.25 * rnd();
+  return voz(sr, rnd, {
+    L, f: (u) => (u < 0.15 ? lo + (top - lo) * (u / 0.15) ** 0.6 : u < crack ? top * (1 + 0.05 * (u - 0.15)) : top * 0.75 * (1 - 0.3 * (u - crack))),
+    ratio: 1.06 + 0.02 * rnd(), rough: 0.55, vibHz: 5.5 + 1.5 * rnd(), vibAmt: 0.05, jitter: 0.04,
+    forms: [[560, 0.15, 1], [950, 0.12, 0.8], [2450, 0.1, 0.35]], formSlide: 0.15, breath: 0.35, drive: 3, att: 0.04,
+  });
+};
+/** The Lâmina Mortal's: deeper still and not human, two voices a tritone apart, shaking fast, with steel ringing through it. */
+export const lamGrito: Sfx = (sr, rnd = Math.random) => {
+  const L = 0.95 + 0.4 * rnd(), top = 120 + 30 * rnd();
+  return voz(sr, rnd, {
+    L, f: (u) => top * (0.75 + 0.25 * Math.min(1, u / 0.1)) * (1 - 0.15 * u),
+    ratio: 1.414, rough: 0.7, vibHz: 8 + 3 * rnd(), vibAmt: 0.06, jitter: 0.05,
+    forms: [[430, 0.15, 1], [780, 0.12, 0.8], [2200, 0.1, 0.4]], formSlide: 0.1, breath: 0.4, drive: 3.5, att: 0.03, ringHz: 900 + 250 * rnd(),
+  });
+};
+/** Knocked out: a low wail that sinks into a gurgle. */
+export const retAgonia: Sfx = (sr, rnd = Math.random) => {
+  const L = 1.2 + 0.25 * rnd(), top = 240 + 40 * rnd();
+  return voz(sr, rnd, {
+    L, f: (u) => top * 0.3 ** (u ** 1.4) * (u < 0.06 ? 0.8 + 0.2 * u / 0.06 : 1),
+    ratio: 1.05, rough: 0.7, vibHz: 5, vibAmt: 0.05, jitter: 0.06,
+    forms: [[700, 0.14, 1], [1150, 0.12, 0.6], [2500, 0.1, 0.3]], formSlide: -0.4, breath: 0.35, drive: 2.4, att: 0.02,
+  });
+};
+
 // ───── O Zelador: wire, the great blade, breath under the cloth, and his own music ─────
 /** A dreamer walks into the wire: the strands twang against each other and a barb drags. */
 export const arame: Sfx = (sr, rnd = Math.random) => {
@@ -268,6 +331,6 @@ export const zelArrasto: Sfx = (sr, rnd = Math.random) => {
 /** Sounds that loop (their end runs into their start), by name; audio.ts keeps one take of each. */
 export const LOOPS: Record<string, Sfx> = { zelResp, zelArrasto };
 
-export const SFX: Record<string, Sfx> = { gosma, baque, tesoura, golpe, ceifada, retAcorda, retLevanta, retBote, retDor, retCai, retPasso, arame, arameSobe, arameSeco, zelRajada, zelGolpe };
+export const SFX: Record<string, Sfx> = { gosma, baque, tesoura, golpe, ceifada, retAcorda, retLevanta, retBote, retDor, retCai, retPasso, retGrito, lamGrito, retAgonia, arame, arameSobe, arameSeco, zelRajada, zelGolpe };
 /** how many takes of a sound audio.ts keeps, named `gosma0`, `gosma1`…: repeated sounds must not repeat exactly */
-export const TAKES: Record<string, number> = { gosma: 4, baque: 1, tesoura: 2, golpe: 3, ceifada: 3, retAcorda: 2, retLevanta: 2, retBote: 2, retDor: 3, retCai: 2, retPasso: 4, arame: 3, arameSobe: 3, arameSeco: 1, zelRajada: 2, zelGolpe: 3 };
+export const TAKES: Record<string, number> = { gosma: 4, baque: 1, tesoura: 2, golpe: 3, ceifada: 3, retAcorda: 2, retLevanta: 2, retBote: 2, retDor: 3, retCai: 2, retPasso: 4, retGrito: 4, lamGrito: 4, retAgonia: 2, arame: 3, arameSobe: 3, arameSeco: 1, zelRajada: 2, zelGolpe: 3 };

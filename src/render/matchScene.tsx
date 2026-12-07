@@ -167,6 +167,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
 
     // sounds and the furniture's events
     const pos = (e: GameEvent, up = 1): [number, number, number] | null => (e.x === undefined ? null : [e.x, (e.y ?? 0) + up, e.z ?? 0]);
+    const grito = (e: GameEvent) => (e.kind === 'lamina' ? 'lamGrito' : 'retGrito');
     const nearMe = (e: GameEvent, range: number) => (e.x === undefined || Math.abs((e.y ?? me.y) - me.y) > 1.5 ? 0 : Math.max(0, 1 - Math.hypot(e.x - me.x, (e.z ?? me.z) - me.z) / range));
     const rnd = (a: number, b: number) => a + Math.random() * (b - a);
     const mineE = (e: GameEvent) => e.kind === myId;
@@ -219,15 +220,17 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         case 'handGrab': if (mineE(e)) { audio.play('hand_grab', null, 1.2, rnd(0.9, 1.05)); r.cam.shake(0.7); } else audio.play('hand_grab', pos(e, 0.6), 1.0); break;
         case 'handRetract': audio.play('hand_scratch', pos(e, 0.6), 0.8, 1.6); break;
         // the Retorcido has no mouth: bone and blade (sfx.ts), nothing shared with the Carniceiro
-        case 'twistedWake': audio.play('retAcorda', pos(e, 0.6), 1.0, rnd(0.92, 1.06)); break;
-        case 'twistedRise': audio.play('retLevanta', pos(e, 0.6), 0.9, rnd(0.92, 1.06)); break;
-        case 'twistedLunge': audio.play('retBote', pos(e, 1.4), 0.9, rnd(0.95, 1.08)); break;
+        // the Retorcidos' voice: a deep roar (the Lâmina Mortal's deeper, with steel in it) that carries, so they are heard coming
+        case 'twistedWake': audio.play('retAcorda', pos(e, 0.6), 1.0, rnd(0.92, 1.06)); audio.play(grito(e), pos(e, 1.5), 1.2, rnd(0.95, 1.05), true); break;
+        case 'twistedCry': audio.play(grito(e), pos(e, 1.5), 1.1, rnd(0.9, 1.08), true); break;
+        case 'twistedRise': audio.play('retLevanta', pos(e, 0.6), 0.9, rnd(0.92, 1.06)); audio.play(grito(e), pos(e, 1.2), 0.9, rnd(0.85, 0.95), true); break;
+        case 'twistedLunge': audio.play('retBote', pos(e, 1.4), 0.9, rnd(0.95, 1.08)); audio.play(grito(e), pos(e, 1.5), 1.1, rnd(1.05, 1.15), true); break;
         case 'twistedSlash': audio.play('ceifada', pos(e, 1.4), 0.9, rnd(0.97, 1.03)); break;   // its ring is timed to the cut: keep the rate near 1
-        case 'twistedHurt': audio.play('retDor', pos(e, 1.4), 1.0, rnd(0.9, 1.1)); break;
-        case 'twistedDown': audio.play('retCai', pos(e, 0.5), 1.0, rnd(0.92, 1.05)); break;
-        case 'twistedFlee': audio.play('retBote', pos(e, 1.2), 0.85, rnd(1.25, 1.4)); break;   // the Lâmina Mortal turns tail: the lunge's rasp, shrill
+        case 'twistedHurt': audio.play('retDor', pos(e, 1.4), 1.0, rnd(0.9, 1.1)); audio.play(grito(e), pos(e, 1.5), 0.7, rnd(1.1, 1.25), true); break;
+        case 'twistedDown': audio.play('retCai', pos(e, 0.5), 1.0, rnd(0.92, 1.05)); audio.play('retAgonia', pos(e, 0.8), 1.0, e.kind === 'lamina' ? rnd(0.75, 0.82) : rnd(0.95, 1.05), true); break;
+        case 'twistedFlee': audio.play('retBote', pos(e, 1.2), 0.85, rnd(1.25, 1.4)); audio.play('lamGrito', pos(e, 1.5), 1.0, rnd(0.8, 0.88), true); break;   // the Lâmina Mortal turns tail, howling
         case 'twistedRest': audio.play('retCai', pos(e, 0.4), 0.5, rnd(1.1, 1.2)); break;      // and lies down to mend, far off
-        case 'tstep': audio.play('retPasso', pos(e, 0.1), 0.45, rnd(0.9, 1.15)); break;
+        case 'tstep': audio.play('retPasso', pos(e, 0.1), 0.75, rnd(0.9, 1.15)); break;
         case 'teleportOut': audio.play('growl', mineE(e) ? null : pos(e, 1.8), 1.0); break;
         case 'lockerShake': audio.play('locker_shake', pos(e), 0.9); break;
         case 'lockStruggle': audio.play('lock_struggle', pos(e), 1.0); break;

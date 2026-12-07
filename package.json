@@ -13,7 +13,8 @@
     "modelo:retorcido": "node scripts/modelos/retorcido.mjs",
     "modelo:lamina": "node scripts/modelos/retorcido.mjs --lamina",
     "modelo:zelador": "node scripts/modelos/zelador.mjs",
-    "musica": "vite-node scripts/musica-zelador.ts"
+    "musica": "vite-node scripts/musica-zelador.ts",
+    "sons": "vite-node scripts/sons-retorcidos.ts"
   },
   "dependencies": {
     "@react-three/fiber": "^8.17.10",

@@ -21,6 +21,8 @@ export const WINDUP = 0.4, LUNGE_LEN = 4, LUNGE_FROM = 2.8, HIT_R = 1, RECOVER_H
 export const SLASH_FROM = 1.8, SLASH_R = 1.6, SLASH_AIM = 0.15, SLASH_WIND = 0.35, SLASH_TIME = 0.6, SLASH_COS = 0.5, RECOVER_SLASH_HIT = 1.5, RECOVER_SLASH_MISS = 0.9;
 /** seconds without seeing the player before a chaser gives up and goes back to his spot */
 export const GIVE_UP = 7;
+/** after a dreamer, it screams every CRY_MIN..CRY_MAX s (so it is heard coming), and not sooner than CRY_BACK s after it takes up the chase again */
+export const CRY_MIN = 2.2, CRY_MAX = 4.2, CRY_BACK = 1.2;
 /**
  * A Lâmina Mortal: a Retorcido with blades where the hands should be. Twice the life, and every hit of hers takes 2 bars.
  * Hurt down to FLEE_AT or less she runs from the dreamers at SP_FLEE; once none has seen her within FLEE_FAR m for
@@ -85,6 +87,18 @@ export class TwistedPack {
   }
 
   private set(e: Twisted, s: TState) { e.state = s; e.t = 0; }
+  /** an event about `e`, saying where it is and what kind it is (the two kinds sound different) */
+  private ev(type: string, e: Twisted) { this.g.emit(type, { id: e.id, kind: e.kind, x: e.x, y: e.y, z: e.z }); }
+  /** seconds to each one's next scream, and how many it has screamed (the gaps vary, but the same in every copy of the game) */
+  private cries = new Map<number, { left: number; n: number }>();
+  private cry(e: Twisted, dt: number) {
+    let c = this.cries.get(e.id); if (!c) this.cries.set(e.id, (c = { left: CRY_BACK + 0.3, n: 0 }));
+    if (e.state !== 'chase' && e.state !== 'dodge') { c.left = Math.max(c.left, CRY_BACK); return; }
+    c.left -= dt; if (c.left > 0) return;
+    c.n++; const h = Math.sin(e.id * 12.9898 + c.n * 78.233) * 43758.5453;
+    c.left = CRY_MIN + (CRY_MAX - CRY_MIN) * (h - Math.floor(h));
+    this.ev('twistedCry', e);
+  }
   /** The one it is after, while it can still be hurt (null: nobody). */
   private tgt(e: Twisted): Target | null { return e.target ? this.g.targets().find((t) => t.id === e.target) ?? null : null; }
   private distTo(e: Twisted, p: Target | null) { return p ? Math.hypot(p.x - e.x, p.z - e.z) : Infinity; }
@@ -118,12 +132,12 @@ export class TwistedPack {
     if (e.state === 'down') return;
     const g = this.g;
     e.hp -= dmg; e.path = [];
-    if (e.hp <= 0) { e.hp = 0; this.set(e, 'down'); g.emit('twistedDown', { id: e.id, x: e.x, y: e.y, z: e.z }); return; }
-    g.emit('twistedHurt', { id: e.id, x: e.x, y: e.y, z: e.z });
+    if (e.hp <= 0) { e.hp = 0; this.set(e, 'down'); this.ev('twistedDown', e); return; }
+    this.ev('twistedHurt', e);
     if (e.kind === 'lamina' && e.hp <= FLEE_AT) { this.flee(e); return; }
     this.set(e, 'recoil');
   }
-  private wake(e: Twisted) { this.set(e, 'waking'); this.g.emit('twistedWake', { id: e.id, x: e.x, y: e.y, z: e.z }); }
+  private wake(e: Twisted) { this.set(e, 'waking'); this.ev('twistedWake', e); }
 
   update(dt: number) {
     const g = this.g;
@@ -133,6 +147,7 @@ export class TwistedPack {
         for (const t of g.targets()) if (this.same(e, t) && this.distTo(e, t) < (t.sneaking ? WAKE_SNEAK : WAKE_R) && g.nav.los(e, t)) { this.wake(e); e.target = t.id; break; }
         continue;
       }
+      this.cry(e, dt);
       // a target gone (hidden, down, out) or a nearer one in sight while chasing: look again
       if (['chase', 'home', 'waking', 'rising'].includes(e.state) || !this.tgt(e)) this.choose(e);
       const p = this.tgt(e), d = this.dist(e);
@@ -141,16 +156,16 @@ export class TwistedPack {
       switch (e.state) {
         case 'waking': this.face(e, dt); if (e.t >= WAKE_TIME) this.startChase(e); break;
         case 'rising': if (e.t >= RISE_TIME) { if (this.sees(e)) this.startChase(e); else this.goHome(e); } break;
-        case 'down': if (e.t >= KO_TIME) { e.hp = maxHp(e.kind); this.set(e, 'rising'); g.emit('twistedRise', { id: e.id, x: e.x, y: e.y, z: e.z }); } break;
+        case 'down': if (e.t >= KO_TIME) { e.hp = maxHp(e.kind); this.set(e, 'rising'); this.ev('twistedRise', e); } break;
         case 'chase': {
           if (this.sees(e)) e.lost = 0; else e.lost += dt;
           if (e.lost > GIVE_UP) {
             // a Lâmina Mortal still hurt mends where she stands before she goes back to sleep
-            if (e.kind === 'lamina' && e.hp < maxHp(e.kind)) { e.path = []; this.set(e, 'rest'); g.emit('twistedRest', { id: e.id, x: e.x, y: e.y, z: e.z }); } else this.goHome(e);
+            if (e.kind === 'lamina' && e.hp < maxHp(e.kind)) { e.path = []; this.set(e, 'rest'); this.ev('twistedRest', e); } else this.goHome(e);
             break;
           }
           if (d < SLASH_FROM && this.reach(e)) { this.slash(e); break; }
-          if (d < LUNGE_FROM && this.sees(e) && this.clearRun(e)) { this.set(e, 'windup'); g.emit('twistedLunge', { id: e.id, x: e.x, y: e.y, z: e.z }); break; }
+          if (d < LUNGE_FROM && this.sees(e) && this.clearRun(e)) { this.set(e, 'windup'); this.ev('twistedLunge', e); break; }
           e.repath -= dt;
           if (e.repath <= 0) { e.repath = 0.5; e.path = p ? g.nav.findPath(e, p, this.avoid(e)) ?? [] : []; }
           this.moveAlong(e, dt, SP_CHASE);
@@ -177,7 +192,7 @@ export class TwistedPack {
           const ax = (p.x - e.x) / (d || 1), az = (p.z - e.z) / (d || 1);
           const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), facing = -(ax * fx + az * fz);
           const opening = gun.reloading > 0 || gun.loaded === 0 || facing < 0.5 || e.t >= e.dodgeFor;
-          if (e.t >= DODGE_REACT && opening && d <= LUNGE_LEN + HIT_R - 0.2 && this.sees(e) && this.clearRun(e)) { this.set(e, 'windup'); g.emit('twistedLunge', { id: e.id, x: e.x, y: e.y, z: e.z }); break; }
+          if (e.t >= DODGE_REACT && opening && d <= LUNGE_LEN + HIT_R - 0.2 && this.sees(e) && this.clearRun(e)) { this.set(e, 'windup'); this.ev('twistedLunge', e); break; }
           // the player got away, or the time ran out with no clear run at him: chase along the paths again
           if (d > DODGE_R1 + 1.5 || e.t >= e.dodgeFor + 0.5) { this.startChase(e); break; }
           if ((e.flip -= dt) <= 0) { e.side = -e.side; e.flip = this.R.range(0.5, 1.1); }
@@ -195,7 +210,7 @@ export class TwistedPack {
         case 'lunge': {
           const mv = Math.min(e.left, SP_LUNGE * dt);
           const ok = this.step(e, e.lx, e.lz, mv, false); e.left -= mv;
-          if (p && this.sameLevel(e) && this.dist(e) < HIT_R) { g.damage(p.id, this.dmg(e), e); g.emit('twistedHit', { id: e.id, x: e.x, y: e.y, z: e.z }); this.set(e, 'recover'); e.left = RECOVER_HIT; break; }
+          if (p && this.sameLevel(e) && this.dist(e) < HIT_R) { g.damage(p.id, this.dmg(e), e); this.ev('twistedHit', e); this.set(e, 'recover'); e.left = RECOVER_HIT; break; }
           if (!ok || e.left <= 0) { this.set(e, 'recover'); e.left = RECOVER_MISS; }
           break;
         }
@@ -204,7 +219,7 @@ export class TwistedPack {
           if (e.left < 0 && e.t >= SLASH_WIND) {
             const ahead = p ? (Math.sin(e.yaw) * (p.x - e.x) + Math.cos(e.yaw) * (p.z - e.z)) / (d || 1) : -1;
             const hit = !!p && this.reach(e) && d < SLASH_R && ahead > SLASH_COS;
-            if (hit) { g.damage(p!.id, this.dmg(e), e); g.emit('twistedHit', { id: e.id, x: e.x, y: e.y, z: e.z }); }
+            if (hit) { g.damage(p!.id, this.dmg(e), e); this.ev('twistedHit', e); }
             e.left = hit ? RECOVER_SLASH_HIT : RECOVER_SLASH_MISS;
           }
           if (e.t >= SLASH_TIME) { const rest = Math.max(e.left, RECOVER_SLASH_MISS); this.set(e, 'recover'); e.left = rest; }
@@ -219,7 +234,7 @@ export class TwistedPack {
           e.lost = seen ? 0 : e.lost + dt;
           e.flip = pressed ? e.flip + dt : 0;   // (the dodge's timer, free while she runs)
           if (e.flip >= CORNER_TIME) { this.startChase(e); break; }
-          if (e.lost >= FLEE_REST) { e.path = []; this.set(e, 'rest'); g.emit('twistedRest', { id: e.id, x: e.x, y: e.y, z: e.z }); break; }
+          if (e.lost >= FLEE_REST) { e.path = []; this.set(e, 'rest'); this.ev('twistedRest', e); break; }
           if (!e.path.length && seen && e.t > 0.3) {
             // the end of the run and still in sight: another way out, or (cornered) she turns and fights
             this.fleePath(e);
@@ -232,7 +247,7 @@ export class TwistedPack {
           for (const t of g.targets()) if (this.same(e, t) && this.distTo(e, t) < (t.sneaking ? WAKE_SNEAK : WAKE_R) && g.nav.los(e, t)) { this.wake(e); e.target = t.id; break; }
           if (e.state !== 'rest') break;
           e.hp = Math.min(maxHp(e.kind), e.hp + REGEN * dt);
-          if (e.hp >= maxHp(e.kind)) { this.set(e, 'waking'); g.emit('twistedRise', { id: e.id, x: e.x, y: e.y, z: e.z }); }
+          if (e.hp >= maxHp(e.kind)) { this.set(e, 'waking'); this.ev('twistedRise', e); }
           break;
       }
     }
@@ -243,7 +258,7 @@ export class TwistedPack {
   private dmg(e: Twisted) { return e.kind === 'lamina' ? LAMINA_DMG : 1; }
   /** She turns tail (already running: she only finds her way again, the shot having stopped her short). */
   private flee(e: Twisted) {
-    if (e.state !== 'flee') { this.set(e, 'flee'); e.lost = 0; e.flip = 0; this.g.emit('twistedFlee', { id: e.id, x: e.x, y: e.y, z: e.z }); }
+    if (e.state !== 'flee') { this.set(e, 'flee'); e.lost = 0; e.flip = 0; this.ev('twistedFlee', e); }
     this.fleePath(e);
   }
   /** A way to the free spot of her floor farthest from the one she runs from: the nearest dreamer who sees her, or else the one she was after (no path left: nowhere worth running to). A way that starts by going past him is no way out. */
@@ -257,7 +272,7 @@ export class TwistedPack {
     e.path = [];
     for (const o of spots.slice(0, 4)) { const path = g.nav.findPath(e, o.s, this.avoid(e)); if (path?.length && !past(path)) { e.path = path; return; } }
   }
-  private slash(e: Twisted) { this.set(e, 'ceifar'); e.left = -1; e.path = []; this.g.emit('twistedSlash', { id: e.id, x: e.x, y: e.y, z: e.z }); }
+  private slash(e: Twisted) { this.set(e, 'ceifar'); e.left = -1; e.path = []; this.ev('twistedSlash', e); }
   private startChase(e: Twisted) { e.lost = 0; e.repath = 0; e.path = []; this.set(e, 'chase'); }
   private goHome(e: Twisted) {
     e.path = this.g.nav.findPath(e, e.home, this.avoid(e)) ?? [];
@@ -291,7 +306,7 @@ export class TwistedPack {
   }
   private footstep(e: Twisted, d: number) {
     e.stepAcc += d;
-    if (e.stepAcc > 1.1) { e.stepAcc = 0; this.g.emit('tstep', { id: e.id, x: e.x, y: e.y, z: e.z }); }
+    if (e.stepAcc > 1.1) { e.stepAcc = 0; this.ev('tstep', e); }
   }
   /** Follows the path; true when it is finished. */
   private moveAlong(e: Twisted, dt: number, speed: number): boolean {
