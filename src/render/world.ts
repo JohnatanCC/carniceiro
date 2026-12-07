@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameMap, H, W, CEIL, SOLID, B_NONE, idx, isOpen, rampHeight } from '../sim/map';
+import { GameMap, H, W, CEIL, SOLID, B_NONE, STEP, idx, isOpen, isSpiral, rampHeight, type SpiralRamp } from '../sim/map';
 import { rng } from '../sim/rng';
 import { GeoBuilder, bakedMat, makeLight, LightFn, V3 } from './builder';
 import { Textures } from './textures';
@@ -93,7 +93,26 @@ export function buildWorld(map: GameMap, tex: Textures, opts: WorldOpts = {}): W
     }
   }
   // stairs
-  for (const r of map.ramps) {
+  /** a spiral: small columns stepped by the angle, and a wall with a rail wherever a step stands high over the landing */
+  const spiral = (r: SpiralRamp, k: number) => {
+    const n = 18, rise = H / n, sub = 4, s = 1 / sub;
+    for (let cz = r.z0; cz <= r.z1; cz++) for (let cx = r.x0; cx <= r.x1; cx++) {
+      if (map.ramp[idx(cx, cz)] !== k + 1) continue;
+      for (let a = 0; a < sub; a++) for (let b = 0; b < sub; b++) {
+        const x = cx + (a + 0.5) * s, z = cz + (b + 0.5) * s, top = Math.max(rise, Math.ceil(rampHeight(r, x, z) / rise - 1e-6) * rise);
+        B.concrete.box(x, top / 2, z, s, top, s, 0, 0.5);
+      }
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx, nz = cz + dz;
+        if (map.ramp[idx(nx, nz)] === k + 1 || !isOpen(map, 0, nx, nz)) continue;
+        const ex = cx + 0.5 + dx * 0.5, ez = cz + 0.5 + dz * 0.5, h = rampHeight(r, ex, ez);
+        if (h <= STEP) continue;
+        B.concrete.box(ex, (h + 1) / 2, ez, dx ? 0.08 : 1, h + 1, dz ? 0.08 : 1, 0, 0.5);
+      }
+    }
+  };
+  for (const [k, r] of map.ramps.entries()) {
+    if (isSpiral(r)) { spiral(r, k); continue; }
     const za = r.z0, zb = r.z1 + 1, edgeZ = r.closeZ, facesPlusZ = r.closeZ === r.z1 + 1;
     for (let cx = r.x0; cx <= r.x1; cx++) {
       const h0 = rampHeight(r, cx), h1 = rampHeight(r, cx + 1);

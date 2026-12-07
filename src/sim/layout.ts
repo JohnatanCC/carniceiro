@@ -119,6 +119,8 @@ export function parseLayout(def: LayoutDef, problems?: string[]): GameMap {
   // ramps
   def.ramps.forEach((r, k) => {
     for (let z = r.z0; z <= r.z1; z++) for (let x = r.x0; x <= r.x1; x++) {
+      // a spiral is stair only where the layout draws '^' (its box also holds the landing and the core)
+      if (r.kind === 'spiral' && def.floors[0][z][x] !== '^' && def.floors[1][z][x] !== '^') continue;
       map.ramp[idx(x, z)] = k + 1; map.cells[0][idx(x, z)] = VOID; map.cells[1][idx(x, z)] = VOID;
     }
   });

@@ -17,7 +17,15 @@ export interface WindowV { id: number; level: number; cx: number; cz: number; pa
 export interface Lamp { level: number; x: number; z: number; y: number; color: [number, number, number]; power: number }
 export interface Prop { level: number; cx: number; cz: number; kind: string }
 /** Stair ramp along X: rise 1 = height 0 at x0 up to H at x1+1; rise -1 = the opposite. closeZ is the z of the under-ramp wall. */
-export interface Ramp { x0: number; z0: number; x1: number; z1: number; rise: 1 | -1; closeZ: number }
+export interface StraightRamp { kind?: 'straight'; x0: number; z0: number; x1: number; z1: number; rise: 1 | -1; closeZ: number }
+/**
+ * Spiral stair (the CT tower): only the '^' cells of its box (x0..x1, z0..z1) are stair. The height follows the angle
+ * round the centre (cx, cz in metres): 0 at angle a0 (rad, 0 = +x, growing toward +z) up to H after |turn| rad,
+ * turning the way turn's sign says. Less than a full turn, so the top never sits over the bottom.
+ */
+export interface SpiralRamp { kind: 'spiral'; x0: number; z0: number; x1: number; z1: number; cx: number; cz: number; a0: number; turn: number }
+export type Ramp = StraightRamp | SpiralRamp;
+export const isSpiral = (r: Ramp): r is SpiralRamp => r.kind === 'spiral';
 export interface GameMap {
   cells: Uint8Array[]; block: Uint8Array[]; glass: Uint8Array[]; zoneOf: Int16Array[];
   /** per-cell finish char code (0 = default), see finishes.ts */
@@ -36,7 +44,15 @@ export interface GameMap {
 }
 export const idx = (cx: number, cz: number) => cx + cz * W;
 export const levelOf = (y: number) => (y > H * 0.5 ? 1 : 0);
-export function rampHeight(r: Ramp, x: number): number {
+export function rampHeight(r: Ramp, x: number, z = 0): number {
+  if (isSpiral(r)) {
+    const T = Math.abs(r.turn), TAU = Math.PI * 2;
+    let a = (Math.atan2(z - r.cz, x - r.cx) - r.a0) * Math.sign(r.turn);
+    a = ((a % TAU) + TAU) % TAU;
+    // past the top, before the bottom: the nearer end
+    if (a > T) a = a - T < TAU - a ? T : 0;
+    return (H * a) / T;
+  }
   const len = r.x1 + 1 - r.x0;
   const h = r.rise === 1 ? (H * (x - r.x0)) / len : (H * (r.x1 + 1 - x)) / len;
   return Math.max(0, Math.min(H, h));
@@ -53,7 +69,7 @@ export function surface(map: GameMap, x: number, z: number, y: number): number |
   if (cx < 0 || cz < 0 || cx >= W || cz >= W) return null;
   const i = idx(cx, cz);
   const r = map.ramp[i];
-  if (r) { const h = rampHeight(map.ramps[r - 1], x); return Math.abs(h - y) <= STEP ? h : null; }
+  if (r) { const h = rampHeight(map.ramps[r - 1], x, z); return Math.abs(h - y) <= STEP ? h : null; }
   if (map.cells[0][i] === FLOOR && map.block[0][i] === B_NONE && Math.abs(y) <= STEP) return 0;
   if (map.cells[1][i] === FLOOR && map.block[1][i] === B_NONE && Math.abs(y - H) <= STEP) return H;
   return null;

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './editor.css';
-import { W, idx } from '../sim/map';
+import { W, idx, isSpiral } from '../sim/map';
 import { WALL_FINISHES, FLOOR_FINISHES, wallFinish, floorFinish, type Finish } from '../sim/finishes';
 import {
   type EditMap, type Cell, type Region, History, fromMiddle, cell, rectCells, lineCells, roomOutline, drawRoom, drawWall, eraseWalls, paintWalls,
@@ -448,7 +448,8 @@ function Inspector(p: {
         parts.push(<label key="pw" className="ed-range"><span className="cap small">Força</span><input type="range" min={0.1} max={1.5} step={0.05} value={pw} onChange={(e) => p.commit(setLampPower(map, level, x, z, +e.target.value))} /><span>{Math.round(pw * 100)}%</span></label>);
       }
       const r = rampAt(map, x, z);
-      if (r >= 0) parts.push(<Chips key="rise" label="Sobe para" items={[['Leste', 1], ['Oeste', -1]]} value={map.ramps[r].rise} set={(v) => p.commit({ ...map, ramps: map.ramps.map((rr, k) => (k === r ? { ...rr, rise: v as 1 | -1 } : rr)) })} />);
+      const rr0 = r >= 0 ? map.ramps[r] : null;
+      if (rr0 && !isSpiral(rr0)) parts.push(<Chips key="rise" label="Sobe para" items={[['Leste', 1], ['Oeste', -1]]} value={rr0.rise} set={(v) => p.commit({ ...map, ramps: map.ramps.map((rr, k) => (k === r ? { ...rr, rise: v as 1 | -1 } : rr)) })} />);
       if (ch !== '#' && ch !== '.') parts.push(<p key="hint" className="ed-note">{itemByCh(ch)?.hint ?? ''}</p>);
     }
     if (region) {

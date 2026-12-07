@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Game, noInput, Input, RADIUS } from './game';
-import { H, surface, idx, B_PALLET } from './map';
+import { H, surface, idx, B_PALLET, type StraightRamp } from './map';
 
 const quiet = (seed = 1) => { const g = new Game(seed, { skillChecks: false }); g.monster.update = () => {}; g.monster.hear = () => {}; return g; };
 const run = (g: Game, secs: number, inp: Partial<Input>) => { const i = { ...noInput(), ...inp }; for (let t = 0; t < secs - 1e-9; t += 0.05) { g.update(0.05, { ...i, yaw: inp.yaw ?? g.player.yaw }); i.interactPressed = false; i.skillPressed = false; } };
@@ -157,7 +157,7 @@ describe('jogador', () => {
     for (let k = 0; k < 40; k++) { const yaw = k * 1.3; run(g, 3, { mz: 1, run: true, yaw }); expect(surface(g.map, g.player.x, g.player.z, g.player.y)).not.toBeNull(); }
   });
   it('sobe a escada sudeste andando', () => {
-    const g = quiet(); const r = g.map.ramps[1]; g.player.x = r.x0 - 0.5; g.player.z = r.z0 + 0.5; g.player.y = 0;
+    const g = quiet(); const r = g.map.ramps[1] as StraightRamp; g.player.x = r.x0 - 0.5; g.player.z = r.z0 + 0.5; g.player.y = 0;
     run(g, 4, { mz: 1, run: true, yaw: -Math.PI / 2 });
     expect(r.rise).toBe(1);
     expect(g.player.y).toBeGreaterThan(H - 0.4);
