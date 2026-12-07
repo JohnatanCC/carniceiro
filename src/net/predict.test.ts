@@ -4,6 +4,8 @@ import { noInput, type Input } from '../sim/game';
 import { Match } from '../sim/match';
 import { lane } from '../sim/testLane';
 import { Predictor } from './predict';
+/** the host gets inputs a..b (1-based seq) one per step, as they arrive over the network */
+const feed = (mt: Match, a: number, b: number) => { for (let k = a; k <= b; k++) { mt.push('h', k, [inputs[k - 1]]); mt.step(); } };
 
 const inputs: Input[] = Array.from({ length: 30 }, (_, i) => ({ ...noInput(), mz: 1, mx: Math.sin(i * 0.3) * 0.5, yaw: i * 0.004, run: i > 15 }));
 const me = (mt: Match) => mt.snap().players.find((p) => p.id === 'h')!;
@@ -16,12 +18,10 @@ describe('Predictor', () => {
     // the guest starts a little off (a wrong guess the host corrects)
     const pr = new Predictor(buildMap(7), { ...hb, z: hb.z - 0.3 });
     inputs.forEach((i, k) => pr.input(k + 1, i));
-    mt.push('h', 20, inputs.slice(0, 20));
-    for (let k = 0; k < 20; k++) mt.step();
+    feed(mt, 1, 20);
     const old = me(mt);
     pr.reconcile(old);
-    mt.push('h', 30, inputs.slice(20));
-    for (let k = 0; k < 10; k++) mt.step();
+    feed(mt, 21, 30);
     for (const f of ['x', 'y', 'z', 'yaw'] as const) expect(Math.abs(pr.body[f] - hb[f])).toBeLessThan(1e-6);
   });
   it('an old snap (smaller ack) is ignored', () => {
@@ -30,9 +30,9 @@ describe('Predictor', () => {
     hb.x = at.x; hb.z = at.z; hb.y = 0;
     const pr = new Predictor(buildMap(7), { ...hb });
     inputs.forEach((i, k) => pr.input(k + 1, i));
-    mt.push('h', 10, inputs.slice(0, 10)); for (let k = 0; k < 10; k++) mt.step();
+    feed(mt, 1, 10);
     const s10 = { ...me(mt), x: me(mt).x + 5 };
-    mt.push('h', 20, inputs.slice(10, 20)); for (let k = 0; k < 10; k++) mt.step();
+    feed(mt, 11, 20);
     pr.reconcile(me(mt));
     const before = { ...pr.body };
     pr.reconcile(s10);

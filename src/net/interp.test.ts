@@ -35,4 +35,14 @@ describe('Interp', () => {
     it.push(snap(0, { a: 0, b: 0 }), 0); it.push(snap(0.05, { a: 1 }), 0.05);
     expect([...it.sample(0.06).keys()]).toEqual(['a']);
   });
+  it('after one long stall of the host, playback catches up instead of staying past the newest snap', () => {
+    const it = new Interp(0.1);
+    // 20 snaps/s; at t=1 the host freezes 0.5 s, then every snap arrives 0.5 s later than before
+    for (let k = 0; k <= 20; k++) it.push(snap(k * 0.05, { a: k }), k * 0.05);
+    for (let k = 21; k <= 120; k++) it.push(snap(k * 0.05, { a: k }), k * 0.05 + 0.5);
+    // just after a snap arrives the sample still blends between two snaps, not held at the newest
+    const x = it.sample(120 * 0.05 + 0.5 + 0.0125).get('a')!.x;
+    expect(x).toBeLessThan(120 - 0.5);
+    expect(x).toBeGreaterThan(116);
+  });
 });

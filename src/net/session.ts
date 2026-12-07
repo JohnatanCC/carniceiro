@@ -30,6 +30,8 @@ export class Session {
   room: RoomState | null = null;
   phase: Phase = 'sala';
   error: string | null = null;
+  /** counts refusals, so a screen shows each one once */
+  errorSeq = 0;
   seed: number | null = null;
   members: Member[] = [];
   map: GameMap | null = null;
@@ -47,6 +49,9 @@ export class Session {
   private clock = 0;
   private batch: Input[] = [];
   private shown: string | null = null;
+  /** the own body before the last fixed step, to draw it between steps */
+  private prev: { x: number; y: number; z: number } | null = null;
+  private changes = 0;
 
   private constructor(private t: Transport, readonly isHost: boolean, private name: string) { this.myId = t.id; }
 
@@ -65,8 +70,14 @@ export class Session {
     return s;
   }
 
-  onChange(fn: () => void): () => void { this.listeners.push(fn); return () => { this.listeners = this.listeners.filter((f) => f !== fn); }; }
-  private changed() { for (const f of this.listeners) f(); }
+  /** A listener added after something already changed (a reply that beat the screen) is told once, right away. */
+  onChange(fn: () => void): () => void {
+    this.listeners.push(fn);
+    if (this.changes) queueMicrotask(() => { if (this.listeners.includes(fn)) fn(); });
+    return () => { this.listeners = this.listeners.filter((f) => f !== fn); };
+  }
+  private changed() { this.changes++; for (const f of this.listeners) f(); }
+  private refuse(msg: string) { this.error = msg; this.errorSeq++; }
 
   // ---- actions ----
   toggleSide() { if (this.isHost) this.apply(toggleSide(this.room!, this.myId)); else this.toHost({ t: 'side' }); }
@@ -78,6 +89,8 @@ export class Session {
     this.cur = { ...i };
     if (prev) for (const k of PRESSES) this.cur[k] = this.cur[k] || prev[k];
   }
+  /** Stop the held movement (the tab lost focus with a key down): stand still, keep the look. */
+  release() { this.cur = { ...this.take(), mx: 0, mz: 0, run: false, sneak: false, interact: false }; }
   /** Leave the room (a guest), or close it for everyone (the host). */
   leave() {
     if (!this.isHost) this.toHost({ t: 'leave' });
@@ -99,6 +112,7 @@ export class Session {
       this.acc -= SIM_DT;
       const i = this.take();
       this.seq++;
+      const b = this.ownBody(); this.prev = b && { x: b.x, y: b.y, z: b.z };
       if (this.isHost) {
         const mt = this.match!;
         mt.push(this.myId, this.seq, [i]);
@@ -121,10 +135,19 @@ export class Session {
         const b = p.body;
         others.set(p.id, { x: b.x, y: b.y, z: b.z, yaw: b.yaw, moving: b.moving, running: b.running, sneaking: b.sneaking, side: p.side });
       }
-      return { me: mt.players.get(this.myId)!.body, others };
+      return { me: this.between(mt.players.get(this.myId)!.body), others };
     }
     for (const [id, pose] of this.interp.sample(this.clock)) if (id !== this.myId) others.set(id, { ...pose, side: sideOf(id) });
-    return { me: this.predictor!.body, others };
+    return { me: this.between(this.predictor!.body), others };
+  }
+
+  private ownBody() { return this.isHost ? this.match?.players.get(this.myId)?.body ?? null : this.predictor?.body ?? null; }
+  /** The body drawn part way from its previous step to its current one, by how far the clock is into the next step. */
+  private between(b: Body): Body {
+    const p = this.prev;
+    if (!p) return b;
+    const k = Math.max(0, Math.min(1, this.acc / SIM_DT));
+    return { ...b, x: p.x + (b.x - p.x) * k, y: p.y + (b.y - p.y) * k, z: p.z + (b.z - p.z) * k };
   }
 
   // ---- host ----
@@ -156,7 +179,7 @@ export class Session {
   private apply(r: RoomState | string) { this.applyFor(this.myId, r); }
   private applyFor(who: string, r: RoomState | string) {
     if (typeof r === 'string') {
-      if (who === this.myId) { this.error = r; this.changed(); } else this.t.send(who, { t: 'erro', msg: r } satisfies ToGuest);
+      if (who === this.myId) { this.refuse(r); this.changed(); } else this.t.send(who, { t: 'erro', msg: r } satisfies ToGuest);
       return;
     }
     if (who === this.myId) this.error = null;
@@ -191,7 +214,7 @@ export class Session {
         if (this.phase === 'partida') this.members = this.members.filter((x) => m.state.members.some((y) => y.id === x.id));
         this.error = null; this.changed(); return;
       case 'erro':
-        this.error = m.msg;
+        this.refuse(m.msg);
         if (!this.room) { this.phase = 'fim'; this.t.close(); }
         this.changed(); return;
       case 'start': {

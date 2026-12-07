@@ -69,10 +69,11 @@ export function RoomScreen({ session, onLeave }: { session: Session; onLeave: ()
   useEffect(() => session.onChange(redraw), [session]);
   const [toast, setToast] = useState<string | null>(null);
   // a refusal shows for a moment; the same refusal again shows again
-  useEffect(() => session.onChange(() => { if (session.error) setToast(session.error); }), [session]);
+  const seen = useRef(session.errorSeq);
+  useEffect(() => session.onChange(() => { if (session.errorSeq !== seen.current) { seen.current = session.errorSeq; setToast(session.error); } }), [session]);
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 2600); return () => clearTimeout(id); }, [toast]);
   const r = session.room;
-  if (!r) return <div className="ps2-screen"><p className="ps2-note">ENTRANDO NA SALA…</p></div>;
+  if (!r) return <div className="ps2-screen"><p className="ps2-note">ENTRANDO NA SALA…</p><MenuList items={[{ label: 'SAIR', act: onLeave }]} /></div>;
   const me = r.members.find((m) => m.id === session.myId), host = session.isHost, s = settingsText(r);
   const keysN = r.settings.keys === 'dinamico' ? null : r.settings.keys;
   return (

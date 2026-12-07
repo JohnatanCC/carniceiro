@@ -94,6 +94,12 @@ function Match({ session, controls }: Props) {
 export function MatchScene({ session, controls, onLeave }: Props & { onLeave: () => void }) {
   const [locked, setLocked] = useState(controls.locked);
   useEffect(() => { const id = setInterval(() => setLocked(controls.locked), 150); return () => clearInterval(id); }, [controls]);
+  // the tab losing focus with a key down must not leave this player walking for everyone
+  useEffect(() => {
+    const stop = () => { if (document.hidden || !document.hasFocus()) session.release(); };
+    window.addEventListener('blur', stop); document.addEventListener('visibilitychange', stop);
+    return () => { window.removeEventListener('blur', stop); document.removeEventListener('visibilitychange', stop); };
+  }, [session]);
   useEffect(() => { controls.requestLock(); return () => { if (!controls.noLock) document.exitPointerLock?.(); controls.locked = false; controls.keys.clear(); }; }, [controls]);
   const me = session.members.find((m) => m.id === session.myId);
   return (

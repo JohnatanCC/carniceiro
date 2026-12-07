@@ -3,6 +3,8 @@ import type { Snap } from '../sim/match';
 export interface Pose { x: number; y: number; z: number; yaw: number; moving: boolean; running: boolean; sneaking: boolean }
 
 const KEEP = 1;
+/** the clock offset is the smallest seen over this long: low enough to ride out jitter, short enough to forget a stall */
+const OFFSET_WINDOW = 2;
 const lerpAngle = (a: number, b: number, k: number) => { let d = (b - a) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return a + d * k; };
 
 /**
@@ -13,12 +15,14 @@ const lerpAngle = (a: number, b: number, k: number) => { let d = (b - a) % (2 * 
 export class Interp {
   private snaps: Snap[] = [];
   private offset: number | null = null;
+  private offs: { at: number; off: number }[] = [];
   constructor(private delay = 0.1) {}
   push(s: Snap, at: number): void {
     const last = this.snaps[this.snaps.length - 1];
     if (last && s.t <= last.t) return;
-    const off = at - s.t;
-    if (this.offset === null || off < this.offset) this.offset = off;
+    this.offs.push({ at, off: at - s.t });
+    while (this.offs.length > 1 && this.offs[0].at < at - OFFSET_WINDOW) this.offs.shift();
+    this.offset = Math.min(...this.offs.map((o) => o.off));
     this.snaps.push(s);
     while (this.snaps.length > 2 && this.snaps[1].t < s.t - KEEP) this.snaps.shift();
   }

@@ -86,4 +86,47 @@ describe('Session', () => {
     expect(g.phase).toBe('fim');
     expect(h.room?.members).toHaveLength(1);
   });
+  it('the own body is drawn between fixed steps, not only on them', async () => {
+    const { h } = await inMatch();
+    const at = lane(h.match!.map), b = h.match!.players.get('h')!.body;
+    b.x = at.x; b.z = at.z; b.yaw = 0;
+    h.localInput({ ...noInput(), mz: 1 });
+    for (let k = 0; k < 10; k++) h.advance(SIM_DT);
+    const z1 = h.view().me.z;
+    h.advance(SIM_DT / 2);
+    const z2 = h.view().me.z;
+    expect(z1 - z2).toBeGreaterThan(0.01);
+    expect(z1 - z2).toBeLessThan(2.9 * SIM_DT * 0.9);
+  });
+  it('release() stops the held movement (tab switched away while a key was down)', async () => {
+    const { h } = await inMatch();
+    const at = lane(h.match!.map), b = h.match!.players.get('h')!.body;
+    b.x = at.x; b.z = at.z; b.yaw = 0;
+    h.localInput({ ...noInput(), mz: 1 });
+    h.advance(SIM_DT * 3);
+    h.release();
+    const z = b.z;
+    h.advance(SIM_DT * 10);
+    expect(b.z).toBe(z);
+  });
+  it('a refusal counts once; later changes by others do not bring it back', async () => {
+    const { h, g1, g2 } = await room3();
+    g1.toggleSide(); g2.toggleSide(); await settle(); await settle();
+    h.toggleSide();
+    expect(h.error).toBe('Já há 2 pesadelos');
+    const n = h.errorSeq;
+    expect(n).toBeGreaterThan(0);
+    g1.setReady(true); await settle(); await settle();
+    expect(h.errorSeq).toBe(n);
+  });
+  it('a change that came before anyone listened is told to the first listener', async () => {
+    const hub = new LocalHub();
+    Session.host(hub.create(), 'K7Q2', 'Ana');
+    const g = Session.guest(hub.join(), 'Bia', 999);
+    await settle(); await settle();
+    let told = 0;
+    g.onChange(() => told++);
+    await settle();
+    expect(told).toBe(1);
+  });
 });

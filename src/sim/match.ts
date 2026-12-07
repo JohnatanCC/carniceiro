@@ -10,6 +10,9 @@ import type { Side } from './side';
 export const SIM_DT = 1 / 60;
 /** the most made-up steps a player can owe (half a second); a longer stall is played out when the inputs come */
 export const MAX_OWED = 30;
+/** inputs a player may have waiting (0.1 s); more, after a stall of the host, are played as skipped so the delay does not last */
+export const MAX_QUEUE = 6;
+const PRESSES = ['interactPressed', 'skillPressed', 'firePressed', 'reloadPressed'] as const;
 
 export interface MPlayer {
   id: string; side: Side; body: Body;
@@ -84,10 +87,14 @@ export class Match {
    */
   step(): void {
     for (const p of this.players.values()) {
-      while (p.owed > 0 && p.queue.length) { p.queue.shift(); p.owed--; }
+      // skipped inputs (owed, or too many waiting) still pass on their presses: a vault is never lost
+      const carry: Partial<Input> = {};
+      const skip = () => { const x = p.queue.shift()!; for (const k of PRESSES) if (x[k]) carry[k] = true; };
+      while (p.owed > 0 && p.queue.length) { skip(); p.owed--; }
+      while (p.queue.length > MAX_QUEUE) skip();
       const next = p.queue.shift();
       if (!next && p.qseq > 0) p.owed = Math.min(p.owed + 1, MAX_OWED);
-      const i = next ?? held(p.last);
+      const i = { ...(next ?? held(p.last)), ...carry };
       p.ack = p.qseq - p.queue.length;
       p.last = i;
       stepPlayer(this.map, p.body, i);
