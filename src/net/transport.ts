@@ -16,6 +16,8 @@ export interface Transport {
   onClosed(fn: (why: string) => void): void;
   /** host: the match started, the code stops letting people in */
   lock?(): void;
+  /** host: back in the room after a match, the code lets people in again */
+  unlock?(): void;
   close(): void;
 }
 

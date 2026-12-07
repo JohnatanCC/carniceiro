@@ -5,7 +5,7 @@ import { newSkill, BARRELS, START_SHELLS } from './rules';
 import { rng } from './rng';
 import { W, idx, FLOOR, B_NONE } from './map';
 import { noInput, SEARCH_TIME, type Input } from './game';
-import { Match, SIM_DT, MAX_QUEUE, SKILL_TIMEOUT, spawnPoints, modsOf } from './match';
+import { Match, SIM_DT, MAX_QUEUE, SKILL_TIMEOUT, spawnPoints, modsOf, scratchList } from './match';
 import { lane } from './testLane';
 const fwd = (): Input => ({ ...noInput(), mz: 1 });
 const trio = () => new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }]);
@@ -425,6 +425,16 @@ describe('Match: portas e fim', () => {
     expect(mt.snap().players.map((p) => p.id)).not.toContain('h');
     mt.remove('g1'); mt.step();
     expect(mt.result?.dreamers).toEqual([{ id: 'h', outcome: 'saiu' }, { id: 'g1', outcome: 'saiu' }]);
+    // who left counts for neither side: no kills, no win for the nightmare
+    expect(mt.result?.nightmareWins).toBe(false);
+  });
+  it('a snap stays small with many scratch marks (one data channel message)', () => {
+    const mt = quiet();
+    for (let k = 0; k < 128; k++) mt.scratches.push({ x: 10.123456 + k * 0.37, y: 0, z: 20.987654, yaw: 1.23456789 * k, t: (k % 60) / 10 + 0.0123 });
+    expect(JSON.stringify(mt.snap()).length).toBeLessThan(6000);
+    const back = scratchList(mt.world());
+    expect(back).toHaveLength(128);
+    expect(back[5].x).toBeCloseTo(10.123456 + 5 * 0.37, 1); expect(back[5].t).toBeCloseTo(0.5123, 1);
   });
   it('if the last nightmare leaves, the dreamers inside escape', () => {
     const mt = quiet(); kill(mt, 'g1');

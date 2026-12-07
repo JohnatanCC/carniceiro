@@ -80,7 +80,7 @@ export function SonhadorHud({ session, skill }: { session: Session; skill: { cur
   return (
     <div className="hud">
       <div className="cross" />
-      <Team rows={teamRows(v.players, session.members)} full me={session.myId} />
+      <Team rows={teamRows(v.players, session.roster)} full me={session.myId} />
       <Top doors={v.world.doors} />
       <div className="center">
         {!alive ? <div className="label">{s.life === 'morto' ? `Renascendo em ${Math.ceil(s.respawn)}s · clique para ver outro` : s.life === 'fugiu' ? 'Você fugiu · clique para ver outro' : 'Você caiu · clique para ver outro'}</div>
@@ -122,7 +122,7 @@ export function PesadeloHud({ session }: { session: Session }) {
     <div className="hud">
       <div className="cross" />
       <Top doors={v.world.doors} />
-      <Team rows={teamRows(v.players, session.members)} full={false} me={session.myId} />
+      <Team rows={teamRows(v.players, session.roster)} full={false} me={session.myId} />
     </div>
   );
 }
@@ -130,8 +130,8 @@ export function PesadeloHud({ session }: { session: Session }) {
 export function ResultScreen({ session }: { session: Session }) {
   const v = session.view(), r = v.world?.result;
   if (!r) return null;
-  const mySide = session.members.find((m) => m.id === session.myId)?.side ?? 'sonhador';
-  const t = resultText(r, session.myId, mySide, session.members);
+  const mySide = session.roster.find((m) => m.id === session.myId)?.side ?? 'sonhador';
+  const t = resultText(r, session.myId, mySide, session.roster);
   const won = mySide === 'pesadelo' ? r.nightmareWins : r.dreamers.find((d) => d.id === session.myId)?.outcome === 'fugiu';
   return (
     <div className={'ps2-screen ' + (won ? 'win' : 'dead')}>

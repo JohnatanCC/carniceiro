@@ -42,7 +42,7 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
   useEffect(() => {
     const map = session.map!, tex = makeTextures(), world = buildWorld(map, tex);
     const fake = matchGameLike(session), dyn = new Dynamic(fake, world.light, tex);
-    const dreamers = session.members.filter((x) => x.side === 'sonhador').map((x) => x.id);
+    const dreamers = session.roster.filter((x) => x.side === 'sonhador').map((x) => x.id);
     const marks = new MatchMarks(map, dreamers), gun = new ShotgunView();
     scene.background = new THREE.Color(FOG); scene.fog = new THREE.FogExp2(FOG, 0.095);
     const spot = new THREE.SpotLight(0xfff0d8, 34, 24, 0.5, 0.85, 1.6); spot.position.set(0.22, -0.18, 0.05); spot.target.position.set(0.02, -0.06, -1);
@@ -53,7 +53,7 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
     const geo = standInGeometry(), people = new THREE.Group(); scene.add(people);
     const others = new Map<string, Other>();
     const make = (id: string): Other => {
-      const mem = session.members.find((x) => x.id === id), group = new THREE.Group();
+      const mem = session.roster.find((x) => x.id === id), group = new THREE.Group();
       const tag = nameSprite(mem?.name ?? '?', false);
       let o: Other = { id, group, tag };
       if (mem?.side === 'pesadelo') {

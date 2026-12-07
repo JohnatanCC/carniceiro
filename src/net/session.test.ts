@@ -159,13 +159,17 @@ describe('Session: a partida em rede', () => {
     expect(mine(g1)).toEqual([]);
   });
   it('after the result both sides show it, then return to the room with nobody ready', async () => {
-    const { h, g1, g2, ss } = await inMatch();
+    const { h, g1, g2 } = await inMatch();
+    let reopened = 0; (h as unknown as { t: { unlock?: () => void } }).t.unlock = () => reopened++;
     g2.leave();
     await play([h, g1], 0.3);
+    // who left stays in the match's roster, by name, for the HUD and the result
+    for (const s of [h, g1]) expect(s.roster.map((m) => m.name)).toEqual(['Ana', 'Bia', 'Caio']);
     for (const s of [h, g1]) { expect(s.phase).toBe('resultado'); expect(s.view().world?.result?.dreamers.map((d) => d.outcome)).toEqual(['fugiu', 'fugiu']); }
     await play([h, g1], RESULT_TIME + 0.3);
     for (const s of [h, g1]) { expect(s.phase).toBe('sala'); expect(s.room?.members.every((m) => !m.ready)).toBe(true); }
     expect(h.match).toBeNull();
+    expect(reopened).toBe(1);
   });
   it('a hello with version 1 is refused', async () => {
     const hub = new LocalHub();

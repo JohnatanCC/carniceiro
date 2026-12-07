@@ -42,6 +42,8 @@ export class Session {
   errorSeq = 0;
   seed: number | null = null;
   members: Member[] = [];
+  /** everyone the match started with (who left stays here, by name, for the HUD and the result) */
+  roster: Member[] = [];
   map: GameMap | null = null;
   /** host only */
   match: Match | null = null;
@@ -219,7 +221,7 @@ export class Session {
     const room = this.room!, d = room.members.filter((x) => x.side === 'sonhador').length;
     const settings = { size: resolveSize(room.settings, d), keys: resolveKeys(room.settings, d), friendlyFire: room.settings.friendlyFire };
     this.seed = Math.floor(Math.random() * 2 ** 31);
-    this.members = room.members.map((x) => ({ ...x }));
+    this.members = room.members.map((x) => ({ ...x })); this.roster = this.members.map((x) => ({ ...x }));
     this.match = new Match(this.seed, this.members, { keys: settings.keys, friendlyFire: settings.friendlyFire });
     this.sceneEvents = []; this.netEvents = []; this.steps = 0; this.prev = null;
     this.map = this.match.map;
@@ -233,6 +235,7 @@ export class Session {
   private backToRoom() {
     this.room = { ...this.room!, members: this.room!.members.map((x) => ({ ...x, ready: false })), countdown: null };
     this.clearMatch();
+    this.t.unlock?.();
     this.t.broadcast({ t: 'lobby', state: this.room } satisfies ToGuest);
     this.publishRoom();
   }
@@ -255,7 +258,7 @@ export class Session {
         if (!this.room) { this.phase = 'fim'; this.t.close(); }
         this.changed(); return;
       case 'start': {
-        this.seed = m.seed; this.members = m.members;
+        this.seed = m.seed; this.members = m.members; this.roster = m.members.map((x) => ({ ...x }));
         // the same seed, members and settings give the same map and spawns the host has
         const local = new Match(m.seed, m.members, { keys: m.settings.keys, friendlyFire: m.settings.friendlyFire });
         const mine = local.players.get(this.myId)!;

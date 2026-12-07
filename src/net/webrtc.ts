@@ -77,6 +77,8 @@ class HostT extends Emitter implements Transport {
   broadcast(msg: unknown) { const s = JSON.stringify(msg); for (const l of this.links.values()) if (l.dc?.readyState === 'open') l.dc.send(s); }
   /** The match started: nobody else may join by the code. */
   lock() { this.sig.send({ t: 'start' }); }
+  /** Back in the room after a match: the code lets people in again. */
+  unlock() { this.sig.send({ t: 'reopen' }); }
   close() { for (const l of this.links.values()) l.close(); this.links.clear(); this.sig.close(); this.emitClosed('fechada'); }
 }
 

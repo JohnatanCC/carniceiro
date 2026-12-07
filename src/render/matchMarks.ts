@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GameMap } from '../sim/map';
 import type { SnapPlayer, WorldState } from '../sim/match';
 import { ALERT_TIME } from '../sim/mrules';
+import { scratchList } from '../sim/match';
 import { aurasFor, scratchAlpha } from './matchLook';
 import { standInColor, standInGeometry, STAND_IN_H } from './stand-in';
 
@@ -116,7 +117,7 @@ export class MatchMarks {
     });
 
     // scratch marks: only the nightmares see them; additive, so a darker colour is a fainter mark
-    const sc = mySide === 'pesadelo' && w ? w.scratches.slice(-MAX_SCRATCH) : [];
+    const sc = mySide === 'pesadelo' && w ? scratchList(w).slice(-MAX_SCRATCH) : [];
     sc.forEach((s, i) => {
       this.dummy.position.set(s.x, s.y + 0.02, s.z); this.dummy.rotation.set(0, s.yaw, 0); this.dummy.updateMatrix();
       this.scratches.setMatrixAt(i, this.dummy.matrix);

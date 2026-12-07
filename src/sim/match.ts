@@ -77,9 +77,19 @@ export interface WorldState {
   loot: string;
   /** per pallet: 'u' up, 'd' down, 'b' broken */
   pallets: string;
-  dropped: Dropped[]; doors: Doors; alerts: Alert[]; scratches: Scratch[]; result: Result | null;
+  dropped: Dropped[]; doors: Doors; alerts: Alert[];
+  /** the scratch marks packed flat, x, y, z, yaw, t each (rounded): they are most of a snap; read them with scratchList */
+  scratches: number[];
+  result: Result | null;
 }
 export interface Snap { t: number; players: SnapPlayer[]; world: WorldState; events: GameEvent[] }
+const r2 = (v: number) => Math.round(v * 100) / 100, r1 = (v: number) => Math.round(v * 10) / 10;
+/** The scratch marks of a world state. */
+export function scratchList(w: Pick<WorldState, 'scratches'>): Scratch[] {
+  const s = w.scratches, out: Scratch[] = [];
+  for (let i = 0; i + 4 < s.length; i += 5) out.push({ x: s[i], y: s[i + 1], z: s[i + 2], yaw: s[i + 3], t: s[i + 4] });
+  return out;
+}
 const LOOT: Record<string, string> = { key: 'k', medkit: 'm', lock: 'l' };
 const UNLOOT: Record<string, 'key' | 'medkit' | 'lock' | null> = { k: 'key', m: 'medkit', l: 'lock', '-': null };
 /** Puts the host's world on a guest's map: containers searched and their loot, barricades down or broken (with their blocking). */
@@ -252,7 +262,7 @@ export class Match {
     const outcome = (l: string): 'fugiu' | 'caiu' | 'saiu' => (l === 'fora' ? 'caiu' : l === 'saiu' ? 'saiu' : 'fugiu');
     return {
       dreamers: son.map((q) => ({ id: q.id, outcome: outcome(q.son!.life) })),
-      nightmareWins: !noNightmare && this.kills >= Math.min(WIN_KILLS, present.length),
+      nightmareWins: !noNightmare && this.kills > 0 && this.kills >= Math.min(WIN_KILLS, present.length),
       kills: this.kills,
     };
   }
@@ -569,7 +579,7 @@ export class Match {
       loot: m.containers.map((c) => (c.loot ? LOOT[c.loot] : '-')).join(''),
       pallets: m.pallets.map((pl) => pl.state[0]).join(''),
       dropped: this.dropped.map((d) => ({ ...d })), doors: { ...this.doors },
-      alerts: this.alerts.map((a) => ({ ...a })), scratches: this.scratches.map((c) => ({ ...c })),
+      alerts: this.alerts.map((a) => ({ ...a })), scratches: this.scratches.flatMap((c) => [r2(c.x), r1(c.y), r2(c.z), r2(c.yaw), r1(c.t)]),
       result: this.result,
     };
   }
