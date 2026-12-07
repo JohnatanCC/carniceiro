@@ -62,7 +62,7 @@ const KEYS = Object.keys(SPOSES.parado) as (keyof SPose)[];
 /** metres per full step cycle, walking and running */
 const STRIDE = 1.35, STRIDE_RUN = 2.3;
 /** how high the hips are when lying (m): the depth of the body; and how far the hips are from the feet */
-const LIE_Y = 0.14, LIE_HIPS = 0.9;
+const LIE_Y = 0.12, LIE_HIPS = 0.9;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 const MODELS = new Map<SonKind, BBModel>(), TEXS = new Map<SonKind, THREE.Texture>();
