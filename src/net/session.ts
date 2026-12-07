@@ -2,7 +2,7 @@ import type { Transport } from './transport';
 import type { Dificuldade } from '../sim/dificuldade';
 import { PROTOCOL_V, checkHello, type ToGuest, type ToHost } from './protocol';
 import {
-  newRoom, addMember, removeMember, toggleSide, toggleKind, setReady, setSettings, tick, resolveSize, resolveKeys,
+  newRoom, addMember, removeMember, addBot, removeBot, toggleSide, toggleKind, setReady, setSettings, tick, resolveSize, resolveKeys,
   type RoomState, type Settings, type Member,
 } from './room';
 import { Match, SIM_DT, applyWorld, modsOf, type Snap, type SnapPlayer, type WorldState } from '../sim/match';
@@ -14,6 +14,7 @@ import { type Input, type GameEvent, noInput } from '../sim/game';
 import type { Side } from '../sim/side';
 import { Predictor } from './predict';
 import { Interp, type Pose } from './interp';
+import { BotPesadelo } from '../sim/bots';
 
 export type Phase = 'sala' | 'partida' | 'resultado' | 'fim';
 export interface View {
@@ -53,6 +54,8 @@ export class Session {
   map: GameMap | null = null;
   /** host only */
   match: Match | null = null;
+  /** the players the host's computer plays (host only) */
+  private bots: BotPesadelo[] = [];
   /** guest only */
   predictor: Predictor | null = null;
   readonly myId: string;
@@ -108,6 +111,12 @@ export class Session {
   toggleSide() { if (this.isHost) this.apply(toggleSide(this.room!, this.myId)); else this.toHost({ t: 'side' }); }
   /** the next kind of nightmare, for a member on that side */
   toggleKind() { if (this.isHost) this.apply(toggleKind(this.room!, this.myId)); else this.toHost({ t: 'kind' }); }
+  /** the host adds a player its own computer plays, on that side */
+  addBot(side: Side) { if (this.isHost) this.apply(addBot(this.room!, this.myId, side)); }
+  /** the host takes a bot out of the room */
+  removeBot(id: string) { if (this.isHost) this.apply(removeBot(this.room!, this.myId, id)); }
+  /** the host changes which nightmare (or which dreamer) a bot plays */
+  botKind(id: string) { if (this.isHost && this.room?.members.some((m) => m.id === id && m.bot)) this.apply(toggleKind(this.room, id)); }
   setReady(on: boolean) { if (this.isHost) this.apply(setReady(this.room!, this.myId, on)); else this.toHost({ t: 'ready', on }); }
   setSettings(p: Partial<Settings>) { if (this.isHost) this.apply(setSettings(this.room!, this.myId, p)); else this.toHost({ t: 'settings', ...p }); }
   /** The input held now; each fixed step takes it, and a press counts for one step only. */
@@ -148,6 +157,7 @@ export class Session {
       if (this.isHost) {
         const mt = this.match!;
         mt.push(this.myId, this.seq, [i]);
+        for (const b of this.bots) mt.push(b.id, this.seq, [b.think(mt)]);
         mt.step();
         const ev = mt.drainEvents();
         this.sceneEvents.push(...ev); this.netEvents.push(...ev);
@@ -234,6 +244,7 @@ export class Session {
     this.size = settings.size; this.dificuldade = settings.dificuldade;
     this.match = new Match(this.seed, this.members, { keys: settings.keys, friendlyFire: settings.friendlyFire, enemies: settings.enemies, size: settings.size, dificuldade: settings.dificuldade });
     this.sceneEvents = []; this.netEvents = []; this.steps = 0; this.prev = null;
+    this.bots = this.members.filter((x) => x.bot && x.side === 'pesadelo').map((x) => new BotPesadelo(x.id, Math.random));
     this.map = this.match.map;
     this.phase = 'partida';
     this.t.lock?.();
@@ -243,14 +254,14 @@ export class Session {
 
   /** After the result: the same room, nobody ready, ready for another match. */
   private backToRoom() {
-    this.room = { ...this.room!, members: this.room!.members.map((x) => ({ ...x, ready: false })), countdown: null };
+    this.room = { ...this.room!, members: this.room!.members.map((x) => ({ ...x, ready: !!x.bot })), countdown: null };
     this.clearMatch();
     this.t.unlock?.();
     this.t.broadcast({ t: 'lobby', state: this.room } satisfies ToGuest);
     this.publishRoom();
   }
   private clearMatch() {
-    this.match = null; this.predictor = null; this.map = null; this.last = null; this.prev = null;
+    this.match = null; this.bots = []; this.predictor = null; this.map = null; this.last = null; this.prev = null;
     this.phase = 'sala'; this.acc = 0; this.batch = []; this.answer = null; this.cur = null;
     this.interp = new Interp();
   }

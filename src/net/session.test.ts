@@ -151,6 +151,32 @@ describe('Session: a partida em rede', () => {
     expect(on(r.h).filter(Boolean).length).toBeLessThan(r.h.map!.lamps.length / 2);
     for (const g of [r.g1, r.g2]) expect(on(g)).toEqual(on(r.h));
   });
+  it('the host plays alone against a nightmare bot: the bot is ready, the match starts and the bot moves', async () => {
+    const hub = new LocalHub();
+    const h = Session.host(hub.create(), 'B0T1', 'Ana');
+    await settle();
+    h.addBot('pesadelo');
+    const bot = h.room!.members.find((m) => m.bot)!;
+    expect(bot.name).toMatch(/BOT/); expect(bot.ready).toBe(true);
+    h.botKind(bot.id);
+    expect(h.room!.members.find((m) => m.bot)!.kind).toBe('zelador');
+    h.setReady(true);
+    await play([h], 3.2);
+    expect(h.phase).toBe('partida');
+    const p = h.match!.players.get(bot.id)!, x0 = p.body.x, z0 = p.body.z;
+    await play([h], 4);
+    expect(Math.hypot(p.body.x - x0, p.body.z - z0)).toBeGreaterThan(1);
+  });
+  it('only the host adds or removes bots', async () => {
+    const { h, g1 } = await room3();
+    g1.addBot('pesadelo'); await settle(); await settle();
+    expect(h.room!.members.some((m) => m.bot)).toBe(false);
+    h.addBot('pesadelo'); await settle(); await settle();
+    const id = h.room!.members.find((m) => m.bot)!.id;
+    expect(g1.room!.members.some((m) => m.id === id)).toBe(true);
+    h.removeBot(id); await settle(); await settle();
+    expect(g1.room!.members.some((m) => m.bot)).toBe(false);
+  });
   it("guest map follows the host's pallets", async () => {
     const { h, g1, ss } = await inMatch();
     const pl = h.match!.map.pallets.find((x) => x.level === 0)!;

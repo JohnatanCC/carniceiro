@@ -82,3 +82,4 @@
 .mh-power .pips { display: flex; gap: 5px; justify-content: flex-end; margin-bottom: 5px; }
 .mh-power .pips i { width: 22px; height: 9px; border: 1px solid #4a423c; background: #2a2522; }
 .mh-power .pips i.on { background: #c23a2c; border-color: #e0483a; }
+.lobby-members li.bot .name { color: #9fb4c8; font-style: italic; }
