@@ -1,4 +1,4 @@
-import { type GameMap, type Container, type Pallet, idx, levelOf, B_NONE, B_PALLET } from './map';
+import { type GameMap, type Container, type Pallet, idx, levelOf, H, B_NONE, B_PALLET } from './map';
 import type { Nav } from './nav';
 import type { Rng } from './rng';
 
@@ -15,6 +15,42 @@ export const SHOT_CONE = 0.12, SHOT_RANGE = 15, SHOT_NEAR = 4, DMG_NEAR = 24, DM
 export interface Skill { phase: 'warn' | 'run'; t: number; angle: number; zone: number; len: number }
 export interface Inventory { keys: number; locks: number; medkit: number; gun: Gun }
 export const MEDKIT_CHARGES = 4;
+
+/** Something the player could use: what it is, its id, where to aim at, and from how far. */
+export interface Cand { type: string; id: number | string; x: number; z: number; range: number }
+/** The usable things of the map on the body's floor, in the order the focus looks at them. */
+export function mapCandidates(m: GameMap, b: { y: number }, lockers = true): Cand[] {
+  const lvl = levelOf(b.y), out: Cand[] = [];
+  for (const c of m.containers) if (c.level === lvl && (!c.searched || c.loot === 'medkit')) out.push({ type: 'container', id: c.id, x: c.cx + 0.5, z: c.cz + 0.5, range: 1.7 });
+  if (lockers) for (const l of m.lockers) if (l.level === lvl) out.push({ type: 'locker', id: l.id, x: l.cx + 0.5, z: l.cz + 0.5, range: 1.7 });
+  for (const w of m.windows) if (w.level === lvl) out.push({ type: 'window', id: w.id, x: w.cx + 0.5, z: w.cz + 0.5, range: 1.6 });
+  return out;
+}
+/** The pallets of the body's floor, each at its cell nearest to the body. */
+export function palletCandidates(m: GameMap, b: { x: number; y: number; z: number }): Cand[] {
+  const lvl = levelOf(b.y), out: Cand[] = [];
+  for (const pl of m.pallets) if (pl.level === lvl && pl.state !== 'broken') {
+    let bx = 0, bz = 0, bd = Infinity;
+    for (const [cx, cz] of pl.cells) { const d = Math.hypot(cx + 0.5 - b.x, cz + 0.5 - b.z); if (d < bd) { bd = d; bx = cx + 0.5; bz = cz + 0.5; } }
+    out.push({ type: 'pallet', id: pl.id, x: bx, z: bz, range: 1.6 });
+  }
+  return out;
+}
+/** What the body is looking at among the candidates (near and in front wins); nothing while not standing on a floor. */
+export function pickFocus<C extends Cand>(b: { x: number; y: number; z: number; yaw: number }, cands: C[]): C | null {
+  if (Math.abs(b.y - levelOf(b.y) * H) >= 0.3) return null;
+  const fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw);
+  let best: C | null = null, bs = Infinity;
+  for (const c of cands) {
+    const dx = c.x - b.x, dz = c.z - b.z, d = Math.hypot(dx, dz);
+    if (d > c.range) continue;
+    const dot = d > 1e-3 ? (dx * fx + dz * fz) / d : 1;
+    if (dot < 0.45 && d > 0.8) continue;
+    const s = d - dot * 0.6;
+    if (s < bs) { bs = s; best = c; }
+  }
+  return best;
+}
 
 export const newGun = (): Gun => ({ loaded: BARRELS, reserve: START_SHELLS - BARRELS, reloading: 0, cooldown: 0 });
 

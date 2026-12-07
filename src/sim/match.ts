@@ -4,14 +4,21 @@ import { type Input, type GameEvent, noInput } from './game';
 import type { Side } from './side';
 import { Nav } from './nav';
 import { rng, type Rng } from './rng';
-import { newGun, dropPallet as dropPalletRule, breakPallet, pushOffPallet, underPallet } from './rules';
+import {
+  newGun, newSkill, dropPallet as dropPalletRule, breakPallet, pushOffPallet, underPallet, palletVaultTarget, searchContainer,
+  takeMedkit, stepGun, fireGun, shotDamageAt, mapCandidates, palletCandidates, pickFocus, type Cand,
+} from './rules';
 import type { Pallet } from './map';
 import {
   type SonState, type PesState, type MAction, PES_SPEED, LUNGE_MUL, BOOST_MUL, BOOST_TIME, INVULN_TIME, SON_HP, CHANCES,
   RESPAWN_TIME, REVIVE_MUL, HEAL_RANGE, HOLD_LUNGE, LUNGE_MAX, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HIT_RANGE, HIT_CONE,
-  PES_VAULT, PES_BREAK, PALLET_STUN,
+  PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, SKILL_CHANCE_HEAL, SKILL_CHANCE_SEARCH, ALERT_TIME,
+  SHOT_STUN, SHOT_STUN_RANGE, SCRATCH_GAP, SCRATCH_LIFE,
 } from './mrules';
-import { RADIUS, SP_RUN } from './body';
+import { RADIUS, SP_RUN, VAULT_FAST, startVault } from './body';
+import { SEARCH_TIME } from './game';
+/** a skill check the client never answered is a fail this long after it started (warning + one turn + slack) */
+export const SKILL_TIMEOUT = 2.3;
 
 /**
  * A multiplayer match, as the host runs it: every player's body on the same map, moved one fixed step at a time
@@ -33,6 +40,8 @@ export interface MPlayer {
   /** steps made up while the queue was empty: that many late inputs are skipped when they arrive */
   owed: number;
   last: Input;
+  /** what the player is looking at, and the small clocks of a dreamer's step */
+  aux: { focus: Cand | null; walk: number; glassCd: number; pause: number; skillTimer: number };
   /** a dreamer's life, keys and items; a nightmare's attack */
   son?: SonState; pes?: PesState;
 }
@@ -40,7 +49,9 @@ export interface MPlayer {
 export interface Mods { speedMul: number; frozen: boolean; side: Side; /** a lunge: straight ahead whatever the keys */ forward?: boolean }
 const FREE: Mods = { speedMul: 1, frozen: false, side: 'sonhador' };
 export interface Dropped { id: number; x: number; y: number; z: number; n: number }
-export interface MatchOpts { keys?: number; friendlyFire?: boolean }
+export interface MatchOpts { keys?: number; friendlyFire?: boolean; /** off in tests that hold E for a set time */ skillChecks?: boolean }
+export interface Alert { x: number; y: number; z: number; t: number }
+export interface Scratch { x: number; y: number; z: number; yaw: number; t: number }
 export interface SnapPlayer { id: string; side: Side; x: number; y: number; z: number; yaw: number; moving: boolean; running: boolean; sneaking: boolean; vault: Vault | null; ack: number }
 export interface Snap { t: number; players: SnapPlayer[] }
 
@@ -105,17 +116,23 @@ export class Match {
   friendlyFire: boolean;
   private events: GameEvent[] = [];
   private nextDrop = 1;
+  /** loud noises the nightmares see for a moment */
+  alerts: Alert[] = [];
+  /** marks a running dreamer leaves behind (the nightmares see them) */
+  scratches: Scratch[] = [];
+  skillChecks: boolean;
+  private skillSeq = 0;
   constructor(seed: number, members: { id: string; side: Side }[], opts: MatchOpts = {}) {
     this.map = buildMap(seed, undefined, { keys: opts.keys ?? 3, locks: false, secondExit: true });
     this.nav = new Nav(this.map); this.R = rng(seed * 31 + 7);
-    this.friendlyFire = opts.friendlyFire ?? true;
+    this.friendlyFire = opts.friendlyFire ?? true; this.skillChecks = opts.skillChecks ?? true;
     const place = (side: Side, near: { x: number; y: number; z: number }) => {
       const list = members.filter((x) => x.side === side), at = spawnPoints(this.map, list.length, near);
       list.forEach((x, k) => {
         const s = at[k] ?? at[0] ?? near;
         const body: Body = { x: s.x, y: s.y, z: s.z, yaw: this.map.spawn.yaw, vault: null, moving: false, running: false, sneaking: false };
         const none: Input = { ...noInput(), yaw: body.yaw };
-        const p: MPlayer = { id: x.id, side, body, ack: 0, queue: [], qseq: 0, owed: 0, last: none };
+        const p: MPlayer = { id: x.id, side, body, ack: 0, queue: [], qseq: 0, owed: 0, last: none, aux: { focus: null, walk: 0, glassCd: 0, pause: 0, skillTimer: 0 } };
         if (side === 'sonhador') p.son = { hp: SON_HP, chances: CHANCES, life: 'vivo', respawn: 0, corpse: null, inv: { keys: 0, locks: 0, medkit: 0, gun: newGun() }, boost: 0, invuln: 0, action: null, skill: null, aura: false };
         else p.pes = { attack: 'pronto', t: 0, stun: 0, pause: 0, breaking: null };
         this.players.set(x.id, p);
@@ -139,7 +156,7 @@ export class Match {
     for (const p of this.players.values()) {
       // skipped inputs (owed, or too many waiting) still pass on their presses: a vault is never lost
       const carry: Partial<Input> = {};
-      const skip = () => { const x = p.queue.shift()!; for (const k of PRESSES) if (x[k]) carry[k] = true; };
+      const skip = () => { const x = p.queue.shift()!; for (const k of PRESSES) if (x[k]) carry[k] = true; if (x.skillId) { carry.skillId = x.skillId; carry.skillOk = x.skillOk; } };
       while (p.owed > 0 && p.queue.length) { skip(); p.owed--; }
       while (p.queue.length > MAX_QUEUE) skip();
       const next = p.queue.shift();
@@ -148,15 +165,23 @@ export class Match {
       p.ack = p.qseq - p.queue.length;
       p.last = i;
       if (p.pes) this.nightmareActs(p, i);
-      const ox = p.body.x, oz = p.body.z, mods = modsOf(p);
+      const ox = p.body.x, oz = p.body.z, mods = modsOf(p), wasVault = !!p.body.vault;
       stepPlayer(this.map, p.body, i, mods);
+      if (p.son?.life === 'vivo') this.dreamerMoved(p, i, Math.hypot(p.body.x - ox, p.body.z - oz), wasVault);
       // a lunge that runs into something ends there
       if (p.pes?.attack === 'investida' && !p.body.vault && Math.hypot(p.body.x - ox, p.body.z - oz) < 0.3 * SP_RUN * mods.speedMul * SIM_DT) this.swing(p);
     }
     for (const p of this.players.values()) if (p.son?.life === 'vivo') this.dreamerActs(p, p.last);
     for (const p of this.players.values()) if (p.son) this.dreamerTimers(p);
+    for (const a of this.alerts) a.t += SIM_DT;
+    for (const c of this.scratches) c.t += SIM_DT;
+    this.alerts = this.alerts.filter((a) => a.t < ALERT_TIME);
+    this.scratches = this.scratches.filter((c) => c.t < SCRATCH_LIFE);
     this.time += SIM_DT;
   }
+  /** The events since the last call (sounds, messages), oldest first. */
+  drainEvents(): GameEvent[] { const e = this.events; this.events = []; return e; }
+  alert(x: number, y: number, z: number) { this.alerts.push({ x, y, z, t: 0 }); this.emit('alert', { x, y, z }); }
   emit(type: string, e: Omit<GameEvent, 'type'> = {}) { this.events.push({ type, ...e }); if (this.events.length > 400) this.events.splice(0, 200); }
 
   // ---- nightmares ----
@@ -253,23 +278,148 @@ export class Match {
     s.inv.keys = 0;
   }
   private cancel(p: MPlayer) { if (p.son) { p.son.action = null; p.son.skill = null; } }
-  /** What a living dreamer does with the keys held this step. */
-  private dreamerActs(p: MPlayer, i: Input) {
-    const s = p.son!, b = p.body;
-    // holding E on a teammate's body
-    const corpse = i.interact && !b.moving ? this.deadNear(b) : null;
-    if (corpse) { if (s.action?.kind !== 'revive' || s.action.target !== corpse.id) s.action = { kind: 'revive', target: corpse.id, progress: 0 }; }
-    else if (s.action?.kind === 'revive') s.action = null;
-  }
-  private deadNear(b: Body): MPlayer | null {
-    let best: MPlayer | null = null, bd = HEAL_RANGE;
-    for (const q of this.players.values()) {
-      const c = q.son?.life === 'morto' ? q.son.corpse : null;
-      if (!c || Math.abs(c.y - b.y) > 1) continue;
-      const d = Math.hypot(c.x - b.x, c.z - b.z);
-      if (d <= bd) { bd = d; best = q; }
+  /** After a living dreamer's body moved: glass underfoot, scratches when running, a fast vault just started. */
+  private dreamerMoved(p: MPlayer, i: Input, moved: number, wasVault: boolean) {
+    const b = p.body, a = p.aux;
+    a.glassCd = Math.max(0, a.glassCd - SIM_DT);
+    if (!wasVault && b.vault && b.vault.dur === VAULT_FAST) { this.cancel(p); this.emit('vault', { x: b.x, y: b.y, z: b.z }); this.alert(b.x, b.y, b.z); }
+    else if (!wasVault && b.vault) { this.cancel(p); this.emit('vault', { x: b.x, y: b.y, z: b.z }); }
+    if (!b.moving || b.vault) return;
+    const cell = idx(Math.floor(b.x), Math.floor(b.z));
+    if (!i.sneak && a.glassCd <= 0 && this.map.glass[levelOf(b.y)][cell] && !this.map.ramp[cell]) { a.glassCd = 1.2; this.emit('glass', { x: b.x, y: b.y, z: b.z }); this.alert(b.x, b.y, b.z); }
+    if (!b.running) return;
+    a.walk += moved;
+    while (a.walk >= SCRATCH_GAP) {
+      a.walk -= SCRATCH_GAP;
+      const side = this.R.range(-0.4, 0.4);
+      this.scratches.push({ x: b.x + Math.cos(b.yaw) * side, y: b.y, z: b.z - Math.sin(b.yaw) * side, yaw: this.R.range(0, Math.PI * 2), t: 0 });
     }
-    return best;
+  }
+  /** What a living dreamer can use now, among the map's things, keys on the floor, hurt teammates and teammates' bodies. */
+  private dreamerFocus(p: MPlayer): Cand | null {
+    const b = p.body, m = this.map, cands: Cand[] = [...mapCandidates(m, b, false), ...palletCandidates(m, b)];
+    for (const d of this.dropped) if (Math.abs(d.y - b.y) < 1) cands.push({ type: 'keys', id: d.id, x: d.x, z: d.z, range: 1.7 });
+    for (const q of this.players.values()) {
+      const s = q.son;
+      if (!s || q === p) continue;
+      if (s.life === 'vivo' && s.hp < SON_HP && Math.abs(q.body.y - b.y) < 1) cands.push({ type: 'mate', id: q.id, x: q.body.x, z: q.body.z, range: HEAL_RANGE });
+      if (s.life === 'morto' && s.corpse && Math.abs(s.corpse.y - b.y) < 1) cands.push({ type: 'corpse', id: q.id, x: s.corpse.x, z: s.corpse.z, range: HEAL_RANGE });
+    }
+    return pickFocus(b, cands);
+  }
+  /** The text shown for what the player is looking at. */
+  promptOf(id: string): string | null {
+    const p = this.players.get(id), f = p?.aux.focus;
+    if (!p || !f) return null;
+    const m = this.map;
+    switch (f.type) {
+      case 'container': { const c = m.containers[f.id as number]; return c.searched ? '[E] Pegar kit médico' : c.kind === 'gaveta' ? '[E] Procurar na gaveta' : '[E] Procurar no armário'; }
+      case 'pallet': return m.pallets[f.id as number].state === 'up' ? '[E] Derrubar barricada' : '[E] Pular barricada';
+      case 'window': return '[E] Pular janela';
+      case 'keys': return '[E] Pegar as chaves';
+      case 'mate': return p.son!.inv.medkit > 0 ? '[E] Curar (kit médico)' : '[E] Curar';
+      case 'corpse': return '[E] Ajudar a renascer';
+      default: return null;
+    }
+  }
+  /** What a living dreamer does this step: the gun, a press on what it looks at, an action held, a skill check. */
+  private dreamerActs(p: MPlayer, i: Input) {
+    const s = p.son!, b = p.body, a = p.aux, m = this.map;
+    a.pause = Math.max(0, a.pause - SIM_DT);
+    this.dreamerGun(p, i);
+    if (b.vault) { a.focus = null; return; }
+    if (s.action && s.action.kind !== 'revive' && Math.hypot(i.mx, i.mz) > 0.1) this.cancel(p);
+    const f = a.focus = this.dreamerFocus(p);
+    if (f && i.interactPressed) {
+      if (f.type === 'pallet') {
+        const pl = m.pallets[f.id as number];
+        if (pl.state === 'up') { this.cancel(p); this.dropPallet(pl); const mid = this.palletMid(pl); this.alert(mid.x, mid.y, mid.z); return; }
+        const t = palletVaultTarget(pl, b);
+        if (startVault(m, b, t.x, t.z, i.run)) { this.cancel(p); this.emit('vault', { x: b.x, y: b.y, z: b.z }); if (i.run) this.alert(b.x, b.y, b.z); }
+        return;
+      }
+      if (f.type === 'container') { const c = m.containers[f.id as number]; if (c.searched && c.loot === 'medkit') { if (takeMedkit(c, s.inv)) this.emit('pickup', { kind: 'medkit', id: c.id }); return; } }
+      if (f.type === 'keys') {
+        const k = this.dropped.findIndex((d) => d.id === f.id);
+        if (k >= 0) { s.inv.keys += this.dropped[k].n; this.dropped.splice(k, 1); this.emit('pickup', { kind: 'key', x: b.x, y: b.y, z: b.z }); }
+        return;
+      }
+    }
+    const hold: Omit<MAction, 'progress'> | null = !f || !i.interact ? null
+      : f.type === 'container' && !m.containers[f.id as number].searched ? { kind: 'search', target: f.id }
+      : f.type === 'mate' ? { kind: 'heal', target: f.id }
+      : f.type === 'corpse' ? { kind: 'revive', target: f.id } : null;
+    const self = !hold && i.heal && !b.moving && s.inv.medkit > 0 && s.hp < SON_HP ? { kind: 'heal' as const, target: p.id } : null;
+    const want = hold ?? self;
+    if (!want) { if (s.action) this.cancel(p); return; }
+    if (!s.action || s.action.kind !== want.kind || s.action.target !== want.target) {
+      this.cancel(p); s.action = { ...want, progress: 0 };
+      if (want.kind === 'search') this.emit('search', { x: f!.x, y: b.y, z: f!.z });
+    }
+    const act = s.action;
+    if (act.kind === 'search') {
+      if (a.pause <= 0) act.progress += SIM_DT / SEARCH_TIME;
+      if (act.progress >= 1) {
+        const c = m.containers[act.target as number], got = searchContainer(c, s.inv);
+        this.cancel(p); this.emit('pickup', { kind: got, id: c.id, x: b.x, y: b.y, z: b.z });
+        return;
+      }
+    } else if (act.kind === 'heal') {
+      const t = this.players.get(act.target as string)?.son;
+      if (!t || t.life !== 'vivo' || t.hp >= SON_HP) { this.cancel(p); return; }
+      const kit = s.inv.medkit > 0;
+      if (a.pause <= 0) act.progress += SIM_DT / (kit ? HEAL_KIT : HEAL_HAND);
+      if (act.progress >= 1) {
+        t.hp++; if (kit) s.inv.medkit--;
+        act.progress = 0; this.emit('healed', { kind: act.target as string });
+        if (t.hp >= SON_HP || (act.target === p.id && s.inv.medkit <= 0)) { this.cancel(p); return; }
+      }
+    }
+    this.dreamerSkill(p, i);
+  }
+  /** Skill checks while searching or healing: the host rolls them, the player's own screen runs them and answers. */
+  private dreamerSkill(p: MPlayer, i: Input) {
+    const s = p.son!, a = p.aux, act = s.action;
+    if (!act || (act.kind !== 'search' && act.kind !== 'heal')) { s.skill = null; return; }
+    if (s.skill) {
+      s.skill.t += SIM_DT;
+      if (i.skillId === s.skill.id) this.resolveSkill(p, i.skillOk);
+      else if (s.skill.t >= SKILL_TIMEOUT) this.resolveSkill(p, false);
+      return;
+    }
+    if (!this.skillChecks || a.pause > 0) return;
+    a.skillTimer += SIM_DT;
+    if (a.skillTimer < 1) return;
+    a.skillTimer = 0;
+    if (this.R.next() < (act.kind === 'heal' ? SKILL_CHANCE_HEAL : SKILL_CHANCE_SEARCH)) { s.skill = { ...newSkill(this.R), id: ++this.skillSeq }; this.emit('skillWarn', { kind: p.id }); }
+  }
+  private resolveSkill(p: MPlayer, ok: boolean) {
+    const s = p.son!, b = p.body, act = s.action;
+    s.skill = null; p.aux.skillTimer = 0;
+    if (!act) return;
+    if (ok) { act.progress = Math.min(0.999, act.progress + 0.05); this.emit('skillGood', { kind: p.id }); return; }
+    act.progress = Math.max(0, act.progress - 0.3); p.aux.pause = 1;
+    this.emit('skillFail', { x: b.x, y: b.y, z: b.z, kind: p.id }); this.alert(b.x, b.y, b.z);
+  }
+  /** The shotgun: a shot stuns a nightmare up close and, with friendly fire, takes a bar off a teammate it hits. */
+  private dreamerGun(p: MPlayer, i: Input) {
+    const gun = p.son!.inv.gun, b = p.body;
+    const r = stepGun(gun, SIM_DT, i.reloadPressed);
+    if (r === 'reloaded' || r === 'reloadStart') this.emit(r, { kind: p.id });
+    if (r || !i.firePressed || b.vault) return;
+    const f = fireGun(gun);
+    if (f === 'reload') this.emit('reloadStart', { kind: p.id }); else if (f === 'dry') this.emit('dryFire', { kind: p.id });
+    if (f !== 'shot') return;
+    this.emit('shot', { x: b.x, y: b.y, z: b.z, kind: p.id });
+    for (const q of this.players.values()) {
+      if (q === p) continue;
+      const dmg = shotDamageAt(this.nav, b, q.body.x, q.body.z, q.body.y);
+      if (dmg <= 0) continue;
+      if (q.pes && Math.hypot(q.body.x - b.x, q.body.z - b.z) <= SHOT_STUN_RANGE) {
+        q.pes.stun = SHOT_STUN; q.pes.attack = 'pronto'; q.pes.breaking = null;
+        this.emit('stun', { x: q.body.x, y: q.body.y, z: q.body.z, kind: q.id });
+      } else if (q.son?.life === 'vivo' && this.friendlyFire) this.hurt(q.id, 1, b);
+    }
   }
   private dreamerTimers(p: MPlayer) {
     const s = p.son!;

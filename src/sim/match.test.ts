@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { canStand, SP_RUN } from './body';
-import { SON_HP, CHANCES, RESPAWN_TIME, REVIVE_MUL, PES_SPEED, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HOLD_LUNGE, LUNGE_MAX, LUNGE_MUL, PES_VAULT, PES_BREAK, PALLET_STUN } from './mrules';
+import { SON_HP, CHANCES, RESPAWN_TIME, REVIVE_MUL, PES_SPEED, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HOLD_LUNGE, LUNGE_MAX, LUNGE_MUL, PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, ALERT_TIME, SHOT_STUN, SCRATCH_GAP, SCRATCH_LIFE } from './mrules';
+import { newSkill, BARRELS, START_SHELLS } from './rules';
+import { rng } from './rng';
 import { W, idx, FLOOR, B_NONE } from './map';
-import { noInput, type Input } from './game';
-import { Match, SIM_DT, MAX_QUEUE, spawnPoints, modsOf } from './match';
+import { noInput, SEARCH_TIME, type Input } from './game';
+import { Match, SIM_DT, MAX_QUEUE, SKILL_TIMEOUT, spawnPoints, modsOf } from './match';
 import { lane } from './testLane';
 const fwd = (): Input => ({ ...noInput(), mz: 1 });
 const trio = () => new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }]);
@@ -124,12 +126,12 @@ describe('Match: vida e morte do sonhador', () => {
   });
   it('a teammate holding E on the body makes the respawn 4x faster and brings them back beside it', () => {
     const mt = trio(), b = put(mt, 'h', lane(mt.map)), at = { x: b.x, z: b.z };
-    put(mt, 'g1', { x: at.x, z: at.z - 1 });
+    put(mt, 'g1', { x: at.x, z: at.z - 1 }).yaw = Math.PI; // looking at the body
     kill(mt, 'h');
     drive(mt, 'g1', { interact: true }, Math.round((RESPAWN_TIME / REVIVE_MUL + 0.2) / SIM_DT));
     expect(son(mt, 'h').life).toBe('vivo');
     expect(Math.hypot(b.x - at.x, b.z - at.z)).toBeLessThan(1);
-    expect(son(mt, 'g1').action).toBeNull();
+    expect(son(mt, 'g1').action?.kind).not.toBe('revive');
   });
   it('the last death (no chances left) is final and drops the keys carried', () => {
     const mt = trio(), b = put(mt, 'h', lane(mt.map));
@@ -248,5 +250,111 @@ describe('Match: o pesadelo', () => {
     expect(Math.hypot(n.x - x0, n.z - z0)).toBeLessThan(0.01);
     drive(mt, 'g2', { mz: 1 }, Math.round(0.5 / SIM_DT));
     expect(pes(mt).stun).toBe(0); expect(modsOf(mt.players.get('g2')!).frozen).toBe(false);
+  });
+});
+
+/** `id` standing in front of container `c`, looking at it */
+const atContainer = (mt: Match, id: string, c: Match['map']['containers'][number]) => {
+  const b = mt.players.get(id)!.body;
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const x = c.cx + 0.5 + dx * 0.95, z = c.cz + 0.5 + dz * 0.95;
+    if (c.level === 0 && canStand(mt.map, { ...b, y: 0 }, x, z)) { put(mt, id, { x, z }); b.yaw = Math.atan2(dx, dz); return b; }
+  }
+  return null;
+};
+const quiet = () => new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }], { skillChecks: false });
+
+describe('Match: o sonhador', () => {
+  it('searching a drawer with E gives its key to the searcher only', () => {
+    const mt = quiet(), c = mt.map.containers.find((x) => x.loot === 'key' && atContainer(mt, 'h', x))!;
+    put(mt, 'g2', lane(mt.map));
+    drive(mt, 'h', { interact: true }, Math.round((SEARCH_TIME + 0.2) / SIM_DT));
+    expect(c.searched).toBe(true);
+    expect(son(mt, 'h').inv.keys).toBe(1); expect(son(mt, 'g1').inv.keys).toBe(0);
+    expect(son(mt, 'h').inv.gun.reserve).toBe(START_SHELLS - BARRELS + 1);
+  });
+  it("healing a teammate takes 4 s per bar with a kit (using the healer's charge) and 8 s without", () => {
+    const mt = quiet(), at = lane(mt.map);
+    put(mt, 'h', { x: at.x, z: at.z - 1 }); const g = put(mt, 'g1', at); g.yaw = 0;
+    son(mt, 'h').hp = 2; son(mt, 'g1').inv.medkit = 4;
+    drive(mt, 'g1', { interact: true }, Math.round((HEAL_KIT + 0.1) / SIM_DT));
+    expect(son(mt, 'h').hp).toBe(3); expect(son(mt, 'g1').inv.medkit).toBe(3);
+    son(mt, 'g1').inv.medkit = 0;
+    drive(mt, 'g1', { interact: true }, Math.round((HEAL_KIT + 0.1) / SIM_DT));
+    expect(son(mt, 'h').hp).toBe(3);
+    drive(mt, 'g1', { interact: true }, Math.round((HEAL_HAND - HEAL_KIT) / SIM_DT));
+    expect(son(mt, 'h').hp).toBe(4);
+  });
+  it('self-heal needs a kit', () => {
+    const mt = quiet(); put(mt, 'h', lane(mt.map));
+    son(mt, 'h').hp = 2;
+    drive(mt, 'h', { heal: true }, Math.round((HEAL_KIT + 0.5) / SIM_DT));
+    expect(son(mt, 'h').hp).toBe(2);
+    son(mt, 'h').inv.medkit = 4;
+    drive(mt, 'h', { heal: true }, Math.round((HEAL_KIT + 0.1) / SIM_DT));
+    expect(son(mt, 'h').hp).toBe(3); expect(son(mt, 'h').inv.medkit).toBe(3);
+  });
+  it('a skill answer for the current check counts; a stale id is ignored; silence is a fail', () => {
+    const mt = quiet(), c = mt.map.containers.find((x) => x.loot !== 'key' && atContainer(mt, 'h', x))!;
+    drive(mt, 'h', { interact: true }, 60);
+    const s = son(mt, 'h'), p0 = s.action!.progress;
+    expect(s.action?.kind).toBe('search'); expect(c.searched).toBe(false);
+    s.skill = { ...newSkill(rng(1)), id: 8 };
+    drive(mt, 'h', { interact: true, skillId: 7, skillOk: true }, 1);
+    expect(s.skill?.id).toBe(8);
+    drive(mt, 'h', { interact: true, skillId: 8, skillOk: true }, 1);
+    expect(s.skill).toBeNull(); expect(s.action!.progress).toBeGreaterThan(p0 + 0.05);
+    const p1 = s.action!.progress;
+    s.skill = { ...newSkill(rng(1)), id: 9, t: SKILL_TIMEOUT - 0.1 };
+    drive(mt, 'h', { interact: true }, Math.round(0.2 / SIM_DT));
+    expect(s.skill).toBeNull(); expect(s.action!.progress).toBeLessThan(p1);
+    expect(mt.alerts).toHaveLength(1);
+  });
+  it('a failed check, a fast vault and a dropped pallet raise alerts; a shot does not', () => {
+    const mt = quiet(), w = mt.map.windows.find((x) => x.level === 0)!;
+    const b = put(mt, 'h', w.passX ? { x: w.cx - 0.5, z: w.cz + 0.5 } : { x: w.cx + 0.5, z: w.cz - 0.5 }); b.yaw = w.passX ? -Math.PI / 2 : Math.PI;
+    drive(mt, 'h', { run: true, interactPressed: true }, 1);
+    expect(b.vault).not.toBeNull(); expect(mt.alerts).toHaveLength(1);
+    drive(mt, 'h', {}, Math.round((ALERT_TIME + 0.1) / SIM_DT));
+    expect(mt.alerts).toHaveLength(0);
+    const pl = mt.map.pallets.find((x) => x.level === 0)!, [cx, cz] = pl.cells[pl.cells.length > 1 ? 1 : 0];
+    const spots = pl.alongX ? [{ x: cx + 0.5, z: cz + 1.4, yaw: 0 }, { x: cx + 0.5, z: cz - 0.4, yaw: Math.PI }] : [{ x: cx + 1.4, z: cz + 0.5, yaw: Math.PI / 2 }, { x: cx - 0.4, z: cz + 0.5, yaw: -Math.PI / 2 }];
+    const s = spots.find((q) => canStand(mt.map, { ...b, y: 0 }, q.x, q.z))!;
+    put(mt, 'h', s).yaw = s.yaw;
+    drive(mt, 'h', { interactPressed: true }, 1);
+    expect(pl.state).toBe('down'); expect(mt.alerts).toHaveLength(1);
+    mt.drainEvents();
+    drive(mt, 'h', { firePressed: true }, 1);
+    expect(mt.drainEvents().some((e) => e.type === 'shot')).toBe(true);
+    expect(mt.alerts).toHaveLength(1);
+  });
+  it('friendly fire takes one bar when on and nothing when off', () => {
+    for (const ff of [true, false]) {
+      const mt = new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }], { skillChecks: false, friendlyFire: ff });
+      const at = lane(mt.map), h = put(mt, 'h', at); h.yaw = 0; put(mt, 'g1', { x: at.x, z: at.z - 3 });
+      drive(mt, 'h', { firePressed: true }, 1);
+      expect(son(mt, 'g1').hp).toBe(ff ? SON_HP - 1 : SON_HP);
+    }
+  });
+  it('a shot within 8 m stuns the nightmare', () => {
+    const mt = quiet(), at = lane(mt.map), h = put(mt, 'h', at); h.yaw = 0; put(mt, 'g2', { x: at.x, z: at.z - 5 });
+    drive(mt, 'h', { firePressed: true }, 1);
+    expect(mt.players.get('g2')!.pes!.stun).toBeGreaterThan(SHOT_STUN - 0.05);
+  });
+  it('dropped keys are picked up with E', () => {
+    const mt = quiet(), at = lane(mt.map), h = put(mt, 'h', at); h.yaw = 0;
+    mt.dropped.push({ id: 1, x: at.x, y: 0, z: at.z - 1, n: 2 });
+    drive(mt, 'h', { interactPressed: true }, 1);
+    expect(son(mt, 'h').inv.keys).toBe(2); expect(mt.dropped).toHaveLength(0);
+  });
+  it('running leaves a scratch every 0.8 m that is gone after 6 s; walking leaves none', () => {
+    const mt = quiet(); put(mt, 'h', lane(mt.map));
+    drive(mt, 'h', { mz: 1 }, 60);
+    expect(mt.scratches).toHaveLength(0);
+    drive(mt, 'h', { mz: 1, run: true }, 60);
+    expect(mt.scratches.length).toBeGreaterThanOrEqual(Math.floor(SP_RUN / SCRATCH_GAP) - 1);
+    expect(mt.scratches.length).toBeLessThanOrEqual(Math.ceil(SP_RUN / SCRATCH_GAP) + 1);
+    drive(mt, 'h', {}, Math.round((SCRATCH_LIFE + 0.1) / SIM_DT));
+    expect(mt.scratches).toHaveLength(0);
   });
 });

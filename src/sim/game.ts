@@ -6,7 +6,7 @@ import { rng, Rng } from './rng';
 import {
   type Gun, type Skill, BARRELS, START_SHELLS, SHOT_NOISE, newSkill, stepSkill, stepGun, fireGun, shotDamageAt,
   searchContainer, takeMedkit as takeMedkitRule, dropPallet as dropPalletRule, breakPallet as breakPalletRule,
-  pushOffPallet, underPallet, palletVaultTarget,
+  pushOffPallet, underPallet, palletVaultTarget, mapCandidates, palletCandidates, pickFocus, type Cand,
 } from './rules';
 import { Monster } from './monster';
 import { Hands } from './hands';
@@ -128,30 +128,13 @@ export class Game {
   private cancelAction() { this.player.action = null; this.skill = null; this.skillTimer = 0; }
 
   private computeFocus() {
-    const p = this.player, m = this.map, lvl = levelOf(p.y), fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
-    let best: Focus | null = null, bs = Infinity;
-    const consider = (type: Focus['type'], id: number, x: number, z: number, range: number) => {
-      const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
-      if (d > range) return;
-      const dot = d > 1e-3 ? (dx * fx + dz * fz) / d : 1;
-      if (dot < 0.45 && d > 0.8) return;
-      const s = d - dot * 0.6;
-      if (s < bs) { bs = s; best = { type, id, x, z }; }
-    };
-    if (Math.abs(p.y - lvl * H) < 0.3) {
-      for (const c of m.containers) if (c.level === lvl && (!c.searched || c.loot === 'medkit')) consider('container', c.id, c.cx + 0.5, c.cz + 0.5, 1.7);
-      for (const l of m.lockers) if (l.level === lvl) consider('locker', l.id, l.cx + 0.5, l.cz + 0.5, 1.7);
-      for (const w of m.windows) if (w.level === lvl) consider('window', w.id, w.cx + 0.5, w.cz + 0.5, 1.6);
-      for (const pl of m.pallets) if (pl.level === lvl && pl.state !== 'broken') {
-        let bx = 0, bz = 0, bd = Infinity;
-        for (const [cx, cz] of pl.cells) { const d = Math.hypot(cx + 0.5 - p.x, cz + 0.5 - p.z); if (d < bd) { bd = d; bx = cx + 0.5; bz = cz + 0.5; } }
-        consider('pallet', pl.id, bx, bz, 1.6);
-      }
-      // the exit door is in the wall cell (cx, cz); (x, z) is the floor cell in front of it
-      if (lvl === 0) consider('exit', 0, m.exit.x + (m.exit.cx + 0.5 - m.exit.x) * 0.4, m.exit.z + (m.exit.cz + 0.5 - m.exit.z) * 0.4, 1.8);
-    }
-    this.focus = best;
-    this.prompt = this.promptFor(best);
+    const p = this.player, m = this.map, lvl = levelOf(p.y);
+    const cands: Cand[] = [...mapCandidates(m, p), ...palletCandidates(m, p)];
+    // the exit door is in the wall cell (cx, cz); (x, z) is the floor cell in front of it
+    if (lvl === 0) cands.push({ type: 'exit', id: 0, x: m.exit.x + (m.exit.cx + 0.5 - m.exit.x) * 0.4, z: m.exit.z + (m.exit.cz + 0.5 - m.exit.z) * 0.4, range: 1.8 });
+    const best = pickFocus(p, cands);
+    this.focus = best && { type: best.type as Focus['type'], id: best.id as number, x: best.x, z: best.z };
+    this.prompt = this.promptFor(this.focus);
   }
   private promptFor(f: Focus | null): string | null {
     const p = this.player, m = this.map;
