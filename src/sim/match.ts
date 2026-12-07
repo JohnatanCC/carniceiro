@@ -155,7 +155,7 @@ export class Match {
     s.hp = Math.max(0, s.hp - n);
     if (s.hp === 0) { this.die(p); return; }
     s.boost = BOOST_TIME; s.invuln = INVULN_TIME;
-    this.emit('hit', { x: from?.x ?? p.body.x, y: p.body.y, z: from?.z ?? p.body.z, kind: id });
+    void from; this.emit('hit', { x: p.body.x, y: p.body.y, z: p.body.z, kind: id });
   }
   private die(p: MPlayer) {
     const s = p.son!, b = p.body;
