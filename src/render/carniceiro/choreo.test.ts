@@ -5,53 +5,46 @@ import { poseFor, blendPose, transitionTime } from './choreo';
 const ALL_STATES: MState[] = ['patrol', 'wait', 'investigate', 'chase', 'windup', 'recover', 'breaking', 'stunned', 'search', 'toLocker', 'inLocker', 'exitLocker', 'ceiling', 'dropping'];
 
 describe('poseFor', () => {
-  it('perseguição inclina mais e pulsa mais rápido que patrulha', () => {
+  it('todo estado tem pose, com números finitos', () => {
+    for (const s of ALL_STATES) for (const v of Object.values(poseFor(s, false))) if (typeof v === 'number') expect(Number.isFinite(v), s).toBe(true);
+  });
+  it('perseguição deita à frente, ondula mais e rasteja', () => {
     const p = poseFor('patrol', false), c = poseFor('chase', true);
-    expect(c.body.lean).toBeGreaterThan(p.body.lean);
-    expect(c.body.pulse).toBeGreaterThan(p.body.pulse);
-    expect(c.arms).toBe('crawl');
-    expect(c.face.attention).toBe(1);
+    expect(c.lean).toBeGreaterThan(p.lean + 0.3); expect(c.wave).toBeGreaterThan(p.wave); expect(c.pulse).toBeGreaterThan(p.pulse);
+    expect(c.maos).toBe('rastejar'); expect(c.attention).toBe(1);
   });
   it('patrulhando enquanto persegue usa a pose de perseguição', () => {
-    expect(poseFor('search', true).arms).toBe('crawl');
+    expect(poseFor('search', true).maos).toBe('rastejar');
+    expect(poseFor('windup', true).maos).toBe('aberto');
   });
-  it('dentro do armário fica invisível', () => {
-    for (const s of ['inLocker', 'exitLocker'] as const) expect(poseFor(s, false).visible).toBe(false);
-  });
-  it('andando até o armário continua visível (ele anda e faz barulho no corredor)', () => {
+  it('dentro do armário fica invisível; indo até ele e saindo, visível', () => {
+    expect(poseFor('inLocker', false).visible).toBe(false);
     expect(poseFor('toLocker', false).visible).toBe(true);
+    expect(poseFor('exitLocker', false).visible).toBe(true); expect(poseFor('exitLocker', false).maos).toBe('agarrar');
   });
-  it('teto achata e alarga; queda estica', () => {
-    expect(poseFor('ceiling', false).body.stretchY).toBeLessThan(0.6);
-    expect(poseFor('ceiling', false).body.squash).toBeGreaterThan(1.2);
-    expect(poseFor('dropping', false).body.stretchY).toBeGreaterThan(1.2);
+  it('o bote se arma: recua, enrola a cauda, abre os braços e a boca', () => {
+    const w = poseFor('windup', true);
+    expect(w.lean).toBeLessThan(0); expect(w.coil).toBeGreaterThan(0.5); expect(w.jaw).toBeGreaterThan(0.5); expect(w.spread).toBeGreaterThan(0.4);
   });
-  it('atordoado convulsiona; bote abre os braços', () => {
-    expect(poseFor('stunned', false).body.convulse).toBe(1);
-    expect(poseFor('windup', true).arms).toBe('spread');
-  });
-  it('todo estado tem pose', () => {
-    for (const s of ALL_STATES) expect(poseFor(s, false)).toBeDefined();
+  it('atordoado convulsiona e se debate; no teto a cauda fica recolhida', () => {
+    expect(poseFor('stunned', false).convulse).toBe(1); expect(poseFor('stunned', false).maos).toBe('debater');
+    expect(poseFor('ceiling', false).coil).toBe(1); expect(poseFor('ceiling', false).maos).toBe('teto');
+    expect(poseFor('breaking', false).maos).toBe('golpear');
   });
   it('devolve cópias (mexer numa pose não muda a tabela)', () => {
-    const a = poseFor('patrol', false); a.body.lean = 99;
-    expect(poseFor('patrol', false).body.lean).toBe(0);
+    const a = poseFor('patrol', false), lean = a.lean; a.lean = 99;
+    expect(poseFor('patrol', false).lean).toBe(lean);
   });
 });
-
-describe('transição', () => {
-  it('bote é instantâneo, o resto entre 0,15 e 0,4 s', () => {
-    expect(transitionTime('windup')).toBe(0);
-    for (const s of ALL_STATES.filter((s) => s !== 'windup')) {
-      expect(transitionTime(s)).toBeGreaterThanOrEqual(0.15);
-      expect(transitionTime(s)).toBeLessThanOrEqual(0.4);
-    }
-  });
-  it('blendPose interpola números e troca o modo dos braços na metade', () => {
+describe('blendPose e transitionTime', () => {
+  it('k = 0 é a primeira, k = 1 a segunda, no meio os números se misturam', () => {
     const a = poseFor('patrol', false), b = poseFor('chase', true);
-    expect(blendPose(a, b, 0.5).body.lean).toBeCloseTo((a.body.lean + b.body.lean) / 2);
-    expect(blendPose(a, b, 0.5).face.attention).toBeCloseTo((a.face.attention + b.face.attention) / 2);
-    expect(blendPose(a, b, 0.4).arms).toBe(a.arms);
-    expect(blendPose(a, b, 0.6).arms).toBe(b.arms);
+    expect(blendPose(a, b, 0)).toEqual(a); expect(blendPose(a, b, 1)).toEqual(b);
+    expect(blendPose(a, b, 0.5).lean).toBeCloseTo((a.lean + b.lean) / 2, 6);
+    expect(blendPose(a, b, 0.4).maos).toBe(a.maos); expect(blendPose(a, b, 0.6).maos).toBe(b.maos);
+  });
+  it('o bote e a queda entram bruscos; o resto leva de 0,15 a 0,4 s', () => {
+    expect(transitionTime('windup')).toBeLessThan(0.1); expect(transitionTime('dropping')).toBeLessThanOrEqual(0.1);
+    for (const s of ALL_STATES) if (s !== 'windup' && s !== 'dropping') { expect(transitionTime(s)).toBeGreaterThanOrEqual(0.15); expect(transitionTime(s)).toBeLessThanOrEqual(0.4); }
   });
 });

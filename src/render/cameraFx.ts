@@ -3,10 +3,12 @@ import { smoothNoise, springTo, wrapAngle, type Spring } from './anim';
 /**
  * First-person camera motion: head bob tied to the real steps, sway and lean, breathing that gets heavier after
  * running, smooth-noise shake (trauma), recoil and hit kicks, FOV that opens up when running and closes in with
- * fear, the fall when the player dies and the pull of A Mão. Pure numbers: scene.tsx applies them to the camera.
+ * fear, the fall when the player dies, the Carniceiro's kill and the pull of A Mão. Pure numbers: scene.tsx applies them to the camera.
  */
 export const BASE_FOV = 72;
 const EYE = 1.62, EYE_SNEAK = 1.15, EYE_DEAD = 0.28, HELD_DROP = 0.35;
+/** the Carniceiro's kill: when the dreamer is knocked down (s), the eye height on the floor, how far back they land (m) */
+const KILL_FALL = 0.9, EYE_KILL = 0.25, KILL_BACK = 0.45;
 
 export interface CamInput {
   x: number; y: number; z: number; yaw: number; pitch: number;
@@ -30,6 +32,15 @@ export class CameraRig {
   private amp = sp(); private sway = sp(); private eye = sp(EYE); private lean = sp(); private look = sp(); private fov = sp(BASE_FOV);
   private kPitch = sp(); private kYaw = sp(); private kRoll = sp(); private kFov = sp(); private dip = sp();
   private trauma = 0; private exertion = 0; private deadSide = 1;
+  private killT: number | null = null; private face = { x: 0, y: 0, z: 0 }; private aimYaw = sp(); private aimPitch = sp(); private back = sp(); private bx = 0; private bz = -1; private joltSide = 1;
+
+  /**
+   * The Carniceiro's kill, `t` seconds in (call every frame while dead): the view is held on `face` (world) and
+   * trembles while he screams, then the dreamer falls on their back and lies there looking up at him.
+   */
+  kill(t: number, face: { x: number; y: number; z: number }) { this.killT = t; this.face.x = face.x; this.face.y = face.y; this.face.z = face.z; }
+  /** A stab lands: the view jerks, one side then the other. */
+  jolt() { this.joltSide = -this.joltSide; this.kPitch.v += 1.1; this.kRoll.v += 1.6 * this.joltSide; this.kFov.v -= 30; this.shake(0.3); }
 
   /** Adds shake (0..1); the shake felt is trauma², so small knocks stay subtle. */
   shake(amount: number) { this.trauma = Math.min(1, this.trauma + amount); }
@@ -63,12 +74,21 @@ export class CameraRig {
     const hurt = 1 - i.hp / i.maxHp;
     this.breath += dt * 2 * Math.PI * (0.25 + this.exertion * 0.45 + hurt * 0.15 + i.tension * 0.15);
     // eye height: crouch, the pull of A Mão, the fall
-    const eye = i.dead ? EYE_DEAD : (i.sneaking ? EYE_SNEAK : EYE) - (i.held ? HELD_DROP : 0);
+    const kill = i.dead && this.killT !== null, fallen = kill && this.killT! >= KILL_FALL;
+    const eye = kill ? (fallen ? EYE_KILL : EYE) : i.dead ? EYE_DEAD : (i.sneaking ? EYE_SNEAK : EYE) - (i.held ? HELD_DROP : 0);
     if (i.dead) springTo(this.eye, eye, dt, 20, 0.6); else springTo(this.eye, eye, dt, 30, 1);
     // lean into sidesteps and turns; on death the head rolls onto its side
-    const lean = i.dead ? this.deadSide * 1.35 : i.vault !== null ? 0 : clamp(-vr * 0.009, 0.05) + clamp(yawRate * 0.006, 0.04);
+    const lean = kill ? 0 : i.dead ? this.deadSide * 1.35 : i.vault !== null ? 0 : clamp(-vr * 0.009, 0.05) + clamp(yawRate * 0.006, 0.04);
     if (i.dead) springTo(this.lean, lean, dt, 14, 0.55); else springTo(this.lean, lean, dt, 30, 1);
-    springTo(this.look, i.held ? -0.3 : i.dead ? 0.15 : 0, dt, 25, 0.9);
+    springTo(this.look, i.held ? -0.3 : i.dead && !kill ? 0.15 : 0, dt, 25, 0.9);
+    if (kill) {
+      // hold the view on his face, wherever the mouse left it; on the floor that means looking up
+      const dx = this.face.x - i.x, dy = this.face.y - (i.y + this.eye.x), dz = this.face.z - i.z, h = Math.hypot(dx, dz);
+      if (h > 1e-3) { this.bx = dx / h; this.bz = dz / h; springTo(this.aimYaw, this.aimYaw.x + wrapAngle(Math.atan2(-dx, -dz) - i.yaw - this.aimYaw.x), dt, 90, 0.9); }
+      springTo(this.aimPitch, clamp(Math.atan2(dy, h + this.back.x), 1.3) - i.pitch, dt, 90, 0.9);
+      springTo(this.back, fallen ? KILL_BACK : 0, dt, 22, 0.7);
+      if (!fallen) this.trauma = Math.max(this.trauma, 0.6);
+    }
     springTo(this.fov, i.dead ? BASE_FOV - 8 : BASE_FOV + (walking && i.running ? 8 : 0) - i.tension * 6, dt, 8, 1);
     for (const k of [this.kPitch, this.kYaw, this.kRoll]) springTo(k, 0, dt, 120, 0.45);
     springTo(this.kFov, 0, dt, 90, 0.5);
@@ -86,11 +106,11 @@ export class CameraRig {
     const v = i.vault, lift = v !== null ? Math.sin(Math.PI * v) * 0.45 : 0, vp = v !== null ? -Math.sin(Math.PI * v) * 0.14 : 0;
     const rx = Math.cos(i.yaw), rz = -Math.sin(i.yaw);
     return {
-      x: i.x + rx * side + sh * 0.05 * n(11),
+      x: i.x + rx * side + sh * 0.05 * n(11) - this.bx * this.back.x,
       y: i.y + this.eye.x + bobY + by + lift + this.dip.x + sh * 0.04 * n(13),
-      z: i.z + rz * side + sh * 0.05 * n(12),
-      pitch: this.look.x + bp + vp + this.kPitch.x + sh * 0.07 * n(1),
-      yaw: this.kYaw.x + sh * 0.07 * n(2),
+      z: i.z + rz * side + sh * 0.05 * n(12) - this.bz * this.back.x,
+      pitch: this.look.x + bp + vp + this.kPitch.x + sh * 0.07 * n(1) + this.aimPitch.x,
+      yaw: this.kYaw.x + sh * 0.07 * n(2) + this.aimYaw.x,
       roll: this.lean.x - side * 0.5 + this.kRoll.x + sh * 0.06 * n(3),
       fov: this.fov.x + this.kFov.x,
     };

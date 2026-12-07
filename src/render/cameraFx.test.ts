@@ -115,4 +115,26 @@ describe('CameraRig', () => {
     const a = rig.update(0, base({ moving: true })), b = rig.update(0, base({ moving: true }));
     expect(b).toEqual(a);
   });
+  it('kill: olha para o rosto durante o grito e termina no chão olhando para cima', () => {
+    const rig = new CameraRig(), face = { x: 0.6, y: 1.9, z: -0.9 }; let o = rig.update(DT, base()), t = 0;
+    const step = () => { t += DT; rig.kill(t, face); o = rig.update(DT, base({ dead: true })); };
+    while (t < 0.8) step();
+    expect(o.y).toBeGreaterThan(1.3);                          // ainda de pé
+    expect(o.yaw).toBeCloseTo(Math.atan2(-0.6, 0.9), 0);       // virou para o rosto, à direita
+    expect(Math.abs(o.roll)).toBeLessThan(0.3);                // não tomba de lado como na morte comum
+    while (t < 3) { step(); expect(o.y).toBeGreaterThan(0.05); }
+    expect(o.y).toBeLessThan(0.5); expect(o.pitch).toBeGreaterThan(0.6);
+    expect(Math.hypot(o.x, o.z)).toBeGreaterThan(0.15);       // caiu de costas, para longe dele
+    expect(o.x * 0.6 + o.z * -0.9).toBeLessThan(0);
+  });
+  it('kill: cada golpe sacode a câmera e ela volta', () => {
+    const rig = new CameraRig(), face = { x: 0, y: 1.9, z: -0.9 }; let o = rig.update(DT, base()), t = 0;
+    const step = () => { t += DT; rig.kill(t, face); o = rig.update(DT, base({ dead: true })); return o; };
+    while (t < 3) step();
+    const calm = { ...o }; rig.jolt(); let max = 0;
+    for (let k = 0; k < 12; k++) { const n = step(); max = Math.max(max, Math.abs(n.pitch - calm.pitch) + Math.abs(n.roll - calm.roll)); }
+    expect(max).toBeGreaterThan(0.03);
+    while (t < 6) step();
+    expect(Math.abs(o.pitch - calm.pitch)).toBeLessThan(0.05);
+  });
 });

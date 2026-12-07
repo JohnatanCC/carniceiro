@@ -18,14 +18,16 @@ import { MAX_HP } from '../sim/game';
 import { wrapAngle } from './anim';
 import { TwistedView } from './twisted';
 import { ShotgunView } from './shotgun';
+import { FIM_SIMPLES, MORTE_SECS, foiOCarniceiro, podePular } from './carniceiro/morte';
 
-const FOG = 0x101417;
+const FOG = 0x101417, FACE = new THREE.Vector3();
 interface Props { game: Game; controls: Controls; audio: AudioEngine; paused: boolean; onEnd: (r: 'dead' | 'escaped') => void }
-interface Rig { flick: Flicker; dyn: Dynamic; mv: MonsterView; fog: FogView; hands: HandsView; tw: TwistedView; gun: ShotgunView; screen: ScreenPass; cam: CameraRig; fx: ScreenFx; spot: THREE.SpotLight; deathT: number; ended: boolean; look: { yaw: number; pitch: number }; time: number }
+interface Rig { flick: Flicker; dyn: Dynamic; mv: MonsterView; fog: FogView; hands: HandsView; tw: TwistedView; gun: ShotgunView; screen: ScreenPass; cam: CameraRig; fx: ScreenFx; spot: THREE.SpotLight; deathT: number; /** the Carniceiro killed: his scene plays (morte.ts) */ kill: boolean; /** a key or click asked to skip it */ skip: boolean; ended: boolean; look: { yaw: number; pitch: number }; time: number }
 
 function Scene({ game, controls, audio, paused, onEnd }: Props) {
   const { scene, camera, gl } = useThree();
-  const rig = useRef<Rig | null>(null);
+  const rig = useRef<Rig | null>(null), pausedRef = useRef(paused);
+  pausedRef.current = paused;
   useEffect(() => {
     const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex), hands = new HandsView(game, tex.smoke), tw = new TwistedView(game.twisted.list, { grime: tex.concrete, blood: tex.blood }), gun = new ShotgunView();
     gl.localClippingEnabled = true;
@@ -35,9 +37,13 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     camera.add(spot, spot.target, near, gun.group);
     scene.add(world.group, dyn.group, mv.group, fog.group, hands.group, tw.group, camera);
     controls.yaw = game.player.yaw; controls.pitch = 0;
-    rig.current = { flick: new Flicker(), dyn, mv, fog, hands, tw, gun, screen: new ScreenPass(), cam: new CameraRig(), fx: new ScreenFx(), spot, deathT: 0, ended: false, look: { yaw: controls.yaw, pitch: 0 }, time: 0 };
+    rig.current = { flick: new Flicker(), dyn, mv, fog, hands, tw, gun, screen: new ScreenPass(), cam: new CameraRig(), fx: new ScreenFx(), spot, deathT: 0, kill: false, skip: false, ended: false, look: { yaw: controls.yaw, pitch: 0 }, time: 0 };
     (window as unknown as Record<string, unknown>).__dbg = { game, controls, scene, camera, gl, rig };
+    // any key or click skips the kill scene, once the scream is over (a key held down since before does not count)
+    const skip = (e: Event) => { const r = rig.current; if ((e as KeyboardEvent).repeat) return; if (r && r.kill && game.status === 'dead' && podePular(r.mv.deathT, pausedRef.current)) r.skip = true; };
+    window.addEventListener('keydown', skip); window.addEventListener('pointerdown', skip);
     return () => {
+      window.removeEventListener('keydown', skip); window.removeEventListener('pointerdown', skip);
       scene.remove(world.group, dyn.group, mv.group, fog.group, hands.group, tw.group, camera); hands.dispose(); tw.dispose(); gun.dispose(); rig.current?.screen.dispose(); camera.remove(spot, spot.target, near, gun.group);
       world.dispose(); dyn.dispose(); mv.dispose(); Object.values(tex).forEach((t) => t.dispose()); audio.stopAllLoops(); audio.chaseEnd(0.3); rig.current = null;
     };
@@ -72,7 +78,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
         case 'swing': audio.play('roar2', pos(e, 1.8), 1.0, rnd(0.9, 1.1)); break;
         case 'palletHit': case 'stun': audio.play('roar1', pos(e, 1.8), 1.0); break;
         case 'hit': audio.play('hit', null, 1); r.cam.hit(e.x ?? m.x, e.z ?? m.z); r.fx.hit(); break;
-        case 'death': r.cam.hit(e.x ?? m.x, e.z ?? m.z); r.fx.hit(); audio.play('jumpscare', null, 1.3); audio.chaseEnd(1.8); audio.stopAllLoops(); break;
+        case 'death': r.kill = foiOCarniceiro(e, m); r.cam.hit(e.x ?? m.x, e.z ?? m.z); r.fx.hit(); audio.play('jumpscare', null, 1.3); audio.chaseEnd(1.8); audio.stopAllLoops(); break;
         case 'skillWarn': audio.play('skill_warn', null, 0.8); break;
         case 'skillGood': audio.play('skill_good', null, 0.7); break;
         case 'skillFail': audio.play('skill_fail', null, 1); r.cam.shake(0.45); break;
@@ -111,7 +117,9 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     const tension = game.status === 'playing' && !paused ? Math.max(0, Math.min(1, 1 - d / 30)) * (m.onCeiling ? 0.65 : 1) : 0;
     // camera: bob, lean, breathing, shake, fov, the fall on death (cameraFx.ts)
     const dead = game.status === 'dead', fdt = paused ? 0 : dt;
-    if (dead) { r.deathT += dt; controls.pitch *= Math.max(0, 1 - dt * 6); }
+    const killing = dead && r.kill, kt0 = r.mv.deathT;
+    if (dead) { r.deathT += fdt; controls.pitch *= Math.max(0, 1 - fdt * 6); }
+    if (killing) r.cam.kill(kt0, r.mv.rig.bonePos('cabeca_topo', FACE));
     const v = p.vault, c = r.cam.update(fdt, {
       x: p.x, y: p.y, z: p.z, yaw: controls.yaw, pitch: controls.pitch, moving: p.moving && game.status === 'playing', running: p.running, sneaking: p.sneaking,
       vault: v ? Math.min(1, v.t / v.dur) : null, held: p.held > 0, dead, hp: p.hp, maxHp: MAX_HP, tension,
@@ -123,9 +131,17 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     if (Math.abs(cam.fov - c.fov) > 0.01) { cam.fov = c.fov; cam.updateProjectionMatrix(); }
     const turn = { yaw: fdt > 0 ? wrapAngle(controls.yaw - r.look.yaw) / fdt : 0, pitch: fdt > 0 ? (controls.pitch - r.look.pitch) / fdt : 0 };
     r.look.yaw = controls.yaw; r.look.pitch = controls.pitch; r.time += fdt;
-    const sfx = r.fx.update(fdt, { hp: p.hp, maxHp: MAX_HP, tension, dead, held: p.held > 0 });
+    const sfx = r.fx.update(fdt, { hp: p.hp, maxHp: MAX_HP, tension, dead, held: p.held > 0, kill: killing ? kt0 : undefined });
     const fx = -Math.sin(controls.yaw), fz = -Math.cos(controls.yaw);
-    r.mv.update(dt, m, camera, dead); r.dyn.update(dt, camera); r.hands.update(dt); r.tw.update(paused ? 0 : dt, p);
+    r.mv.update(killing ? fdt : dt, m, camera, killing); r.dyn.update(dt, camera);
+    if (killing) {
+      // the scene's sounds and knocks: the fall, the scissors as the hands rise, then every stab
+      const kt = r.mv.deathT, at = (s: number) => kt0 < s && kt >= s;
+      if (at(0.9)) { audio.play('baque', null, 1.2); r.cam.shake(0.6); }
+      if (at(1.6)) audio.play('tesoura', null, 0.9);
+      if (at(2.05)) audio.play('tesoura', null, 0.8, 1.15);
+      for (let k = 0; k < r.mv.golpesAgora.length; k++) { if (k < 2) audio.play('golpe', null, 1, rnd(0.85, 1.15)); r.cam.jolt(); r.fx.hit(); }
+    } r.hands.update(dt); r.tw.update(paused ? 0 : dt, p);
     r.gun.update(dt, game.gun, p.moving && !paused, p.running, !dead && !p.vault, turn);
     r.fog.update(dt, camera, p.y, controls.flashlight, new THREE.Vector3(fx, 0, fz));
     r.spot.intensity = controls.flashlight ? 34 * r.flick.step(paused ? 0 : dt, m.state === 'inLocker' ? tension * 0.6 : tension) : 0;
@@ -134,7 +150,8 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     audio.setListener([camera.position.x, camera.position.y, camera.position.z], [fx * cp, Math.sin(controls.pitch), fz * cp]);
     audio.setTension(tension, dt);
     r.screen.render(gl, scene, camera, controls.ps2, sfx, r.time);
-    if (!r.ended && ((dead && r.deathT > 2.3) || game.status === 'escaped')) { r.ended = true; onEnd(game.status === 'escaped' ? 'escaped' : 'dead'); }
+    const over = dead && (r.kill ? r.mv.deathT >= MORTE_SECS || r.skip : r.deathT > FIM_SIMPLES);
+    if (!r.ended && (over || game.status === 'escaped')) { r.ended = true; onEnd(game.status === 'escaped' ? 'escaped' : 'dead'); }
   }, 1); // priority 1: this callback draws the frame (through the screen pass: effects + optional PS2 filter)
   return null;
 }
