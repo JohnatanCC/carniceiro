@@ -1,21 +1,27 @@
 import * as THREE from 'three';
 import type { Twisted, TState } from '../sim/twisted';
 import { springTo, smoothNoise, track, wrapAngle, type Spring } from './anim';
+import raw from '../assets/modelos/retorcido.bbmodel?raw';
+import { lerBB, buildBB, bbTexture, type BBModel, type BBMesh } from './bbmodel';
+import { ossosFaltando, PREFIXO_DEDO } from './retorcido/ossos';
 
 /**
- * O Retorcido, built from boxes and stretched spheres: a thin naked body bent forward, limbs too long,
- * and instead of a head a long lump of flesh hanging off the neck, the trunk bound with dark straps.
+ * O Retorcido: a thin naked body bent forward, limbs too long, the trunk bound with dark straps, and instead of a
+ * head a scythe blade growing out of the neck (the body is a Blockbench model: retorcido.bbmodel).
  *
  * Animation: every pose value is a damped spring (no snaps, follow-through on violent moves); the legs
  * step with two-bone IK and feet that stay planted for the distance actually walked (no sliding); arms
- * swing like pendulums; the flesh head lags and wobbles; small smooth tremors and sudden jerks on top.
+ * swing like pendulums; the blade lags a little behind the body; small smooth tremors and sudden jerks on top.
  */
 export interface Pose {
   /** 0 standing, 1 lying curled on its side, -1 lying on its back */
   lie: number;
   /** hip height (m) while standing */
   hip: number;
+  /** forward bends (the blade points forward of the head: neck + head lift it or drop it) */
   spine: number; chest: number; neck: number; head: number;
+  /** the upper body rolled about the spine (+ swings the blade to his left): the reap */
+  twist: number;
   /** shoulder forward swing, shoulder spread, elbow bend, finger curl (walking adds the swing) */
   sh: number; spread: number; elbow: number; curl: number;
   /** leg angles used when not standing on its feet (lying, in the air) */
@@ -27,33 +33,38 @@ export interface Pose {
   /** tremor and jerk amount */
   twitch: number;
 }
-const P = (o: Partial<Pose>): Pose => ({ lie: 0, hip: 0.86, spine: 0.55, chest: 0.35, neck: 0.5, head: 0.6, sh: 0.3, spread: 0.15, elbow: 0.4, curl: 0.35, hipF: 0.15, knee: 0.3, ik: 1, footZ: 0.05, width: 0.13, twitch: 0, ...o });
+const P = (o: Partial<Pose>): Pose => ({ lie: 0, hip: 0.86, spine: 0.55, chest: 0.35, neck: -0.1, head: -0.15, twist: 0, sh: 0.3, spread: 0.15, elbow: 0.4, curl: 0.35, hipF: 0.15, knee: 0.3, ik: 1, footZ: 0.05, width: 0.13, twitch: 0, ...o });
 export const POSES: Record<TState, Pose> = {
   asleep: P({ lie: 1, spine: 0.4, chest: 0.4, neck: 0.3, head: 0.2, sh: 1.4, spread: 0.5, elbow: 1.6, curl: 0.9, hipF: 1.2, knee: 1.9, ik: 0, twitch: 0.08 }),
-  waking: P({ hip: 0.7, spine: 1.0, chest: 0.5, neck: 0.2, sh: 0.9, spread: 0.6, elbow: 0.3, twitch: 0.6 }),
-  rising: P({ hip: 0.75, spine: 0.95, chest: 0.5, neck: 0.3, sh: 0.7, spread: 0.5, elbow: 0.4, twitch: 0.5 }),
-  chase: P({ hip: 0.84, spine: 0.75, chest: 0.45, neck: 0.55, head: 0.7, sh: 0.5, spread: 0.2, elbow: 0.5, curl: 0.5, twitch: 0.18 }),
+  waking: P({ hip: 0.7, spine: 1.0, chest: 0.5, neck: -0.4, head: -0.3, sh: 0.9, spread: 0.6, elbow: 0.3, twitch: 0.6 }),
+  rising: P({ hip: 0.75, spine: 0.95, chest: 0.5, neck: -0.4, head: -0.3, sh: 0.7, spread: 0.5, elbow: 0.4, twitch: 0.5 }),
+  chase: P({ hip: 0.84, spine: 0.75, chest: 0.45, neck: -0.2, head: -0.25, sh: 0.5, spread: 0.2, elbow: 0.5, curl: 0.5, twitch: 0.18 }),
   home: P({ hip: 0.88, spine: 0.6, chest: 0.35, sh: 0.25, elbow: 0.3, curl: 0.3, twitch: 0.08 }),
-  recoil: P({ hip: 0.82, spine: -0.15, chest: -0.25, neck: 0.9, head: 0.9, sh: -0.3, spread: 0.9, elbow: 1.2, curl: 0.1, footZ: -0.1, twitch: 0.6 }),
-  dodge: P({ hip: 0.68, spine: 0.85, chest: 0.4, neck: 0.4, sh: 0.2, spread: 1.0, elbow: 0.9, curl: 0.7, width: 0.22, twitch: 0.4 }),
-  windup: P({ hip: 0.6, spine: 1.15, chest: 0.5, neck: 0.1, head: 0.4, sh: -0.9, spread: 0.7, elbow: 0.4, curl: 0.95, footZ: -0.05, width: 0.2, twitch: 0.3 }),
-  lunge: P({ hip: 0.8, spine: 1.35, chest: 0.2, neck: -0.2, head: 0.2, sh: 2.3, spread: 0.25, elbow: 0.05, curl: -0.2, hipF: -0.5, knee: 0.4, ik: 0, twitch: 0.1 }),
-  recover: P({ hip: 0.82, spine: 0.9, chest: 0.5, neck: 0.6, sh: 0.6, spread: 0.3, elbow: 0.6, curl: 0.4, twitch: 0.35 }),
-  down: P({ lie: -1, spine: 0.05, chest: 0.05, neck: 0.1, head: 0.2, sh: 2.4, spread: 1.0, elbow: 0.3, curl: 0.6, hipF: 0.1, knee: 0.4, ik: 0 }),
+  recoil: P({ hip: 0.82, spine: -0.15, chest: -0.25, neck: -0.5, head: -0.5, sh: -0.3, spread: 0.9, elbow: 1.2, curl: 0.1, footZ: -0.1, twitch: 0.6 }),
+  dodge: P({ hip: 0.68, spine: 0.85, chest: 0.4, neck: -0.3, head: -0.3, sh: 0.2, spread: 1.0, elbow: 0.9, curl: 0.7, width: 0.22, twitch: 0.4 }),
+  windup: P({ hip: 0.6, spine: 1.15, chest: 0.5, neck: -0.9, head: -0.6, sh: -0.9, spread: 0.7, elbow: 0.4, curl: 0.95, footZ: -0.05, width: 0.2, twitch: 0.3 }),
+  lunge: P({ hip: 0.8, spine: 1.35, chest: 0.2, neck: -0.5, head: -0.4, sh: 2.3, spread: 0.25, elbow: 0.05, curl: -0.2, hipF: -0.5, knee: 0.4, ik: 0, twitch: 0.1 }),
+  recover: P({ hip: 0.82, spine: 0.9, chest: 0.5, neck: 0.1, head: 0.1, sh: 0.6, spread: 0.3, elbow: 0.6, curl: 0.4, twitch: 0.35 }),
+  down: P({ lie: -1, spine: 0.05, chest: 0.05, neck: -0.55, head: -0.55, sh: 2.4, spread: 1.0, elbow: 0.3, curl: 0.6, hipF: 0.1, knee: 0.4, ik: 0 }),   // the blade lies back past the neck, low over the floor
+  // the reap ends bent over the cut, the blade swung through to his left
+  ceifar: P({ hip: 0.66, spine: 1.25, chest: 0.5, neck: 0.35, head: 0.4, twist: 0.7, sh: 0.7, spread: 0.35, elbow: 0.5, curl: 0.6, width: 0.2, twitch: 0.25 }),
 };
 /** Scripted moves keyed by seconds in the state: waking up curled on its side, falling, getting up off its back. */
 export const TRACKS: Partial<Record<TState, [number, Partial<Pose>][]>> = {
   waking: [[0, POSES.asleep], [0.18, { ...POSES.asleep, spine: 0.1, chest: 0.0, sh: 0.6, elbow: 0.6, knee: 1.0, hipF: 0.5, twitch: 1 }],
-    [0.5, { lie: 0.55, spine: 1.3, chest: 0.6, neck: -0.2, sh: 1.7, spread: 0.4, elbow: 0.2, curl: 0.8, hipF: 1.4, knee: 2.0, ik: 0, twitch: 0.7 }],
+    [0.5, { lie: 0.55, spine: 1.3, chest: 0.6, neck: -0.5, sh: 1.7, spread: 0.4, elbow: 0.2, curl: 0.8, hipF: 1.4, knee: 2.0, ik: 0, twitch: 0.7 }],
     [0.85, { lie: 0, hip: 0.66, spine: 1.15, ik: 0.7, sh: 1.0, twitch: 0.6 }], [1.0, { ik: 1 }]],
-  down: [[0, { lie: 0, hip: 0.5, spine: 0.9, chest: 0.4, neck: 0.9, head: 0.9, sh: -0.4, spread: 0.9, elbow: 0.9, curl: 0.1, ik: 1, twitch: 0.5 }],
+  down: [[0, { lie: 0, hip: 0.5, spine: 0.9, chest: 0.4, neck: -0.5, head: -0.4, sh: -0.4, spread: 0.9, elbow: 0.9, curl: 0.1, ik: 1, twitch: 0.5 }],
     [0.28, { lie: -0.45, hip: 0.4, spine: 0.4, sh: 0.6, spread: 1.0, hipF: 0.9, knee: 1.5, ik: 0, twitch: 0.3 }], [0.6, POSES.down]],
-  rising: [[0, POSES.down], [0.55, { lie: -0.7, spine: 1.3, chest: 0.7, neck: 0.4, head: 0.5, sh: 1.2, spread: 0.4, elbow: 0.5, hipF: 1.5, knee: 2.2, ik: 0, twitch: 0.4 }],
+  // the reap: he rears up with the blade swung back to his right, holds it, then whips it down and across
+  ceifar: [[0, { hip: 0.8, spine: 0.45, chest: 0.1, neck: -0.5, head: -0.4, twist: -1.15, sh: -0.5, spread: 0.8, elbow: 0.7, curl: 0.8, twitch: 0.3 }], [0.27, {}],
+    [0.37, { hip: 0.68, spine: 1.2, chest: 0.5, neck: 0.25, head: 0.35, twist: 0.9, sh: 0.9, spread: 0.4 }], [0.6, {}]],
+  rising: [[0, POSES.down], [0.55, { lie: -0.7, spine: 1.3, chest: 0.7, neck: -0.6, head: -0.6, sh: 1.2, spread: 0.4, elbow: 0.5, hipF: 1.5, knee: 2.2, ik: 0, twitch: 0.4 }],
     [1.05, { lie: -0.22, hip: 0.5, spine: 1.5, chest: 0.6, sh: 1.8, spread: 0.3, elbow: 0.2, hipF: 1.6, knee: 2.3, ik: 0, twitch: 0.5 }], [1.5, { ik: 1 }]],
 };
 /** Spring stiffness and damping per state: violent moves are stiffer, a hit whiplashes, a fall bounces a little. */
 const SPRING: Partial<Record<TState, [number, number]>> = {
-  asleep: [30, 1], lunge: [130, 0.7], windup: [120, 0.8], recoil: [200, 0.5], down: [140, 0.55], waking: [110, 0.85], rising: [110, 0.85], dodge: [110, 0.75], chase: [80, 0.85],
+  asleep: [30, 1], lunge: [130, 0.7], windup: [120, 0.8], recoil: [200, 0.5], down: [140, 0.55], waking: [110, 0.85], rising: [110, 0.85], dodge: [110, 0.75], chase: [80, 0.85], ceifar: [260, 0.65],
 };
 const KEYS = Object.keys(POSES.chase) as (keyof Pose)[];
 
@@ -112,9 +123,13 @@ function footCycle(u: number, S: number, lift: number): [number, number] {
 
 interface Limb { a: THREE.Object3D; b: THREE.Object3D; c: THREE.Object3D; fingers: THREE.Object3D[] }
 type Springs = Record<keyof Pose, Spring>;
+/** a joint of the animation and the bone of the model that follows it; cp/cj: the parent joint / this joint hangs flipped (a limb) */
+interface Link { j: THREE.Object3D; b: THREE.Bone; rest: THREE.Quaternion; cp: boolean; cj: boolean }
 interface View {
   root: THREE.Group; body: THREE.Group; hips: THREE.Object3D; spine: THREE.Object3D; chest: THREE.Object3D; neck: THREE.Object3D; head: THREE.Object3D;
   arms: Limb[]; legs: Limb[]; seed: number; t: number;
+  /** the model: one skinned mesh, its bones driven by the joints above */
+  bb: BBMesh; links: Link[]; rootBone: THREE.Bone | undefined;
   /** pose springs, root yaw, smoothed local velocity (side, forward), moving weight, arm pendulums, head wobble */
   sp: Springs; yaw: Spring; vx: Spring; vz: Spring; walk: Spring; swing: Spring[]; jig: Spring;
   phase: number; lx: number; lz: number; lastVz: number; acc: Spring; jerkIn: number; state: TState | null;
@@ -125,76 +140,93 @@ interface View {
 }
 const JERK_KEYS: (keyof Pose)[] = ['neck', 'head', 'sh', 'spread', 'chest', 'elbow', 'curl'];
 
+/** the model is read once; its texture is shared by every Retorcido */
+let MODEL: BBModel | null = null, TEX: THREE.Texture | null = null;
+function model(): BBModel {
+  if (!MODEL) {
+    const lido = lerBB(raw); MODEL = lido.model;
+    // a file the game cannot read must not take the match down with it: the Retorcidos are then invisible
+    if (lido.erro) { console.error(`${lido.erro} — retorcido.bbmodel não foi lido; os Retorcidos ficam invisíveis até o arquivo ser corrigido`); return MODEL; }
+    const missing = ossosFaltando(MODEL.bones.map((b) => b.name));
+    if (missing.length) console.error(`modelo: faltam os ossos ${missing.join(', ')} em retorcido.bbmodel (foram renomeados ou apagados no Blockbench?)`);
+  }
+  return MODEL;
+}
+function texture(m: BBModel): THREE.Texture {
+  if (!TEX) TEX = typeof document === 'undefined' || !m.textures[0]?.source ? new THREE.Texture() : bbTexture(m.textures[0].source);
+  return TEX;
+}
+// Blockbench's front is −z and the game's is +z; a limb's joints hang flipped (their +y points down the limb)
+const FRONT = new THREE.Quaternion(0, 1, 0, 0), FLIP = new THREE.Quaternion(1, 0, 0, 0), _q = new THREE.Quaternion();
+
+/**
+ * The Retorcidos, each one the Blockbench model (retorcido.bbmodel) as a single skinned mesh. The animation runs on a
+ * skeleton of plain joints, as it always has; every frame each bone of the model takes its joint's rotation. The joints
+ * sit where the file puts the bones' pivots, so a pivot moved in Blockbench moves in the game (the leg IK still
+ * assumes a 0.5 m thigh and a 0.48 m shin).
+ */
 export class TwistedView {
   readonly group = new THREE.Group();
   private views: View[] = [];
-  private box = new THREE.BoxGeometry(1, 1, 1);
-  private ball = new THREE.SphereGeometry(1, 9, 7);
-  /** limb bone: tapers towards its end */
-  private cyl = new THREE.CylinderGeometry(0.38, 0.55, 1, 6);
-  private skin = new THREE.MeshLambertMaterial({ color: 0x4f4944, emissive: 0x070605 });
-  private flesh = new THREE.MeshLambertMaterial({ color: 0x431311, emissive: 0x0c0202 });
-  private strap = new THREE.MeshLambertMaterial({ color: 0x1b1715, emissive: 0x050404 });
+  private model: BBModel;
+  private material: THREE.MeshLambertMaterial;
 
-  /** `grime` mottles the skin, `blood` the flesh (optional: tests run without textures) */
-  constructor(private list: Twisted[], tex?: { grime?: THREE.Texture; blood?: THREE.Texture }) {
-    if (tex?.grime) { this.skin.map = tex.grime; this.skin.color.set(0x8a8079); }
-    if (tex?.blood) { this.flesh.map = tex.blood; this.flesh.color.set(0xd0675c); }
+  /** `from`: another model in place of the game's file (tests) */
+  constructor(private list: Twisted[], from?: BBModel) {
+    this.model = from ?? model();
+    this.material = new THREE.MeshLambertMaterial({ map: texture(this.model), emissive: 0x0a0807 });
     for (const e of list) this.views.push(this.build(e));
   }
-  /** A box of size (w,len,d) hanging from `parent` along +Y. */
-  private seg(parent: THREE.Object3D, mat: THREE.Material, w: number, len: number, d: number, y0 = 0, round = false) {
-    const m = new THREE.Mesh(round ? this.cyl : this.box, mat); m.scale.set(w, len, d); m.position.y = y0 + len / 2; parent.add(m); return m;
-  }
-  private blob(parent: THREE.Object3D, mat: THREE.Material, x: number, y: number, z: number, sx: number, sy: number, sz: number) {
-    const m = new THREE.Mesh(this.ball, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); parent.add(m); return m;
-  }
-  private joint(parent: THREE.Object3D, x: number, y: number, z = 0) { const j = new THREE.Object3D(); j.position.set(x, y, z); parent.add(j); return j; }
-  /** Two-part limb (upper and lower) of the given lengths, then a hand or a foot. */
-  private limb(parent: THREE.Object3D, x: number, y: number, l1: number, l2: number, w: number, hand: boolean, name: string): Limb {
-    const a = this.joint(parent, x, y); a.rotation.x = Math.PI; a.name = name; // hangs down
+  private joint(parent: THREE.Object3D, name: string, x: number, y: number, z = 0) { const j = new THREE.Object3D(); j.name = name; j.position.set(x, y, z); parent.add(j); return j; }
+  /** Two-part limb (upper and lower) of the given lengths, then a hand with fingers or a foot: joints only. */
+  private limb(parent: THREE.Object3D, x: number, y: number, l1: number, l2: number, hand: boolean, name: string): Limb {
+    const a = this.joint(parent, name, x, y); a.rotation.x = Math.PI; // hangs down
     if (!hand) a.rotation.order = 'ZXY'; // legs: the IK roll swings the whole leg sideways, in the hip's frame
-    this.seg(a, this.skin, w * 1.6, l1, w * 1.5, 0, true);
-    this.blob(a, this.skin, 0, l1, 0, w * 0.6, w * 0.6, w * 0.6); // knuckly joint
-    const b = this.joint(a, 0, l1); b.name = name + 'Mid'; this.seg(b, this.skin, w * 1.3, l2, w * 1.2, 0, true);
-    const c = this.joint(b, 0, l2); c.name = name + 'End'; const fingers: THREE.Object3D[] = [];
-    if (hand) for (const fx of [-0.03, -0.01, 0.01, 0.03]) { const f = this.joint(c, fx, 0); f.rotation.x = 0.3; this.seg(f, this.skin, 0.022, 0.2, 0.022, 0, true); fingers.push(f); }
-    else this.seg(c, this.skin, w, 0.04, 0.2, 0).position.z = -0.06; // toes forward (the limb hangs flipped)
+    const b = this.joint(a, name + 'Mid', 0, l1), c = this.joint(b, name + 'End', 0, l2), fingers: THREE.Object3D[] = [];
+    if (hand) [-0.035, -0.012, 0.012, 0.035].forEach((fx, k) => fingers.push(this.joint(c, `${name}Finger${k + 1}`, fx, 0.08)));
     return { a, b, c, fingers };
   }
   private build(e: Twisted): View {
     const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
-    const hips = this.joint(body, 0, 0.98);
-    this.blob(hips, this.skin, 0, 0, 0, 0.15, 0.09, 0.11);
-    const spine = this.joint(hips, 0, 0.04);
-    this.seg(spine, this.skin, 0.2, 0.5, 0.13);
-    for (let i = 0; i < 5; i++) this.blob(spine, this.skin, 0, 0.06 + i * 0.09, -0.07, 0.025, 0.03, 0.03); // vertebrae through the skin
-    this.seg(spine, this.strap, 0.23, 0.05, 0.16, 0.12).rotation.z = 0.35;
-    this.seg(spine, this.strap, 0.23, 0.05, 0.16, 0.3).rotation.z = -0.3;
-    const chest = this.joint(spine, 0, 0.5);
-    this.seg(chest, this.skin, 0.3, 0.3, 0.17);
-    for (let i = 0; i < 4; i++) this.seg(chest, this.skin, 0.31, 0.012, 0.18, 0.04 + i * 0.06); // ribs
-    this.seg(chest, this.strap, 0.33, 0.055, 0.2, 0.15).rotation.z = 0.5;
-    this.seg(chest, this.strap, 0.06, 0.34, 0.19, -0.02).rotation.z = -0.4;
-    const neck = this.joint(chest, 0, 0.3);
-    this.seg(neck, this.skin, 0.1, 0.24, 0.1, 0, true);
-    const head = this.joint(neck, 0, 0.22);
-    // the head: a long hanging lump of raw flesh, thicker at the end, with folds
-    this.blob(head, this.flesh, 0, 0.06, 0.1, 0.11, 0.1, 0.17);
-    this.blob(head, this.flesh, 0, 0.0, 0.3, 0.14, 0.13, 0.2);
-    this.blob(head, this.flesh, 0.04, -0.05, 0.45, 0.1, 0.11, 0.12);
-    this.blob(head, this.flesh, -0.05, 0.05, 0.38, 0.08, 0.07, 0.1);
-    this.blob(head, this.flesh, -0.02, -0.12, 0.52, 0.035, 0.12, 0.035); // a strand hanging off the end
-    this.blob(head, this.strap, 0.06, 0.09, 0.2, 0.03, 0.03, 0.03); this.blob(head, this.strap, -0.08, 0.02, 0.33, 0.025, 0.025, 0.025); // dark sores
-    this.seg(head, this.strap, 0.26, 0.04, 0.04, 0.01).position.z = 0.22;
-    const arms = [-1, 1].map((s) => this.limb(chest, s * 0.19, 0.27, 0.55, 0.55, 0.06, true, s < 0 ? 'armL' : 'armR'));
-    const legs = [-1, 1].map((s) => this.limb(hips, s * 0.1, 0, L1, L2, 0.075, false, s < 0 ? 'legL' : 'legR'));
+    const hips = this.joint(body, 'hips', 0, 0.98), spine = this.joint(hips, 'spine', 0, 0.04), chest = this.joint(spine, 'chest', 0, 0.5);
+    const neck = this.joint(chest, 'neck', 0, 0.3), head = this.joint(neck, 'head', 0, 0.22);
+    const arms = [-1, 1].map((s) => this.limb(chest, s * 0.19, 0.27, 0.55, 0.55, true, s < 0 ? 'armL' : 'armR'));
+    const legs = [-1, 1].map((s) => this.limb(hips, s * 0.1, 0, L1, L2, false, s < 0 ? 'legL' : 'legR'));
+    // the model, turned to face the game's front, and each joint tied to its bone
+    const bb = buildBB(this.model, this.material), front = new THREE.Group(); front.rotation.y = Math.PI; front.add(bb.mesh); body.add(front);
+    const links: Link[] = [], tie = (j: THREE.Object3D, bone: string, cp: boolean, cj: boolean) => {
+      const b = bb.bones.get(bone); if (!b) return;
+      const rest = bb.rest.get(bone)!;
+      // where the file puts the pivot, seen from the parent joint (the root's place is animated: see skin)
+      if (j !== hips) j.position.set(-rest.p.x, cp ? -rest.p.y : rest.p.y, cp ? rest.p.z : -rest.p.z);
+      links.push({ j, b, rest: rest.q, cp, cj });
+    };
+    tie(hips, 'quadril', false, false); tie(spine, 'coluna', false, false); tie(chest, 'peito', false, false); tie(neck, 'pescoco', false, false); tie(head, 'cabeca', false, false);
+    [arms, legs].forEach((limbs, leg) => limbs.forEach((l, k) => {
+      const s = k ? 'dir' : 'esq';   // the model's "esq" side is +x there, which is −x here
+      tie(l.a, `${leg ? 'perna' : 'braco'}_${s}`, false, true); tie(l.b, `${leg ? 'canela' : 'antebraco'}_${s}`, true, true); tie(l.c, `${leg ? 'pe' : 'mao'}_${s}`, true, true);
+      l.fingers.forEach((f, n) => tie(f, `${PREFIXO_DEDO}${s}_${n + 1}`, true, true));
+    }));
     this.group.add(root);
     const start = targetPose(e.state, e.t), sp = {} as Springs;
     for (const k of KEYS) sp[k] = { x: start[k], v: 0 };
     const z = (): Spring => ({ x: 0, v: 0 });
-    return { root, body, hips, spine, chest, neck, head, arms, legs, seed: e.id * 3.1 + 1, t: e.id * 3.1, sp, yaw: { x: e.yaw, v: 0 }, vx: z(), vz: z(), walk: z(), swing: [z(), z()], jig: z(),
+    return { root, body, hips, spine, chest, neck, head, arms, legs, bb, links, rootBone: bb.bones.get('quadril'), seed: e.id * 3.1 + 1, t: e.id * 3.1, sp, yaw: { x: e.yaw, v: 0 }, vx: z(), vz: z(), walk: z(), swing: [z(), z()], jig: z(),
       phase: 0, lx: NaN, lz: NaN, lastVz: 0, acc: z(), jerkIn: 1, state: null, stateT: 0, lastEt: 0 };
+  }
+  /** Every bone takes its joint's turn (rest pose × the joint's rotation, moved into the bone's frame); the root bone also its place. */
+  private skin(v: View) {
+    for (const l of v.links) {
+      _q.copy(FRONT); if (l.cp) _q.multiply(FLIP);
+      _q.multiply(l.j.quaternion); if (l.cj) _q.multiply(FLIP);
+      l.b.quaternion.copy(l.rest).multiply(_q.multiply(FRONT));
+    }
+    v.rootBone?.position.set(-v.hips.position.x, v.hips.position.y, -v.hips.position.z);
+  }
+  /** World position of a bone of Retorcido `i` (the origin when the model lacks it). */
+  bonePos(i: number, name: string, out: THREE.Vector3): THREE.Vector3 {
+    const b = this.views[i]?.bb.bones.get(name); if (!b) return out.set(0, 0, 0);
+    this.group.updateMatrixWorld(true); return out.setFromMatrixPosition(b.matrixWorld);
   }
 
   update(dt: number, viewer: { x: number; y: number; z: number }) {
@@ -246,6 +278,7 @@ export class TwistedView {
       sp[key].v += (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * 2.5) * (0.3 + tw);
     }
     this.apply(v, e, dt, speed);
+    this.skin(v);
   }
 
   private apply(v: View, e: Twisted, dt: number, speed: number) {
@@ -268,14 +301,14 @@ export class TwistedView {
     const hipY = standY + (0.98 - standY) * (flat * flat * (3 - 2 * flat));
     const sway = w * 0.035 * Math.sin(ph);
     v.hips.position.set(sway, hipY, 0);
-    // flesh head lags behind the bob and the surges, then wobbles back
-    springTo(v.jig, -bob * 3 - v.acc.x * 0.03, dt, 70, 0.28);
+    // the blade lags a little behind the bob and the surges, then settles
+    springTo(v.jig, -bob * 1.2 - v.acc.x * 0.012, dt, 90, 0.45);
 
     const turn = clamp(-v.yaw.v * clamp(speed, 0, 4) * 0.05, -0.3, 0.3), lean = clamp(v.acc.x * 0.03, -0.25, 0.25) + clamp(speed, 0, 4) * 0.04;
-    v.spine.rotation.set(p.spine + lean + breathe + n(1), w * 0.12 * Math.sin(ph) + n(2), turn + w * 0.06 * Math.sin(ph) + n(3) * 0.5);
-    v.chest.rotation.set(p.chest + breathe * 0.6 + n(4), -w * 0.18 * Math.sin(ph) + n(5), n(6) * 0.6);
-    v.neck.rotation.set(p.neck + n(7, 0.6) * 1.5 - lean * 0.6, n(8, 0.5) * 1.5, n(9, 0.4));
-    v.head.rotation.set(p.head + v.jig.x + n(10, 0.5) * 1.2, n(11, 0.4), Math.sin(t * 0.9 + v.seed) * 0.08 * (1 - flat));
+    v.spine.rotation.set(p.spine + lean + breathe + n(1), p.twist * 0.6 + w * 0.12 * Math.sin(ph) + n(2), turn + w * 0.06 * Math.sin(ph) + n(3) * 0.5);
+    v.chest.rotation.set(p.chest + breathe * 0.6 + n(4), p.twist * 0.6 - w * 0.18 * Math.sin(ph) + n(5), n(6) * 0.6);
+    v.neck.rotation.set(p.neck + n(7, 0.6) - lean * 0.6, n(8, 0.5), n(9, 0.4) * 0.6);
+    v.head.rotation.set(p.head + v.jig.x + n(10, 0.5) * 0.8, n(11, 0.4) * 0.6, Math.sin(t * 0.9 + v.seed) * 0.05 * (1 - flat));
 
     // arms: base pose + a pendulum swing against the legs, the elbow trailing behind
     v.arms.forEach((a, k) => {
@@ -304,5 +337,5 @@ export class TwistedView {
       l.c.rotation.set((hipF - knee) * ik, 0, 0); // keep the foot flat on the floor
     });
   }
-  dispose() { this.box.dispose(); this.ball.dispose(); this.cyl.dispose(); this.skin.dispose(); this.flesh.dispose(); this.strap.dispose(); }
+  dispose() { for (const v of this.views) { v.bb.mesh.geometry.dispose(); v.bb.mesh.skeleton.dispose(); } this.material.dispose(); }
 }

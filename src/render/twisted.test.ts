@@ -4,6 +4,8 @@ import { TwistedView, POSES, blendPose } from './twisted';
 import { breakAngle, ShotgunView } from './shotgun';
 import { RELOAD_TIME } from '../sim/game';
 import type { Twisted, TState } from '../sim/twisted';
+import raw from '../assets/modelos/retorcido.bbmodel?raw';
+import { parseBB, type BBModel } from './bbmodel';
 
 const mk = (state: TState): Twisted => ({ id: 0, x: 3, y: 0, z: 4, yaw: 0.5, hp: 40, state, t: 0, home: { x: 3, y: 0, z: 4 }, homeYaw: 0, path: [], repath: 0, lost: 0, dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0, target: null });
 
@@ -13,7 +15,7 @@ describe('Retorcido: corpo', () => {
       const e = mk(state), v = new TwistedView([e]);
       for (let k = 0; k < 120; k++) v.update(1 / 30, { x: 0, y: 0, z: 0 });
       v.group.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(v.group);
+      const box = new THREE.Box3().setFromObject(v.group, true);   // precise: the skinned pose, not the rest pose
       if (low) expect(box.max.y, state).toBeLessThan(0.75); else expect(box.max.y, state).toBeGreaterThan(1.3); // hunched, but tall
       expect(box.min.y, state).toBeGreaterThan(-0.2);
     }
@@ -47,7 +49,7 @@ describe('escopeta: arma na mão', () => {
 
 describe('Retorcido: fluidez', () => {
   /** every joint angle and the root position, flattened */
-  const snap = (v: TwistedView) => { const out: number[] = []; v.group.traverse((o) => { if (!(o instanceof THREE.Mesh)) out.push(o.rotation.x, o.rotation.y, o.rotation.z, o.position.x, o.position.y, o.position.z); }); return out; };
+  const snap = (v: TwistedView) => { const out: number[] = []; v.group.traverse((o) => { if (!(o instanceof THREE.Mesh) && !(o instanceof THREE.Bone)) out.push(o.rotation.x, o.rotation.y, o.rotation.z, o.position.x, o.position.y, o.position.z); }); return out; };
   const maxJump = (a: number[], b: number[]) => a.reduce((m, x, i) => Math.max(m, Math.abs(x - b[i])), 0);
   const run = (e: Twisted, v: TwistedView, secs: number, vx = 0) => {
     let worst = 0, prev = snap(v);
@@ -131,5 +133,59 @@ describe('Retorcido: pés e pernas (revisão)', () => {
     v.update(1 / 60, { x: 3, y: 0, z: 6 });
     v.group.updateMatrixWorld(true);
     expect(new THREE.Box3().setFromObject(v.group).max.y).toBeGreaterThan(1.3);
+  });
+});
+
+describe('Retorcido: modelo do Blockbench', () => {
+  const MODEL = parseBB(JSON.parse(raw));
+  const run = (v: TwistedView, e: Twisted, secs: number) => { for (let k = 0; k < secs * 60; k++) { e.t += 1 / 60; v.update(1 / 60, { x: 0, y: 0, z: 0 }); } };
+  /** a bone's place in his own frame: side (+ = his left… the +x of yaw 0), height, forward */
+  const at = (v: TwistedView, e: Twisted, bone: string) => {
+    const p = v.bonePos(0, bone, new THREE.Vector3()), dx = p.x - e.x, dz = p.z - e.z, s = Math.sin(e.yaw), c = Math.cos(e.yaw);
+    return { side: dx * c - dz * s, y: p.y - e.y, fwd: dx * s + dz * c };
+  };
+  it('cada Retorcido é uma malha só, presa aos ossos do arquivo', () => {
+    const v = new TwistedView([mk('chase'), { ...mk('asleep'), id: 1 }]); const meshes: THREE.Object3D[] = [];
+    v.group.traverse((o) => { if (o instanceof THREE.Mesh) meshes.push(o); });
+    expect(meshes.length).toBe(2); expect(meshes.every((m) => m instanceof THREE.SkinnedMesh)).toBe(true);
+  });
+  it('perseguindo, a lâmina aponta para a frente, acima do chão e abaixo do teto', () => {
+    const e = mk('chase'), v = new TwistedView([e]); run(v, e, 2);
+    const tip = at(v, e, 'lamina_ponta'), neck = at(v, e, 'cabeca');
+    expect(tip.fwd).toBeGreaterThan(neck.fwd + 0.35); expect(tip.y).toBeGreaterThan(0.4); expect(tip.y).toBeLessThan(2.3);
+  });
+  it('os ossos seguem as juntas: mão e pé do arquivo ficam onde a animação os põe', () => {
+    const e = mk('chase'), v = new TwistedView([e]); for (let k = 0; k < 90; k++) { e.z += 3.6 / 60; v.update(1 / 60, { x: 0, y: 0, z: 0 }); }
+    v.group.updateMatrixWorld(true);
+    for (const [joint, bone] of [['legLEnd', 'pe_esq'], ['legREnd', 'pe_dir'], ['armLEnd', 'mao_esq'], ['armREnd', 'mao_dir'], ['head', 'cabeca']]) {
+      const j = new THREE.Vector3().setFromMatrixPosition(v.group.getObjectByName(joint)!.matrixWorld);
+      expect(v.bonePos(0, bone, new THREE.Vector3()).distanceTo(j), bone).toBeLessThan(1e-3);
+    }
+  });
+  it('ceifada: a lâmina recua e depois varre de um lado ao outro, à frente dele', () => {
+    const e = mk('chase'), v = new TwistedView([e]); run(v, e, 1);
+    e.state = 'ceifar'; e.t = 0; const side: number[] = [], fwd: number[] = [];
+    for (let k = 0; k < 42; k++) { e.t += 1 / 60; v.update(1 / 60, { x: 0, y: 0, z: 0 }); const p = at(v, e, 'lamina_ponta'); side.push(p.side); fwd.push(p.fwd); }
+    expect(Math.min(...side)).toBeLessThan(-0.2); expect(Math.max(...side)).toBeGreaterThan(0.2);
+    expect(side.indexOf(Math.min(...side))).not.toBe(side.indexOf(Math.max(...side)));
+    expect(Math.max(...fwd.slice(18))).toBeGreaterThan(0.5);
+  });
+  it('nocauteado e dormindo, a lâmina fica rente ao chão', () => {
+    for (const s of ['down', 'asleep'] as TState[]) { const e = mk(s), v = new TwistedView([e]); run(v, e, 2); expect(at(v, e, 'lamina_ponta').y, s).toBeLessThan(0.7); }
+  });
+  it('mover um pivô no arquivo move a junta no jogo', () => {
+    const moved: BBModel = { ...MODEL, bones: MODEL.bones.map((b) => (b.name === 'cabeca' ? { ...b, origin: [b.origin[0], b.origin[1] + 4, b.origin[2]] } : b)) };
+    const a = new TwistedView([mk('home')]), b = new TwistedView([mk('home')], moved);
+    expect(b.group.getObjectByName('head')!.position.y - a.group.getObjectByName('head')!.position.y).toBeCloseTo(0.25, 3);
+  });
+  it('modelo sem ossos do contrato, ou vazio, não derruba em nenhum estado', () => {
+    const cut = new Set(['antebraco_esq', 'lamina', 'pe_dir']), gone = new Set<number>();
+    MODEL.bones.forEach((b, i) => { if (cut.has(b.name) || gone.has(b.parent)) gone.add(i); });
+    const keep = MODEL.bones.map((b, i) => ({ b, i })).filter(({ i }) => !gone.has(i)), map = new Map(keep.map(({ i }, k) => [i, k]));
+    const slim: BBModel = { ...MODEL, bones: keep.map(({ b }) => ({ ...b, parent: b.parent < 0 ? -1 : map.get(b.parent)! })), cubes: MODEL.cubes.filter((c) => map.has(c.bone)).map((c) => ({ ...c, bone: map.get(c.bone)! })) };
+    const empty: BBModel = { name: '', width: 16, height: 16, bones: [], cubes: [], textures: [] };
+    for (const m of [slim, empty]) expect(() => {
+      for (const s of Object.keys(POSES) as TState[]) { const e = mk(s), v = new TwistedView([e], m); run(v, e, 0.3); v.bonePos(0, 'lamina_ponta', new THREE.Vector3()); v.dispose(); }
+    }).not.toThrow();
   });
 });

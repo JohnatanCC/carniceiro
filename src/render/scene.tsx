@@ -29,7 +29,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
   const rig = useRef<Rig | null>(null), pausedRef = useRef(paused);
   pausedRef.current = paused;
   useEffect(() => {
-    const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex), hands = new HandsView(game, tex.smoke), tw = new TwistedView(game.twisted.list, { grime: tex.concrete, blood: tex.blood }), gun = new ShotgunView();
+    const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex), hands = new HandsView(game, tex.smoke), tw = new TwistedView(game.twisted.list), gun = new ShotgunView();
     gl.localClippingEnabled = true;
     scene.background = new THREE.Color(FOG); scene.fog = new THREE.FogExp2(FOG, 0.095);
     const spot = new THREE.SpotLight(0xfff0d8, 34, 24, 0.5, 0.85, 1.6); spot.position.set(0.22, -0.18, 0.05); spot.target.position.set(0.02, -0.06, -1);

@@ -18,7 +18,7 @@ function Showcase({ state, light, walk }: { state: TState; light: boolean; walk:
   const { scene, camera, gl } = useThree();
   const tex = useMemo(() => makeTextures(), []);
   const e = useMemo<Twisted>(() => ({ id: 0, x: 0, y: 0, z: 0, yaw: 0.6, hp: 40, state: 'asleep', t: 0, home: { x: 0, y: 0, z: 0 }, homeYaw: 0, path: [], repath: 0, lost: 0, dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0, target: null }), []);
-  const tv = useMemo(() => new TwistedView([e], { grime: tex.concrete, blood: tex.blood }), [e, tex]);
+  const tv = useMemo(() => new TwistedView([e]), [e]);
   const gun = useMemo(() => new ShotgunView(), []);
   const spot = useRef<THREE.SpotLight>(null!);
   const t = useRef(0);

@@ -213,7 +213,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     const fo = r.foes;
     if (v.world) {
       const tl = twistedList(v.world), hl = handList(v.world), k = 1 - Math.exp(-dt * 14);
-      if (!fo.tw && tl.length) { fo.tl = tl; fo.tw = new TwistedView(fo.tl, { grime: fo.tex.concrete, blood: fo.tex.blood }); scene.add(fo.tw.group); }
+      if (!fo.tw && tl.length) { fo.tl = tl; fo.tw = new TwistedView(fo.tl); scene.add(fo.tw.group); }
       if (!fo.hv && hl.length) { fo.hl = hl; fo.hv = new HandsView({ hands: { list: fo.hl }, player: fo.viewer }, fo.tex.smoke); scene.add(fo.hv.group); }
       tl.forEach((n, i) => {
         const o = fo.tl[i]; if (!o) return;

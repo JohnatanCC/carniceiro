@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { Game, noInput, Input } from './game';
 import { H, idx, surface } from './map';
 import { TWISTED_HP, KO_TIME, type Twisted } from './twisted';
+import { TSTATES } from './match';
 
 let SEED = 1, WHO = 0;
 const mk = () => { const g = new Game(SEED, { skillChecks: false, hands: false }); g.monster.update = () => {}; g.monster.hear = () => {}; return g; };
@@ -117,5 +118,46 @@ describe('Retorcido: correções da revisão', () => {
     e.state = 'chase'; e.x = cx + 0.5 - k[0] * 4; e.z = cz + 0.5 - k[1] * 4; e.y = 0;
     g.player.x = cx + 0.5 + k[0] * 4; g.player.z = cz + 0.5 + k[1] * 4; g.player.y = 0; g.player.invuln = 99;
     for (let t = 0; t < 3; t += 0.05) { step(g, 0.05); expect(pl.cells.some(([x, z]) => x === Math.floor(e.x) && z === Math.floor(e.z)), `${e.x},${e.z}`).toBe(false); }
+  });
+});
+
+describe('Retorcido: ceifada', () => {
+  const close = (state: Twisted['state'] = 'chase') => { const g = mk(), e = g.twisted.list[WHO]; near(g, e, 1.4); e.state = state; e.t = 0; e.dodgeFor = 3; e.flip = 1; return { g, e }; };
+  it('perseguindo a menos de 1,8 m ele ceifa: avisa, e só 0,35 s depois tira 1 barra; depois se recupera', () => {
+    const { g, e } = close(); const hp = g.player.hp;
+    step(g, 0.05); expect(e.state).toBe('ceifar'); expect(g.events.some((v) => v.type === 'twistedSlash')).toBe(true);
+    step(g, 0.25); expect(g.player.hp).toBe(hp);
+    step(g, 0.15); expect(g.player.hp).toBe(hp - 1); expect(g.events.some((v) => v.type === 'twistedHit')).toBe(true);
+    step(g, 0.3); expect(e.state).toBe('recover');
+    step(g, 0.5); expect(g.player.hp).toBe(hp - 1);
+  });
+  it('a mais de 1,8 m ele não ceifa', () => {
+    const g = mk(), e = g.twisted.list[WHO]; near(g, e, 2.3); e.state = 'chase';
+    step(g, 0.05); expect(e.state).not.toBe('ceifar');
+  });
+  it('quem sai do alcance antes do corte não leva dano, e ele se recupera mais depressa', () => {
+    const { g, e } = close(); const hp = g.player.hp;
+    step(g, 0.1); expect(e.state).toBe('ceifar');
+    near(g, e, 3); step(g, 0.6);
+    expect(g.player.hp).toBe(hp); expect(e.state).toBe('recover'); expect(e.left).toBeLessThan(1.5);
+  });
+  it('a mira trava antes do corte: quem passa para trás dele não leva dano', () => {
+    const { g, e } = close(); const hp = g.player.hp;
+    step(g, 0.2); expect(e.state).toBe('ceifar');
+    g.player.x = e.x - Math.sin(e.yaw) * 1; g.player.z = e.z - Math.cos(e.yaw) * 1;
+    step(g, 0.5); expect(g.player.hp).toBe(hp);
+  });
+  it('desviando, se o sonhador encosta, ele ceifa', () => {
+    const { g, e } = close('dodge');
+    step(g, 0.05); expect(e.state).toBe('ceifar');
+  });
+  it('um tiro no meio da ceifada o faz recuar sem cortar', () => {
+    const { g, e } = close(); const hp = g.player.hp;
+    step(g, 0.1); g.twisted.hurt(e, 5); expect(e.state).toBe('recoil');
+    step(g, 0.5); expect(g.player.hp).toBe(hp);
+  });
+  it('na rede o estado novo entra no fim da lista (os índices antigos não mudam)', () => {
+    expect(TSTATES.slice(0, 11)).toEqual(['asleep', 'waking', 'chase', 'recoil', 'dodge', 'windup', 'lunge', 'recover', 'down', 'rising', 'home']);
+    expect(TSTATES[11]).toBe('ceifar');
   });
 });

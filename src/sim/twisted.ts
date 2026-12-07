@@ -14,17 +14,22 @@ export const WAKE_R = 4, WAKE_SNEAK = 2, WAKE_TIME = 1, LOUD_R = 20, RISE_TIME =
 export const SP_CHASE = 3.6, SP_RECOIL = 2.6, SP_DODGE = 2.4, SP_LUNGE = 7, SP_HOME = 1.6;
 export const RECOIL_TIME = 0.6, DODGE_MIN = 1.5, DODGE_MAX = 4, DODGE_R0 = 3, DODGE_R1 = 5, DODGE_REACT = 0.25;
 export const WINDUP = 0.4, LUNGE_LEN = 4, LUNGE_FROM = 2.8, HIT_R = 1, RECOVER_HIT = 2.5, RECOVER_MISS = 1;
+/**
+ * The reap, his close attack: within SLASH_FROM he rears the blade back, aiming for SLASH_AIM s, and at SLASH_WIND s
+ * cuts whoever is within SLASH_R in front of him (SLASH_COS: the cosine of half the arc); the move ends at SLASH_TIME.
+ */
+export const SLASH_FROM = 1.8, SLASH_R = 1.6, SLASH_AIM = 0.15, SLASH_WIND = 0.35, SLASH_TIME = 0.6, SLASH_COS = 0.5, RECOVER_SLASH_HIT = 1.5, RECOVER_SLASH_MISS = 0.9;
 /** seconds without seeing the player before a chaser gives up and goes back to his spot */
 export const GIVE_UP = 7;
 const BODY = 0.3;
 
-export type TState = 'asleep' | 'waking' | 'chase' | 'recoil' | 'dodge' | 'windup' | 'lunge' | 'recover' | 'down' | 'rising' | 'home';
+export type TState = 'asleep' | 'waking' | 'chase' | 'recoil' | 'dodge' | 'windup' | 'lunge' | 'recover' | 'down' | 'rising' | 'home' | 'ceifar';
 export interface Twisted {
   id: number; x: number; y: number; z: number; yaw: number; hp: number; state: TState; t: number;
   home: P3; homeYaw: number; path: P3[]; repath: number; lost: number;
   /** dodge: how long, which way round, seconds until the next side switch */
   dodgeFor: number; side: number; flip: number;
-  /** lunge: direction and metres left */
+  /** lunge: direction and metres left; recover: how long; the reap: negative until the cut is made */
   lx: number; lz: number; left: number;
   stepAcc: number;
   /** the dreamer it is after (null: nobody) */
@@ -117,7 +122,7 @@ export class TwistedPack {
       // a target gone (hidden, down, out) or a nearer one in sight while chasing: look again
       if (['chase', 'home', 'waking', 'rising'].includes(e.state) || !this.tgt(e)) this.choose(e);
       const p = this.tgt(e), d = this.dist(e);
-      if (!p && ['dodge', 'windup', 'lunge'].includes(e.state)) { this.startChase(e); continue; }
+      if (!p && ['dodge', 'windup', 'lunge', 'ceifar'].includes(e.state)) { this.startChase(e); continue; }
       switch (e.state) {
         case 'waking': this.face(e, dt); if (e.t >= WAKE_TIME) this.startChase(e); break;
         case 'rising': if (e.t >= RISE_TIME) { if (this.sees(e)) this.startChase(e); else this.goHome(e); } break;
@@ -125,6 +130,7 @@ export class TwistedPack {
         case 'chase': {
           if (this.sees(e)) e.lost = 0; else e.lost += dt;
           if (e.lost > GIVE_UP) { this.goHome(e); break; }
+          if (d < SLASH_FROM && this.sees(e)) { this.slash(e); break; }
           if (d < LUNGE_FROM && this.sees(e) && this.clearRun(e)) { this.set(e, 'windup'); g.emit('twistedLunge', { id: e.id, x: e.x, y: e.y, z: e.z }); break; }
           e.repath -= dt;
           if (e.repath <= 0) { e.repath = 0.5; e.path = p ? g.nav.findPath(e, p, this.avoid(e)) ?? [] : []; }
@@ -147,6 +153,7 @@ export class TwistedPack {
           if (!p) break;
           const gun = p.gun;
           this.face(e, dt);
+          if (d < SLASH_FROM && this.sees(e)) { this.slash(e); break; }   // the dreamer walked into the blade
           if (!this.sees(e) && e.t > 1) { this.startChase(e); break; }
           const ax = (p.x - e.x) / (d || 1), az = (p.z - e.z) / (d || 1);
           const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), facing = -(ax * fx + az * fz);
@@ -173,6 +180,16 @@ export class TwistedPack {
           if (!ok || e.left <= 0) { this.set(e, 'recover'); e.left = RECOVER_MISS; }
           break;
         }
+        case 'ceifar':
+          if (e.t < SLASH_AIM) this.face(e, dt * 2);
+          if (e.left < 0 && e.t >= SLASH_WIND) {
+            const ahead = p ? (Math.sin(e.yaw) * (p.x - e.x) + Math.cos(e.yaw) * (p.z - e.z)) / (d || 1) : -1;
+            const hit = !!p && this.sees(e) && d < SLASH_R && ahead > SLASH_COS;
+            if (hit) { g.damage(p!.id, 1, e); g.emit('twistedHit', { id: e.id, x: e.x, y: e.y, z: e.z }); }
+            e.left = hit ? RECOVER_SLASH_HIT : RECOVER_SLASH_MISS;
+          }
+          if (e.t >= SLASH_TIME) { const rest = Math.max(e.left, RECOVER_SLASH_MISS); this.set(e, 'recover'); e.left = rest; }
+          break;
         case 'recover':
           if (e.t >= e.left) this.startChase(e);
           break;
@@ -180,6 +197,7 @@ export class TwistedPack {
     }
   }
 
+  private slash(e: Twisted) { this.set(e, 'ceifar'); e.left = -1; e.path = []; this.g.emit('twistedSlash', { id: e.id, x: e.x, y: e.y, z: e.z }); }
   private startChase(e: Twisted) { e.lost = 0; e.repath = 0; e.path = []; this.set(e, 'chase'); }
   private goHome(e: Twisted) {
     e.path = this.g.nav.findPath(e, e.home, this.avoid(e)) ?? [];

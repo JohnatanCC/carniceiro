@@ -118,7 +118,8 @@ export function scratchList(w: Pick<WorldState, 'scratches'>): Scratch[] {
   for (let i = 0; i + 4 < s.length; i += 5) out.push({ x: s[i], y: s[i + 1], z: s[i + 2], yaw: s[i + 3], t: s[i + 4] });
   return out;
 }
-const TSTATES: TState[] = ['asleep', 'waking', 'chase', 'recoil', 'dodge', 'windup', 'lunge', 'recover', 'down', 'rising', 'home'];
+/** the order is the wire format: new states go at the end */
+export const TSTATES: TState[] = ['asleep', 'waking', 'chase', 'recoil', 'dodge', 'windup', 'lunge', 'recover', 'down', 'rising', 'home', 'ceifar'];
 const HSTATES: HandState[] = ['hidden', 'emerging', 'grab', 'retract', 'gone'];
 /** The Retorcidos of a world state, as the view draws them. */
 export function twistedList(w: Pick<WorldState, 'twisted'>): Twisted[] {
