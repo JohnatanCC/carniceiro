@@ -29,7 +29,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
   const rig = useRef<Rig | null>(null), pausedRef = useRef(paused);
   pausedRef.current = paused;
   useEffect(() => {
-    const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex), hands = new HandsView(game, tex.smoke), tw = new TwistedView(game.twisted.list, { grime: tex.concrete, blood: tex.blood }), gun = new ShotgunView();
+    const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex), hands = new HandsView(game, tex.smoke), tw = new TwistedView(game.twisted.list), gun = new ShotgunView();
     gl.localClippingEnabled = true;
     scene.background = new THREE.Color(FOG); scene.fog = new THREE.FogExp2(FOG, 0.095);
     const spot = new THREE.SpotLight(0xfff0d8, 34, 24, 0.5, 0.85, 1.6); spot.position.set(0.22, -0.18, 0.05); spot.target.position.set(0.02, -0.06, -1);
@@ -100,12 +100,14 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
         case 'reloaded': audio.play('gun_close', null, 0.9); break;
         case 'dryFire': audio.play('dry_fire', null, 0.8); break;
         case 'shell': audio.play('pickup', null, 0.5, 1.4); break;
-        case 'twistedWake': audio.play('scream2', pos(e, 0.8), 0.9, rnd(0.6, 0.7)); break;
-        case 'twistedRise': audio.play('growl', pos(e, 0.8), 0.9, 1.3); break;
-        case 'twistedLunge': audio.play('roar2', pos(e, 1.2), 0.9, rnd(1.35, 1.5)); break;
-        case 'twistedHurt': audio.play('roar1', pos(e, 1.2), 1.0, rnd(1.4, 1.6)); break;
-        case 'twistedDown': audio.play('scream3', pos(e, 0.5), 1.0, rnd(0.6, 0.7)); break;
-        case 'tstep': audio.play('mstep', pos(e, 0.2), 0.3, rnd(1.3, 1.5)); break;
+        // the Retorcido has no mouth: bone and blade (sfx.ts), nothing shared with the Carniceiro
+        case 'twistedWake': audio.play('retAcorda', pos(e, 0.6), 1.0, rnd(0.92, 1.06)); break;
+        case 'twistedRise': audio.play('retLevanta', pos(e, 0.6), 0.9, rnd(0.92, 1.06)); break;
+        case 'twistedLunge': audio.play('retBote', pos(e, 1.4), 0.9, rnd(0.95, 1.08)); break;
+        case 'twistedSlash': audio.play('ceifada', pos(e, 1.4), 0.9, rnd(0.97, 1.03)); break;   // its ring is timed to the cut: keep the rate near 1
+        case 'twistedHurt': audio.play('retDor', pos(e, 1.4), 1.0, rnd(0.9, 1.1)); break;
+        case 'twistedDown': audio.play('retCai', pos(e, 0.5), 1.0, rnd(0.92, 1.05)); break;
+        case 'tstep': audio.play('retPasso', pos(e, 0.1), 0.45, rnd(0.9, 1.15)); break;
         case 'exitOpen': audio.play('exit_open', null, 1); audio.chaseEnd(1); audio.stopAllLoops(); break;
       }
     }

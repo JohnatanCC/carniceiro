@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "texturas": "vite-node scripts/gen-textures.ts",
-    "modelo:carniceiro": "node scripts/modelos/carniceiro.mjs"
+    "modelo:carniceiro": "node scripts/modelos/carniceiro.mjs",
+    "modelo:retorcido": "node scripts/modelos/retorcido.mjs"
   },
   "dependencies": {
     "@react-three/fiber": "^8.17.10",

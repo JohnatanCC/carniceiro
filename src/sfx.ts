@@ -105,6 +105,95 @@ export const golpe: Sfx = (sr, rnd = Math.random) => {
   return finish(d, sr, 1.5, 0.001, 0.04);
 };
 
-export const SFX: Record<string, Sfx> = { gosma, baque, tesoura, golpe };
+/**
+ * The Retorcido's reap, played when he rears back: the blade cutting the air (a hiss that rises for CUT seconds, the
+ * moment the sim makes the cut) and then ringing as it comes through.
+ */
+export const ceifada: Sfx = (sr, rnd = Math.random) => {
+  const d = new Float32Array(Math.floor(sr * 0.72)), air = band(sr), air2 = band(sr), CUT = 0.35, f0 = 2500 + 700 * rnd();
+  const PART = [1, 1.51, 2.27, 3.1], DECAY = [13, 17, 24, 32], AMP = [0.6, 0.5, 0.42, 0.3];
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, n = rnd() * 2 - 1, u = Math.min(1, t / CUT), after = t - CUT;
+    const env = after < 0 ? u * u * u : Math.exp(-after * 16);
+    let v = (air(n, 350 + 2400 * u * u, 0.45) + air2(n, 700 + 2200 * u * u, 0.6) * 0.4) * env * 0.6;
+    if (after >= 0) { const hit = Math.min(1, after / 0.004); for (let k = 0; k < 4; k++) v += Math.sin(TAU * f0 * PART[k] * after) * Math.exp(-after * DECAY[k]) * AMP[k] * hit; }
+    d[i] = v;
+  }
+  return finish(d, sr, 1.2, 0.01, 0.06);
+};
+
+// ───── the Retorcido has no mouth: his voice is dry bone and the blade (nothing wet, nothing roared) ─────
+/** dry joints cracking: `n` short knocks between t0 and t1, each a click through a small hard resonance */
+function cracks(d: Float32Array, sr: number, rnd: Rnd, n: number, t0: number, t1: number, amp: number) {
+  for (let k = 0; k < n; k++) {
+    const s0 = Math.floor((t0 + (t1 - t0) * (k + rnd() * 0.8) / n) * sr), f = 900 + 1900 * rnd(), a = amp * (0.5 + 0.5 * rnd()), bp = band(sr), len = Math.floor(sr * 0.03);
+    for (let i = 0; i < len && s0 + i < d.length; i++) { const t = i / sr; d[s0 + i] += (bp(t < 0.0015 ? rnd() * 2 - 1 : 0, f, 0.12) * 3 + (t < 0.001 ? rnd() - 0.5 : 0)) * Math.exp(-t * 160) * a; }
+  }
+}
+/** the blade dragged over concrete from t0 to t1: grit through two thin metal resonances that climb from f0 to f1, stuttering */
+function scrape(d: Float32Array, sr: number, rnd: Rnd, t0: number, t1: number, f0: number, f1: number, amp: number) {
+  const a = band(sr), b = band(sr), s0 = Math.floor(t0 * sr), n = Math.floor((t1 - t0) * sr), rate = 34 + 20 * rnd(), ph = rnd() * TAU;
+  for (let i = 0; i < n && s0 + i < d.length; i++) {
+    const u = i / n, t = i / sr, x = rnd() * 2 - 1, f = f0 + (f1 - f0) * u * u;
+    const stutter = 0.45 + 0.55 * Math.abs(Math.sin(TAU * rate * t * (0.6 + 0.4 * u) + ph));
+    d[s0 + i] += (a(x, f, 0.06) + b(x, f * 1.83, 0.08) * 0.6) * Math.sin(Math.PI * Math.min(1, u * 1.05)) ** 0.7 * stutter * amp;
+  }
+}
+/** the blade struck or set ringing at `at`: inharmonic partials on f0, the low ones outlasting the high */
+function ring(d: Float32Array, sr: number, at: number, f0: number, amp: number, decay: number) {
+  const PART = [1, 1.47, 2.11, 2.9, 3.86], s0 = Math.floor(at * sr);
+  for (let i = 0; s0 + i < d.length; i++) {
+    const t = i / sr; let v = 0;
+    for (let k = 0; k < PART.length; k++) v += Math.sin(TAU * f0 * PART[k] * t) * Math.exp(-t * decay * (1 + k * 0.55)) / (1 + k * 0.6);
+    d[s0 + i] += v * amp * Math.min(1, t / 0.002);
+  }
+}
+/** Waking: the joints crack one after another as he unfolds, and the blade drags a line across the floor. */
+export const retAcorda: Sfx = (sr, rnd = Math.random) => {
+  const d = new Float32Array(Math.floor(sr * 1.15));
+  cracks(d, sr, rnd, 9, 0.02, 0.75, 0.8); scrape(d, sr, rnd, 0.3, 1.02, 1400 + 400 * rnd(), 3300 + 500 * rnd(), 0.5); ring(d, sr, 0.98, 2300 + 400 * rnd(), 0.12, 9);
+  return finish(d, sr, 1.3, 0.003, 0.08);
+};
+/** Getting up after a knock-out: the blade scrapes free of the floor, then a few slow cracks. */
+export const retLevanta: Sfx = (sr, rnd = Math.random) => {
+  const d = new Float32Array(Math.floor(sr * 0.95));
+  scrape(d, sr, rnd, 0.02, 0.5, 2600 + 400 * rnd(), 1500, 0.5); cracks(d, sr, rnd, 5, 0.35, 0.85, 0.8);
+  return finish(d, sr, 1.3, 0.004, 0.06);
+};
+/** The lunge: the blade whipped level, a rising steel whine that breaks into a rattle of bone. */
+export const retBote: Sfx = (sr, rnd = Math.random) => {
+  const d = new Float32Array(Math.floor(sr * 0.7)), f0 = 1500 + 300 * rnd(); let ph = 0, ph2 = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, u = t / 0.7, f = f0 * (1 + 1.3 * u * u) * (1 + 0.012 * Math.sin(TAU * 31 * t));
+    ph += TAU * f / sr; ph2 += TAU * f * 1.495 / sr;
+    d[i] = (Math.sin(ph) + 0.6 * Math.sin(ph2) + 0.25 * Math.sin(ph * 2.71)) * Math.min(1, t / 0.05) * Math.exp(-Math.max(0, t - 0.5) * 22) * (0.35 + 0.4 * u);
+  }
+  cracks(d, sr, rnd, 7, 0.28, 0.62, 0.7);
+  return finish(d, sr, 1.25, 0.004, 0.05);
+};
+/** Shot: the pellets ring off the blade: a hard clang, the steel singing on, a bone giving. */
+export const retDor: Sfx = (sr, rnd = Math.random) => {
+  const d = new Float32Array(Math.floor(sr * 0.75)), n = Math.floor(sr * 0.006);
+  for (let i = 0; i < n; i++) d[i] += (rnd() * 2 - 1) * (1 - i / n) * 1.2;
+  ring(d, sr, 0, 1250 + 350 * rnd(), 0.6, 7); ring(d, sr, 0.004, 3100 + 600 * rnd(), 0.3, 16); cracks(d, sr, rnd, 3, 0.03, 0.3, 0.6);
+  return finish(d, sr, 1.5, 0.0008, 0.08);
+};
+/** Knocked out: the body folds in a clatter of bone and the blade clangs flat on the floor, ringing out. */
+export const retCai: Sfx = (sr, rnd = Math.random) => {
+  const d = new Float32Array(Math.floor(sr * 1.3)), lp = low(sr, 220), hit = 0.3 + 0.06 * rnd(); let ph = 0;
+  cracks(d, sr, rnd, 8, 0.01, hit, 0.8);
+  for (let i = Math.floor(hit * sr); i < d.length; i++) { const t = i / sr - hit; ph += TAU * (60 + 40 * Math.exp(-t * 25)) / sr; d[i] += Math.sin(ph) * Math.exp(-t * 14) * 0.5 + lp(rnd() * 2 - 1) * Math.exp(-t * 30) * 1.5 + (t < 0.004 ? (rnd() * 2 - 1) * 0.9 : 0); }
+  ring(d, sr, hit, 980 + 200 * rnd(), 0.55, 4.5); ring(d, sr, hit + 0.11, 1040 + 200 * rnd(), 0.22, 7);   // and it bounces once
+  return finish(d, sr, 1.4, 0.002, 0.12);
+};
+/** His step: a bare heel bone knocking the floor, and the faintest tick of the blade. */
+export const retPasso: Sfx = (sr, rnd = Math.random) => {
+  const d = new Float32Array(Math.floor(sr * 0.2)), bp = band(sr), f = 520 + 260 * rnd();
+  for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] = bp(t < 0.002 ? rnd() * 2 - 1 : 0, f, 0.2) * 3 * Math.exp(-t * 55) + (t < 0.0012 ? (rnd() - 0.5) * 0.8 : 0); }
+  cracks(d, sr, rnd, 1, 0.03, 0.09, 0.25); ring(d, sr, 0.012 + 0.02 * rnd(), 3600 + 900 * rnd(), 0.05, 40);
+  return finish(d, sr, 1.3, 0.0008, 0.03);
+};
+
+export const SFX: Record<string, Sfx> = { gosma, baque, tesoura, golpe, ceifada, retAcorda, retLevanta, retBote, retDor, retCai, retPasso };
 /** how many takes of a sound audio.ts keeps, named `gosma0`, `gosma1`…: repeated sounds must not repeat exactly */
-export const TAKES: Record<string, number> = { gosma: 4, baque: 1, tesoura: 2, golpe: 3 };
+export const TAKES: Record<string, number> = { gosma: 4, baque: 1, tesoura: 2, golpe: 3, ceifada: 3, retAcorda: 2, retLevanta: 2, retBote: 2, retDor: 3, retCai: 2, retPasso: 4 };
