@@ -23,6 +23,7 @@ import { WiresView, WireVeil } from './wires';
 import { MUSICA } from '../zelMusica';
 import { ZMORTE_SECS, ZM_DIST, ZM_ROSTO, ZM_PEITO, zmAnim, zmErgue, zmArames, zmEscuro, zmEventos, zmOlhar } from './zeladorMorte';
 import { terrorBand } from '../terror';
+import { bandaNaDificuldade } from '../sim/dificuldade';
 import { FIM_SIMPLES, MORTE_SECS, foiOCarniceiro, podePular } from './carniceiro/morte';
 
 const FOG = 0x101417, FACE = new THREE.Vector3(), HAND = new THREE.Vector3();
@@ -75,6 +76,8 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
         case 'step': audio.play('step', null, e.kind === 'sneak' ? 0.1 : e.kind === 'run' ? 0.5 : 0.28, rnd(0.9, 1.12)); break;
         case 'glass': audio.play('glass', null, 0.9, rnd(0.9, 1.1)); break;
         case 'mstep': audio.play('gosma', pos(e, 0.2), 0.3, rnd(0.8, 1.1)); r.cam.shake(near(e, 9) * 0.12); break;   // no feet: flesh settling into the goo, kept low
+        // the Pesadelo: he vanished from the chase (a scream where he was), to come out of the locker nearest the dreamer
+        case 'pesTeleporte': audio.play('scream3', pos(e, 1.8), 1.1, 0.75, true); break;
         case 'lockerShake': audio.play('locker_shake', pos(e), 1.3); break;
         case 'lockStruggle': audio.play('lock_struggle', pos(e), 1.4); break;
         case 'lockerBurst': r.cam.shake(near(e, 10) * 0.5); audio.play('locker_burst', pos(e), 1.5); audio.play('scream2', pos(e), 1.1); break;
@@ -181,7 +184,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
       const live = game.status === 'playing', at: [number, number, number] = [r.zm.x, m.y + 1.9, r.zm.z];
       if (live || zk) { audio.loop('resp', 'zelResp', at, 1); audio.moveLoop('resp', at); } else audio.stopLoop('resp');   // through his kill he is still breathing in the dreamer's face
       if (live && m.wire?.down && m.path.length && m.state !== 'wait') { audio.loop('arr', 'zelArrasto', [m.x, m.y + 0.1, m.z], 0.7); audio.moveLoop('arr', [m.x, m.y + 0.1, m.z]); } else audio.stopLoop('arr', 0.25);
-      audio.terror(live ? terrorBand(d, m.chasing) : null, MUSICA);
+      audio.terror(live ? bandaNaDificuldade(terrorBand(d, m.chasing), game.dificuldade) : null, MUSICA);   // the Pesadelo: only the chase
     } else r.mv.update(killing ? fdt : dt, m, camera, killing);
     r.wires.update(game.wires.wires, game.wires.fences.flatMap((f) => f.cells.map(([cx, cz]) => ({ level: f.level, cx, cz, t: f.t }))));
     r.dyn.update(dt, camera);
@@ -199,7 +202,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     // audio
     const cp = Math.cos(controls.pitch);
     audio.setListener([camera.position.x, camera.position.y, camera.position.z], [fx * cp, Math.sin(controls.pitch), fz * cp]);
-    audio.setTension(tension, dt);
+    audio.setTension(game.dificuldade === 'pesadelo' ? 0 : tension, dt);   // the Pesadelo: no music coming closer, only the chase
     r.screen.render(gl, scene, camera, controls.ps2, sfx, r.time);
     const over = dead && (r.kill ? r.mv.deathT >= MORTE_SECS || r.skip : zk ? r.zT >= ZMORTE_SECS || r.skip : r.deathT > FIM_SIMPLES);
     if (!r.ended && (over || game.status === 'escaped')) { r.ended = true; onEnd(game.status === 'escaped' ? 'escaped' : 'dead'); }

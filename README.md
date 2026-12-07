@@ -34,6 +34,7 @@ Use Chrome, Edge ou Firefox no computador (o áudio é `.ogg`; o Safari pode fic
 - Tranca (achada nas buscas): cada armário pode ser trancado uma vez; ele leva 2,5 s a mais para sair e destrói a tranca.
 - Pegar uma chave faz o Carniceiro aparecer perto: num armário ou no teto do lado de fora da sala (ouça o gotejar).
 - Vidro no chão e teste de perícia falhado denunciam sua posição.
+- **Dificuldade Pesadelo** (menu: DIFICULDADE, ou `?dificuldade=pesadelo`): o golpe do pesadelo tira as 4 barras (um golpe mata), três de cada quatro lâmpadas estão mortas, não há música de aproximação (só a de perseguição) e o Carniceiro, perseguindo você a 24 m ou mais, some e sai do armário mais perto de você, ainda na perseguição (recarga de 20 s). O Zelador não tem armários: nele só valem o dano, as luzes e a música. Só no jogo solo.
 
 ## Estrutura
 

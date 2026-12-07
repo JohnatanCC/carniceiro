@@ -158,10 +158,11 @@ export function buildWorld(map: GameMap, tex: Textures, opts: WorldOpts = {}): W
         break;
     }
   }
-  // lamps: fixture + glow
+  // lamps: fixture + glow (a dead one, power 0, only a dark tube: the Pesadelo)
   for (const L of map.lamps) {
-    if (L.y > 4 && L.level === 0) { B.dark.box(L.x, 2.1, L.z, 0.12, 4.2, 0.12); glow.push({ x: L.x, y: L.y, z: L.z, sx: 0.4, sy: 0.18, sz: 0.4, color: new THREE.Color(L.color[0], L.color[1], L.color[2]) }); }
-    else glow.push({ x: L.x, y: L.level * H + CEIL - 0.04, z: L.z, sx: 1.1, sy: 0.06, sz: 0.22, color: new THREE.Color(L.color[0], L.color[1], L.color[2]).multiplyScalar(0.6 + L.power * 0.6) });
+    const dead = L.power <= 0 ? 0.04 : 1;
+    if (L.y > 4 && L.level === 0) { B.dark.box(L.x, 2.1, L.z, 0.12, 4.2, 0.12); glow.push({ x: L.x, y: L.y, z: L.z, sx: 0.4, sy: 0.18, sz: 0.4, color: new THREE.Color(L.color[0], L.color[1], L.color[2]).multiplyScalar(dead) }); }
+    else glow.push({ x: L.x, y: L.level * H + CEIL - 0.04, z: L.z, sx: 1.1, sy: 0.06, sz: 0.22, color: new THREE.Color(L.color[0], L.color[1], L.color[2]).multiplyScalar((0.6 + L.power * 0.6) * dead) });
   }
   // exit door + sign, on the face of the wall cell (cx, cz) seen from the floor cell (x, z)
   if (opts.exit !== false) {
