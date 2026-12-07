@@ -77,22 +77,7 @@ export class MatchMarks {
 
   update(view: { players: SnapPlayer[]; world: WorldState | null; meState: SnapPlayer | null }, mySide: 'sonhador' | 'pesadelo', time: number) {
     const w = view.world;
-    // bodies of the fallen (everyone sees them)
-    const seen = new Set<string>();
-    for (const p of view.players) {
-      const c = p.son?.life === 'morto' ? p.son.corpse : null;
-      if (!c) continue;
-      seen.add(p.id);
-      let m = this.corpses.get(p.id);
-      if (!m) {
-        const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(standInColor(Math.max(0, this.dreamers.indexOf(p.id)))).multiplyScalar(0.6) });
-        this.corpseMats.set(p.id, mat);
-        m = new THREE.Mesh(this.geo, mat); m.rotation.z = Math.PI / 2; this.group.add(m); this.corpses.set(p.id, m);
-      }
-      m.position.set(c.x + STAND_IN_H / 2, c.y + 0.28, c.z);
-    }
-    for (const [id, m] of this.corpses) if (!seen.has(id)) { m.removeFromParent(); this.corpses.delete(id); this.corpseMats.get(id)?.dispose(); this.corpseMats.delete(id); }
-
+    // the bodies of the fallen are their own models, lying where they fell (matchScene.tsx)
     // auras: one mesh each, made as needed
     const auras = aurasFor(view, mySide);
     while (this.auras.length < auras.length) { const m = new THREE.Mesh(this.geo, this.auraMat.yellow); m.renderOrder = 6; this.group.add(m); this.auras.push(m); }

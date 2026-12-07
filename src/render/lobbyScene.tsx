@@ -7,7 +7,9 @@ import { makeTextures, type Textures } from './textures';
 import { buildWorld } from './world';
 import { MonsterView } from './carniceiro';
 import type { MonsterLike } from './carniceiro/choreo';
-import { nameSprite, standInColor, standInGeometry, STAND_IN_H } from './stand-in';
+import { nameSprite } from './stand-in';
+import { SonhadorView } from './sonhador';
+import { sonDe } from '../sim/sonhadores';
 
 /** the school the lobby stands in (the match itself uses its own seed) */
 const LOBBY_SEED = 1;
@@ -35,7 +37,7 @@ function Lobby({ members, myId }: Props) {
     const map = buildMap(LOBBY_SEED), tex: Textures = makeTextures(), world = buildWorld(map, tex);
     return { map, tex, world };
   }, []);
-  const figs = useRef<{ group: THREE.Group; views: { mv: MonsterView; m: MonsterLike }[] } | null>(null);
+  const figs = useRef<{ group: THREE.Group; views: { mv: MonsterView; m: MonsterLike }[]; sons: { sv: SonhadorView; x: number; z: number; yaw: number }[] } | null>(null);
   const t = useRef(0);
 
   useEffect(() => {
@@ -47,12 +49,12 @@ function Lobby({ members, myId }: Props) {
 
   // the figures, rebuilt whenever the room changes
   useEffect(() => {
-    const group = new THREE.Group(), geo = standInGeometry(), views: { mv: MonsterView; m: MonsterLike }[] = [];
+    const group = new THREE.Group(), views: { mv: MonsterView; m: MonsterLike }[] = [], sons: { sv: SonhadorView; x: number; z: number; yaw: number }[] = [];
     const { dreamers, nightmares } = lobbyPlaces(base.map, members);
     for (const d of dreamers) {
-      const body = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: standInColor(d.place) }));
-      body.position.set(d.x, 0, d.z); body.rotation.y = d.yaw; group.add(body);
-      const tag = nameSprite(d.m.name, d.m.ready); tag.position.set(d.x, STAND_IN_H + 0.35, d.z); group.add(tag);
+      // who they are (their model): chosen in the room, or by their seat
+      const sv = new SonhadorView(sonDe(members, d.m.id)); scene.add(sv.group); sons.push({ sv, x: d.x, z: d.z, yaw: d.yaw + Math.PI });
+      const tag = nameSprite(d.m.name, d.m.ready); tag.position.set(d.x, 2.15, d.z); group.add(tag);
       const lamp = new THREE.PointLight(0xffe2b8, 2.2, 3.5, 2); lamp.position.set(d.x, 2.6, d.z + 0.8); group.add(lamp);
     }
     for (const n of nightmares) {
@@ -61,11 +63,11 @@ function Lobby({ members, myId }: Props) {
       const lamp = new THREE.PointLight(0xd8c0a8, 3, 5.5, 2); lamp.position.set(n.x, 3.2, n.z - 1.4); group.add(lamp);
       const tag = nameSprite(n.m.name, n.m.ready); tag.position.set(n.x, 3.1, n.z); group.add(tag);
     }
-    scene.add(group); figs.current = { group, views };
+    scene.add(group); figs.current = { group, views, sons };
     return () => {
       scene.remove(group);
-      group.traverse((o) => { if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose(); } else if (o instanceof THREE.Mesh && o.geometry === geo) (o.material as THREE.Material).dispose(); });
-      geo.dispose(); views.forEach((v) => v.mv.dispose()); figs.current = null;
+      group.traverse((o) => { if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose(); } });
+      views.forEach((v) => v.mv.dispose()); sons.forEach((s) => { scene.remove(s.sv.group); s.sv.dispose(); }); figs.current = null;
     };
   }, [members, base, scene]);
 
@@ -85,6 +87,7 @@ function Lobby({ members, myId }: Props) {
       camera.lookAt(centre.x, 1.2, centre.z + FACE_OFF * 0.5 + 1);
     }
     for (const v of figs.current?.views ?? []) { v.m.t += dt; v.mv.update(dt, v.m, camera); }
+    for (const s of figs.current?.sons ?? []) s.sv.update(dt, { x: s.x, y: 0, z: s.z, yaw: s.yaw, anim: 'parado' });
     gl.render(scene, camera);
   }, 1);
   return null;

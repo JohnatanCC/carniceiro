@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { toggleKind } from './room';
+import { sonDe } from '../sim/sonhadores';
 import { newRoom, addMember, removeMember, toggleSide, setReady, setSettings, valid, tick, resolveSize, resolveKeys, type RoomState } from './room';
 
 const ok = (r: RoomState | string): RoomState => { if (typeof r === 'string') throw new Error(r); return r; };
@@ -93,7 +94,12 @@ describe('sala: qual pesadelo', () => {
     expect(s.members.find((m) => m.id === 'g1')!.kind).toBe('zelador'); expect(s.members.every((m) => !m.ready)).toBe(true);
     s = toggleKind(s, 'g1'); expect(s.members.find((m) => m.id === 'g1')!.kind).toBe('carniceiro');
   });
-  it('um sonhador não escolhe pesadelo', () => {
-    const s = newRoom('ABCD', 'h', 'Host'); expect(toggleKind(s, 'h')).toBe(s);
+  it('um sonhador escolhe quem é: começa pelo lugar (Denis, Bianca…) e troca na ordem, sem pesadelo', () => {
+    let s = newRoom('ABCD', 'h', 'Host'); s = addMember(s, 'g1', 'G1') as RoomState;
+    expect(sonDe(s.members, 'h')).toBe('denis'); expect(sonDe(s.members, 'g1')).toBe('bianca');
+    s = setReady(s, 'g1', true); s = toggleKind(s, 'h');
+    expect(sonDe(s.members, 'h')).toBe('bianca'); expect(s.members.every((m) => !m.ready)).toBe(true);
+    expect(s.members.find((m) => m.id === 'h')!.kind).toBeUndefined();
+    s = toggleKind(s, 'h'); s = toggleKind(s, 'h'); s = toggleKind(s, 'h'); expect(sonDe(s.members, 'h')).toBe('denis');
   });
 });

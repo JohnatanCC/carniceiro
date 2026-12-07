@@ -23,7 +23,7 @@ export class Predictor {
     const b = this.body;
     b.x = s.x; b.y = s.y; b.z = s.z; b.yaw = s.yaw; b.moving = s.moving; b.running = s.running; b.sneaking = s.sneaking;
     b.vault = s.vault && { ...s.vault };
-    if (s.speedMul !== undefined) this.mods = { side: s.side, speedMul: s.speedMul, frozen: s.frozen, forward: s.forward };
+    if (s.speedMul !== undefined) this.mods = { side: s.side, speedMul: s.speedMul, frozen: s.frozen, forward: s.forward, vaultMul: s.vaultMul ?? 1 };
     this.pending = this.pending.filter((p) => p.seq > s.ack);
     for (const p of this.pending) stepPlayer(this.map, b, p.i, this.mods);
   }

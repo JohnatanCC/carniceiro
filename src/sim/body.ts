@@ -5,7 +5,7 @@ import type { Input } from './game';
  * A body walking the map: the player of the one-player game and every player of a match. Pure functions over
  * (map, body, input), so the host and a predicting guest move a body the same way.
  */
-export interface Vault { fx: number; fz: number; tx: number; tz: number; t: number; dur: number }
+export interface Vault { fx: number; fz: number; tx: number; tz: number; t: number; dur: number; /** a running (loud) vault */ fast?: boolean }
 export interface Body { x: number; y: number; z: number; yaw: number; vault: Vault | null; moving: boolean; running: boolean; sneaking: boolean }
 
 export const RADIUS = 0.3;
@@ -90,15 +90,15 @@ export function windowAhead(m: GameMap, b: Body): WindowV | null {
 }
 
 /** Starts a vault to (tx, tz) if there is ground there; false if not. */
-export function startVault(m: GameMap, b: Body, tx: number, tz: number, fast: boolean, dur?: number): boolean {
+export function startVault(m: GameMap, b: Body, tx: number, tz: number, fast: boolean, dur?: number, mul = 1): boolean {
   if (surface(m, tx, tz, b.y) === null) return false;
-  b.vault = { fx: b.x, fz: b.z, tx, tz, t: 0, dur: dur ?? (fast ? VAULT_FAST : VAULT_TIME) };
+  b.vault = { fx: b.x, fz: b.z, tx, tz, t: 0, dur: dur ?? (fast ? VAULT_FAST : VAULT_TIME) * mul, fast };
   return true;
 }
 /** Vaults the window to the side away from the body (in `dur` seconds when given). */
-export function vaultWindow(m: GameMap, b: Body, w: WindowV, fast: boolean, dur?: number): boolean {
-  if (w.passX) return startVault(m, b, b.x < w.cx + 0.5 ? w.cx + 1.5 : w.cx - 0.5, w.cz + 0.5, fast, dur);
-  return startVault(m, b, w.cx + 0.5, b.z < w.cz + 0.5 ? w.cz + 1.5 : w.cz - 0.5, fast, dur);
+export function vaultWindow(m: GameMap, b: Body, w: WindowV, fast: boolean, dur?: number, mul = 1): boolean {
+  if (w.passX) return startVault(m, b, b.x < w.cx + 0.5 ? w.cx + 1.5 : w.cx - 0.5, w.cz + 0.5, fast, dur, mul);
+  return startVault(m, b, w.cx + 0.5, b.z < w.cz + 0.5 ? w.cz + 1.5 : w.cz - 0.5, fast, dur, mul);
 }
 
 /** (x,z) is clear flat floor lower than y by more than a step: a body standing higher may hang over it. */

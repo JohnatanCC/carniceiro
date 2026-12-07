@@ -24,7 +24,9 @@ import type { MonsterLike } from './carniceiro/choreo';
 import { CameraRig } from './cameraFx';
 import { ShotgunView } from './shotgun';
 import { wrapAngle } from './anim';
-import { nameSprite, standInColor, standInGeometry, STAND_IN_H } from './stand-in';
+import { nameSprite } from './stand-in';
+import { SonhadorView, sonAnim } from './sonhador';
+import { sonDe } from '../sim/sonhadores';
 import { MatchMarks } from './matchMarks';
 import { pesAnim, spectateTarget, aimLocker, lockerMarks, tagShown, quemMatou } from './matchLook';
 import { MenuList } from '../menuList';
@@ -44,7 +46,7 @@ const FOG = 0x101417, FACE = new THREE.Vector3(), HAND = new THREE.Vector3();
 /** this dreamer's kill scene, as in the game alone: who killed them, seconds in, and where the Zelador stands for his */
 interface Kill { id: string; kind: PesKind; t: number; skip: boolean; z: { x: number; z: number; yaw: number } | null }
 interface Props { session: Session; controls: Controls; audio: AudioEngine }
-interface Other { id: string; group: THREE.Group; tag: THREE.Sprite; mv?: MonsterView; m?: MonsterLike; /** O Zelador, in place of the Carniceiro */ zv?: ZeladorView; zm?: ZeladorLike }
+interface Other { id: string; group: THREE.Group; tag: THREE.Sprite; mv?: MonsterView; m?: MonsterLike; /** O Zelador, in place of the Carniceiro */ zv?: ZeladorView; zm?: ZeladorLike; /** a dreamer: their model (in the scene itself: it places itself), and the way they last faced alive (for the body) */ sv?: SonhadorView; yaw?: number }
 interface Rig {
   cam: CameraRig; others: Map<string, Other>; make: (id: string) => Other; spot: THREE.SpotLight; dyn: Dynamic; fake: GameLike;
   marks: MatchMarks; wires: WiresView; gun: ShotgunView; nav: Nav; look: { yaw: number; pitch: number }; time: number;
@@ -81,7 +83,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     camera.add(spot, spot.target, near, gun.group, shade, veil.group);
     scene.add(world.group, dyn.group, marks.group, wires.group, fog.group, camera, hemi);
     gl.localClippingEnabled = true;
-    const geo = standInGeometry(), people = new THREE.Group(); scene.add(people);
+    const people = new THREE.Group(); scene.add(people);
     const others = new Map<string, Other>();
     const make = (id: string): Other => {
       const mem = session.roster.find((x) => x.id === id), group = new THREE.Group();
@@ -96,7 +98,8 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         o = { id, group, tag, mv, m: { x: 0, y: 0, z: 0, yaw: 0, state: 'wait', t: 0, chasing: false, lockerId: -1 } };
         group.add(mv.group); tag.position.y = 3;
       } else {
-        group.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: standInColor(dreamers.indexOf(id)) }))); tag.position.y = STAND_IN_H + 0.35;
+        const sv = new SonhadorView(sonDe(session.roster, id)); scene.add(sv.group);
+        o = { id, group, tag, sv }; tag.position.y = 2.15;
       }
       group.add(tag); people.add(group); others.set(id, o);
       return o;
@@ -113,8 +116,8 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
       window.removeEventListener('keydown', skip); window.removeEventListener('pointerdown', skip);
       scene.remove(fog.group); camera.remove(veil.group); veil.dispose(); rig.current?.screen.dispose();
       scene.remove(world.group, dyn.group, marks.group, wires.group, camera, hemi, people); wires.dispose(); controls.sens = 1; camera.remove(spot, spot.target, near, gun.group, shade); shade.geometry.dispose(); shade.material.dispose();
-      for (const o of others.values()) { o.mv?.dispose(); o.zv?.dispose(); o.tag.material.map?.dispose(); o.tag.material.dispose(); o.group.traverse((x) => { if (x instanceof THREE.Mesh && x.geometry === geo) (x.material as THREE.Material).dispose(); }); }
-      geo.dispose(); world.dispose(); dyn.dispose(); marks.dispose(); gun.dispose(); Object.values(tex).forEach((t) => t.dispose());
+      for (const o of others.values()) { o.mv?.dispose(); o.zv?.dispose(); if (o.sv) { scene.remove(o.sv.group); o.sv.dispose(); } o.tag.material.map?.dispose(); o.tag.material.dispose(); }
+      world.dispose(); dyn.dispose(); marks.dispose(); gun.dispose(); Object.values(tex).forEach((t) => t.dispose());
       const f = rig.current?.foes;
       if (f?.tw) { scene.remove(f.tw.group); f.tw.dispose(); }
       if (f?.hv) { scene.remove(f.hv.group); f.hv.dispose(); }
@@ -176,12 +179,15 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         // he places himself (inner, in world terms): his group stays at the origin, or his kill scene, placed from the camera, would be off by where he stands
         o.group.position.set(0, 0, 0); o.m.t += dt; o.mv.update(dt, o.m, camera, killing && k!.id === id);   // his kill plays at this dreamer's camera
         o.tag.position.set(p.x, p.y + 3, p.z); o.tag.visible = tagShown(st?.pes, mySide) && !(killing && k!.id === id);
-      } else {
-        o.group.rotation.y = p.yaw;
-        o.group.visible = !st?.son || (st.son.life === 'vivo' && !st.son.hide);
+      } else if (o.sv) {
+        // a dreamer: their model alive (gone while in a locker), their body on its back where they fell, nothing once out
+        const s = st?.son, down = s?.life === 'morto' ? s.corpse : null, shown = !!s && (s.life === 'vivo' ? !s.hide : !!down);
+        if (s?.life === 'vivo') o.yaw = p.yaw + Math.PI;
+        o.sv.group.visible = shown; o.tag.visible = shown && !down;
+        if (shown) o.sv.update(dt, down ? { x: down.x, y: down.y, z: down.z, yaw: o.yaw ?? p.yaw + Math.PI, anim: 'caido' } : { x: p.x, y: p.y, z: p.z, yaw: p.yaw + Math.PI, anim: sonAnim(s, { ...p, vault: st?.vault ?? null }) });
       }
     }
-    for (const [id, o] of r.others) if (!v.others.has(id)) { o.group.removeFromParent(); o.mv?.dispose(); o.zv?.dispose(); audio.stopLoop('resp' + id); audio.stopLoop('arr' + id); r.others.delete(id); }
+    for (const [id, o] of r.others) if (!v.others.has(id)) { o.group.removeFromParent(); o.mv?.dispose(); o.zv?.dispose(); if (o.sv) { scene.remove(o.sv.group); o.sv.dispose(); } audio.stopLoop('resp' + id); audio.stopLoop('arr' + id); r.others.delete(id); }
     // a Zelador hears himself: the breath close under the cloth, his own blade on the floor
     if (playing && myKind === 'zelador' && mine?.pes) {
       audio.loop('respEu', 'zelResp', null, 0.22);
@@ -233,7 +239,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         case 'respawn': if (mineE(e)) audio.play('skill_good', null, 0.8); break;
         case 'palletDrop': audio.play('pallet_drop', pos(e), 1.3); r.cam.shake(nearMe(e, 8) * 0.35); break;
         case 'palletBreak': audio.play('pallet_break', pos(e), 1.3); r.cam.shake(nearMe(e, 10) * 0.45); break;
-        case 'vault': audio.play('vault', mineE(e) ? null : pos(e), 0.7); break;
+        case 'vault': audio.play('vault', mineE(e) ? null : pos(e), e.kind === 'silencio' ? 0.12 : 0.7); break;   // Emy's: barely a whisper
         case 'glass': audio.play('glass', pos(e), 0.9, rnd(0.9, 1.1)); break;
         case 'search': audio.play('search', pos(e), 0.55); break;
         case 'pickup': {

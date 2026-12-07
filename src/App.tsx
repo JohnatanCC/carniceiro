@@ -18,6 +18,7 @@ import { listMaps, saveMap, playMapId, setPlayMap, type Saved } from './editor/s
 import type { Session } from './editor/Editor';
 import { PES_KINDS, PES_NAMES, type PesKind } from './sim/zelador';
 import { DIFICULDADES, DIF_NAMES, type Dificuldade } from './sim/dificuldade';
+import { SON_KINDS, SON_NAMES, type SonKind } from './sim/sonhadores';
 
 const Editor = lazy(() => import('./editor/Editor'));
 type Screen = 'menu' | 'playing' | 'paused' | 'dead' | 'escaped' | 'editorHome' | 'editor' | 'multi' | 'room';
@@ -76,6 +77,9 @@ export default function App() {
   // the difficulty of NOVO JOGO, kept the same way (?dificuldade=pesadelo for one game)
   const [dif, setDif] = useState<Dificuldade>(() => { const v = params.get('dificuldade') ?? (() => { try { return localStorage.getItem('carniceiro.dificuldade'); } catch { return null; } })(); return DIFICULDADES.includes(v as Dificuldade) ? (v as Dificuldade) : 'normal'; });
   const cycleDif = () => { const next = DIFICULDADES[(DIFICULDADES.indexOf(dif) + 1) % DIFICULDADES.length]; setDif(next); try { localStorage.setItem('carniceiro.dificuldade', next); } catch { /* sem armazenamento: vale só agora */ } };
+  // who the player is in NOVO JOGO, kept the same way (?sonhador=emy for one game)
+  const [son, setSon] = useState<SonKind>(() => { const v = params.get('sonhador') ?? (() => { try { return localStorage.getItem('carniceiro.sonhador'); } catch { return null; } })(); return SON_KINDS.includes(v as SonKind) ? (v as SonKind) : 'denis'; });
+  const cycleSon = () => { const next = SON_KINDS[(SON_KINDS.indexOf(son) + 1) % SON_KINDS.length]; setSon(next); try { localStorage.setItem('carniceiro.sonhador', next); } catch { /* sem armazenamento: vale só agora */ } };
   const cyclePes = () => { const next = PES_KINDS[(PES_KINDS.indexOf(pes) + 1) % PES_KINDS.length]; setPes(next); try { localStorage.setItem('carniceiro.pesadelo', next); } catch { /* sem armazenamento: vale só agora */ } };
 
   // multiplayer: the room (and later the match) this browser is in; its clock runs from a worker
@@ -96,7 +100,7 @@ export default function App() {
   const start = (layout: LayoutDef | undefined = lastLayout.current) => {
     const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e9) + 1;
     let g: Game;
-    try { g = new Game(seed, { layout, pesadelo: pes, dificuldade: dif }); } catch (e) { lastError.current = `Não deu para abrir o mapa: ${(e as Error).message}`; setNote(lastError.current); return false; }
+    try { g = new Game(seed, { layout, pesadelo: pes, dificuldade: dif, sonhador: son }); } catch (e) { lastError.current = `Não deu para abrir o mapa: ${(e as Error).message}`; setNote(lastError.current); return false; }
     lastLayout.current = layout;
     setPanel('none'); setNote(null); setGame(g); setGid((n) => n + 1); setScreen('playing');
     void audio.init(); audio.resume(); controls.requestLock();
@@ -163,6 +167,7 @@ export default function App() {
                 { label: 'NOVO JOGO', act: newGame },
                 { label: `PESADELO: ${PES_NAMES[pes].toUpperCase()}`, act: cyclePes },
                 { label: `DIFICULDADE: ${DIF_NAMES[dif].toUpperCase()}`, act: cycleDif },
+                { label: `SONHADOR: ${SON_NAMES[son].toUpperCase()}`, act: cycleSon },
                 ...(saves.length ? [{ label: `MAPA: ${playMap ? playMap.name.toUpperCase() : 'ESCOLA'}`, act: cycleMap }] : []),
                 { label: 'MULTIPLAYER', act: () => { setNote(null); setScreen('multi'); } },
                 { label: 'EDITOR DE MAPA', act: () => { setNote(null); setSaves(listMaps()); setScreen('editorHome'); } },
