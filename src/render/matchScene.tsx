@@ -18,7 +18,7 @@ import { ShotgunView } from './shotgun';
 import { wrapAngle } from './anim';
 import { nameSprite, standInColor, standInGeometry, STAND_IN_H } from './stand-in';
 import { MatchMarks } from './matchMarks';
-import { pesAnim, spectateTarget, aimLocker, lockerMarks } from './matchLook';
+import { pesAnim, spectateTarget, aimLocker, lockerMarks, tagShown } from './matchLook';
 import { MenuList } from '../menuList';
 import { Nav } from '../sim/nav';
 import { terrorBand, isChase, pesHidden } from '../terror';
@@ -116,7 +116,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         const w = st?.pes?.power;
         if (w && (w.mode === 'armario' || w.mode === 'saindo')) inside = w;
         o.m.t += dt; o.mv.update(dt, o.m, camera);
-        o.group.position.set(0, 0, 0); o.tag.position.set(p.x, p.y + 3, p.z);
+        o.group.position.set(0, 0, 0); o.tag.position.set(p.x, p.y + 3, p.z); o.tag.visible = tagShown(st?.pes, mySide);
       } else {
         o.group.rotation.y = p.yaw;
         o.group.visible = !st?.son || (st.son.life === 'vivo' && !st.son.hide);

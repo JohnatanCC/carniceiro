@@ -712,3 +712,29 @@ describe('Match 2.2: na rede', () => {
     expect(sp(mt, 'h').son!.caught).toBe(true); expect(sp(mt, 'h').son!.hide).toBeNull(); expect(sp(mt, 'h').frozen).toBe(true);
   });
 });
+
+describe('Match 2.2: revisão final', () => {
+  it('friendly fire does not reach a hidden dreamer', () => {
+    const mt = quiet(), L = atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1); drive(mt, 'h', {}, S(HIDE_TIME));
+    const f = mt.lockerFront(L.id), b = put(mt, 'g1', { x: f.x + L.dx * 2, z: f.z + L.dz * 2 }); b.yaw = Math.atan2(L.dx, L.dz);
+    mt.drainEvents();
+    drive(mt, 'g1', { firePressed: true }, 1);
+    expect(mt.drainEvents().some((e) => e.type === 'shot')).toBe(true);
+    expect(son(mt, 'h').hp).toBe(SON_HP);
+  });
+  it('a caught dreamer cannot shoot or hide again during the capture', () => {
+    const mt = quiet(), L = atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1);
+    teleport(mt, L.id); mt.drainEvents();
+    drive(mt, 'h', { firePressed: true }, 1); drive(mt, 'h', { interactPressed: true }, 1);
+    expect(mt.drainEvents().some((e) => e.type === 'shot' || e.type === 'hideIn')).toBe(false);
+    expect(son(mt, 'h').hide).toBeNull();
+  });
+  it('opening a locker is heard where the locker is', () => {
+    const mt = quiet(), L = freeLockers(mt)[0], f = mt.lockerFront(L.id);
+    const nb = put(mt, 'g2', f); nb.yaw = Math.atan2(L.dx, L.dz); mt.drainEvents();
+    drive(mt, 'g2', { interactPressed: true }, 1);
+    expect(mt.drainEvents().find((e) => e.type === 'lockerOpen')).toMatchObject({ x: L.cx + 0.5, z: L.cz + 0.5 });
+  });
+});

@@ -81,3 +81,10 @@ export function lockerMarks(lockers: LockerAt[], players: SnapPlayer[], world: W
     kind: world?.lockers[l.id] === '1' ? 'trancado' : exposed.has(l.id) ? 'exposto' : 'livre',
   }));
 }
+
+/** Whether a nightmare's name shows: never to the dreamers while it is in a locker or in its quiet seconds. */
+export function tagShown(pes: SnapPlayer['pes'] | undefined, mySide: 'sonhador' | 'pesadelo'): boolean {
+  const w = pes?.power;
+  if (mySide === 'pesadelo' || !w) return true;
+  return !(w.mode === 'teleporte' || w.mode === 'armario' || w.mode === 'saindo' || w.stealth > 0);
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { spectateTarget, aurasFor, pesAnim, scratchAlpha, aimLocker, lockerMarks } from './matchLook';
+import { spectateTarget, aurasFor, pesAnim, scratchAlpha, aimLocker, lockerMarks, tagShown } from './matchLook';
 import type { SnapPlayer, WorldState } from '../sim/match';
 import { SCRATCH_LIFE } from '../sim/mrules';
 
@@ -108,5 +108,15 @@ describe('pesAnim with the power', () => {
     for (const m of ['teleporte', 'armario', 'saindo'] as const) expect(pesAnim(P(m), false, false)).toBe('inLocker');
     expect(pesAnim(P('matando'), false, false)).toBe('dropping');
     expect(pesAnim(P('abrindo'), false, false)).toBe('search');
+  });
+});
+
+describe('tagShown', () => {
+  const P = (mode: 'livre' | 'teleporte' | 'armario' | 'saindo' | 'matando', stealth = 0) => ({ attack: 'pronto' as const, stun: 0, breaking: false, power: { ...FREE, mode, stealth } });
+  it("a nightmare's name does not give away its locker or its quiet seconds to the dreamers", () => {
+    for (const m of ['teleporte', 'armario', 'saindo'] as const) expect(tagShown(P(m), 'sonhador')).toBe(false);
+    expect(tagShown(P('livre', 2), 'sonhador')).toBe(false);
+    expect(tagShown(P('livre'), 'sonhador')).toBe(true); expect(tagShown(P('matando'), 'sonhador')).toBe(true);
+    expect(tagShown(P('armario'), 'pesadelo')).toBe(true); expect(tagShown(undefined, 'sonhador')).toBe(true);
   });
 });

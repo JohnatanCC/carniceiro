@@ -293,7 +293,7 @@ export class Match {
     switch (w.mode) {
       case 'livre': {
         if (s.stun > 0 || s.breaking || s.attack !== 'pronto' || b.vault) return false;
-        if (i.interactPressed) { const l = this.lockerAhead(b); if (l) { w.mode = 'abrindo'; w.locker = l.id; w.t = 0; this.emit('lockerOpen', { id: l.id, kind: p.id }); return true; } }
+        if (i.interactPressed) { const l = this.lockerAhead(b); if (l) { w.mode = 'abrindo'; w.locker = l.id; w.t = 0; this.emit('lockerOpen', { id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5, kind: p.id }); return true; } }
         if (i.aim < 0) return false;
         if (i.firePressed && w.cooldown <= 0) this.teleport(p, i.aim);
         return true;
@@ -533,6 +533,7 @@ export class Match {
     const s = p.son!, b = p.body, a = p.aux, m = this.map;
     a.pause = Math.max(0, a.pause - SIM_DT);
     if (s.hide) { a.focus = null; this.hiding(p, i); return; }
+    if (s.caught) { a.focus = null; return; }
     this.dreamerGun(p, i);
     if (b.vault) { a.focus = null; return; }
     if (s.action && s.action.kind !== 'revive' && Math.hypot(i.mx, i.mz) > 0.1) this.cancel(p);
@@ -685,6 +686,7 @@ export class Match {
       const dmg = shotDamageAt(this.nav, b, q.body.x, q.body.z, q.body.y);
       if (dmg <= 0) continue;
       if (q.pes && q.pes.power.mode !== 'livre' && q.pes.power.mode !== 'abrindo') continue;
+      if (q.son?.hide || q.son?.caught) continue;
       if (q.pes && Math.hypot(q.body.x - b.x, q.body.z - b.z) <= SHOT_STUN_RANGE) {
         q.pes.stun = SHOT_STUN; q.pes.attack = 'pronto'; q.pes.breaking = null;
         this.emit('stun', { x: q.body.x, y: q.body.y, z: q.body.z, kind: q.id });
