@@ -26,11 +26,10 @@ import { CameraRig } from './cameraFx';
 import { ShotgunView } from './shotgun';
 import { CarniceiroFP, ZeladorFP } from './primeiraPessoa';
 import { wrapAngle } from './anim';
-import { nameSprite } from './stand-in';
-import { SonhadorView, sonAnim } from './sonhador';
+import { SonhadorView, sonAnim, animMorte, FERIDO_HP } from './sonhador';
 import { sonDe } from '../sim/sonhadores';
 import { MatchMarks } from './matchMarks';
-import { pesAnim, spectateTarget, aimLocker, lockerMarks, tagShown, quemMatou } from './matchLook';
+import { pesAnim, spectateTarget, aimLocker, lockerMarks, quemMatou, ABATE_SECS, abateGolpeando, golpesAbate, olharAbate } from './matchLook';
 import { MenuList } from '../menuList';
 import { Nav } from '../sim/nav';
 import { terrorBand, isChase, pesHidden } from '../terror';
@@ -49,7 +48,9 @@ const FOG = 0x101417, FACE = new THREE.Vector3(), HAND = new THREE.Vector3();
 /** this dreamer's kill scene, as in the game alone: who killed them, seconds in, and where the Zelador stands for his */
 interface Kill { id: string; kind: PesKind; t: number; skip: boolean; z: { x: number; z: number; yaw: number } | null }
 interface Props { session: Session; controls: Controls; audio: AudioEngine }
-interface Other { id: string; group: THREE.Group; tag: THREE.Sprite; mv?: MonsterView; m?: MonsterLike; /** O Zelador, in place of the Carniceiro */ zv?: ZeladorView; zm?: ZeladorLike; /** a dreamer: their model (in the scene itself: it places itself), and the way they last faced alive (for the body) */ sv?: SonhadorView; yaw?: number }
+interface Other { id: string; group: THREE.Group; mv?: MonsterView; m?: MonsterLike; /** O Zelador, in place of the Carniceiro */ zv?: ZeladorView; zm?: ZeladorLike; /** a dreamer: their model (in the scene itself: it places itself), and the way they last faced alive (for the body) */ sv?: SonhadorView; yaw?: number; /** when this dreamer was killed (the rig's time): they go down on their knees, then fall */ morte?: number }
+/** this nightmare's own kill: whom, where they fell, seconds in */
+interface Abate { id: string; at: { x: number; y: number; z: number }; t: number }
 interface Rig {
   cam: CameraRig; others: Map<string, Other>; make: (id: string) => Other; spot: THREE.SpotLight; dyn: Dynamic; fake: GameLike;
   marks: MatchMarks; wires: WiresView; gun: ShotgunView;
@@ -59,7 +60,7 @@ interface Rig {
   shade: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; fade: number; power: PowerSnap | null;
   /** the school's enemies, drawn from the world's lists (made when the first list arrives) */
   /** the screen as in the game alone: the effects pass (blood, heartbeat, PS2), the drifting fog, the flashlight that shakes with fear, the Zelador's wire over the eyes */
-  screen: ScreenPass; fx: ScreenFx; fog: FogView; flick: Flicker; veil: WireVeil; kill: Kill | null;
+  screen: ScreenPass; fx: ScreenFx; fog: FogView; flick: Flicker; veil: WireVeil; kill: Kill | null; abate: Abate | null;
   foes: { tex: ReturnType<typeof makeTextures>; tl: Twisted[]; hl: Hand[]; tw: TwistedView | null; hv: HandsView | null; viewer: { x: number; y: number; z: number } };
 }
 const _dir = new THREE.Vector3();
@@ -94,28 +95,27 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     const others = new Map<string, Other>();
     const make = (id: string): Other => {
       const mem = session.roster.find((x) => x.id === id), group = new THREE.Group();
-      const tag = nameSprite(mem?.name ?? '?', false);
-      let o: Other = { id, group, tag };
+      let o: Other = { id, group };
       if (mem?.side === 'pesadelo' && mem.kind === 'zelador') {
         const zv = new ZeladorView();
-        o = { id, group, tag, zv, zm: { x: 0, y: 0, z: 0, yaw: 0, anim: 'parado' } };
-        group.add(zv.group); tag.position.y = 3;
+        o = { id, group, zv, zm: { x: 0, y: 0, z: 0, yaw: 0, anim: 'parado' } };
+        group.add(zv.group);
       } else if (mem?.side === 'pesadelo') {
         const mv = new MonsterView(tex, map);
-        o = { id, group, tag, mv, m: { x: 0, y: 0, z: 0, yaw: 0, state: 'wait', t: 0, chasing: false, lockerId: -1 } };
-        group.add(mv.group); tag.position.y = 3;
+        o = { id, group, mv, m: { x: 0, y: 0, z: 0, yaw: 0, state: 'wait', t: 0, chasing: false, lockerId: -1 } };
+        group.add(mv.group);
       } else {
         const sv = new SonhadorView(sonDe(session.roster, id)); scene.add(sv.group);
-        o = { id, group, tag, sv }; tag.position.y = 2.15;
+        o = { id, group, sv };
       }
-      group.add(tag); people.add(group); others.set(id, o);
+      people.add(group); others.set(id, o);
       return o;
     };
     controls.yaw = session.view().me.yaw; controls.pitch = 0;
     void audio.init(); audio.resume();
     if (session.roster.some((x) => x.side === 'pesadelo' && x.kind === 'zelador')) audio.warm(MUSICA);
     if (session.roster.some((x) => x.side === 'pesadelo' && x.kind !== 'zelador')) audio.warmMusica(CARNE);
-    rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, wires, gun, corpo, golpeT: -9, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0, shade, fade: 0, power: null, screen: new ScreenPass(), fx: new ScreenFx(), fog, flick: new Flicker(), veil, kill: null, foes: { tex, tl: [], hl: [], tw: null, hv: null, viewer: { x: 0, y: 0, z: 0 } } };
+    rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, wires, gun, corpo, golpeT: -9, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0, shade, fade: 0, power: null, screen: new ScreenPass(), fx: new ScreenFx(), fog, flick: new Flicker(), veil, kill: null, abate: null, foes: { tex, tl: [], hl: [], tw: null, hv: null, viewer: { x: 0, y: 0, z: 0 } } };
     Object.assign(window, { __net: session, __controls: controls, __mrig: rig }); // for checking by hand in the console, like __dbg
     // any key or click skips the kill scene, once the scream is over
     const skip = (e: Event) => { const k = rig.current?.kill; if (k && !(e as KeyboardEvent).repeat && podePular(k.t)) k.skip = true; };
@@ -124,7 +124,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
       window.removeEventListener('keydown', skip); window.removeEventListener('pointerdown', skip);
       scene.remove(fog.group); camera.remove(veil.group); veil.dispose(); rig.current?.screen.dispose();
       scene.remove(world.group, dyn.group, marks.group, wires.group, camera, hemi, people); wires.dispose(); controls.sens = 1; camera.remove(spot, spot.target, near, gun.group, shade); shade.geometry.dispose(); shade.material.dispose();
-      for (const o of others.values()) { o.mv?.dispose(); o.zv?.dispose(); if (o.sv) { scene.remove(o.sv.group); o.sv.dispose(); } o.tag.material.map?.dispose(); o.tag.material.dispose(); }
+      for (const o of others.values()) { o.mv?.dispose(); o.zv?.dispose(); if (o.sv) { scene.remove(o.sv.group); o.sv.dispose(); } }
       world.dispose(); dyn.dispose(); marks.dispose(); gun.dispose(); if (corpo) { camera.remove(corpo.group); corpo.dispose(); } Object.values(tex).forEach((t) => t.dispose());
       const f = rig.current?.foes;
       if (f?.tw) { scene.remove(f.tw.group); f.tw.dispose(); }
@@ -173,7 +173,6 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         } else Object.assign(o.zm, { x: p.x, y: p.y, z: p.z, yaw: p.yaw + Math.PI, anim: zelAnim(st?.pes, p.moving), alvo: undefined });
         if (st?.pes?.breaking) breaker = p;
         o.group.position.set(0, 0, 0); o.zv.update(dt, o.zm);
-        o.tag.position.set(p.x, p.y + 3, p.z); o.tag.visible = tagShown(st?.pes, mySide) && !(killing && k!.id === id);
         // no footsteps: his breath, and the blade grinding the floor while he drags it
         const at: [number, number, number] = [p.x, p.y + 1.9, p.z];
         if (playing) { audio.loop('resp' + id, 'zelResp', at, 1); audio.moveLoop('resp' + id, at); } else audio.stopLoop('resp' + id);
@@ -186,13 +185,15 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         if (w && (w.mode === 'armario' || w.mode === 'saindo')) inside = w;
         // he places himself (inner, in world terms): his group stays at the origin, or his kill scene, placed from the camera, would be off by where he stands
         o.group.position.set(0, 0, 0); o.m.t += dt; o.mv.update(dt, o.m, camera, killing && k!.id === id);   // his kill plays at this dreamer's camera
-        o.tag.position.set(p.x, p.y + 3, p.z); o.tag.visible = tagShown(st?.pes, mySide) && !(killing && k!.id === id);
       } else if (o.sv) {
         // a dreamer: their model alive (gone while in a locker), their body on its back where they fell, nothing once out
         const s = st?.son, down = s?.life === 'morto' ? s.corpse : null, shown = !!s && (s.life === 'vivo' ? !s.hide : !!down);
         if (s?.life === 'vivo') o.yaw = p.yaw + Math.PI;
-        o.sv.group.visible = shown; o.tag.visible = shown && !down;
-        if (shown) o.sv.update(dt, down ? { x: down.x, y: down.y, z: down.z, yaw: o.yaw ?? p.yaw + Math.PI, anim: 'caido' } : { x: p.x, y: p.y, z: p.z, yaw: p.yaw + Math.PI, anim: sonAnim(s, { ...p, vault: st?.vault ?? null }) });
+        if (s?.life === 'vivo') o.morte = undefined;
+        o.sv.group.visible = shown;
+        // killed: on their knees a moment, then down on their back (a dreamer found already dead is just lying there)
+        if (shown) o.sv.update(dt, down ? { x: down.x, y: down.y, z: down.z, yaw: o.yaw ?? p.yaw + Math.PI, anim: animMorte(o.morte === undefined ? Infinity : r.time - o.morte) }
+          : { x: p.x, y: p.y, z: p.z, yaw: p.yaw + Math.PI, anim: sonAnim(s, { ...p, vault: st?.vault ?? null }), ferido: !!s && s.hp <= FERIDO_HP });
       }
     }
     for (const [id, o] of r.others) if (!v.others.has(id)) { o.group.removeFromParent(); o.mv?.dispose(); o.zv?.dispose(); if (o.sv) { scene.remove(o.sv.group); o.sv.dispose(); } audio.stopLoop('resp' + id); audio.stopLoop('arr' + id); r.others.delete(id); }
@@ -233,7 +234,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         case 'hit':
           if (state.get(e.kind ?? '')?.son?.caught) audio.play('roar1', pos(e, 1.8), 1.0, rnd(0.9, 1.1));
           if (mineE(e)) { audio.play('hit', null, 1); r.cam.shake(0.7); r.fx.hit(); }
-          else audio.play('hit', pos(e), 0.9);
+          else { audio.play('hit', pos(e), 0.9); r.others.get(e.kind ?? '')?.sv?.golpe(); }   // the others see them flinch
           // a dreamer hit right after this nightmare's blow: it landed, the hands feel it
           if (r.corpo && r.time - r.golpeT < 0.35) { r.golpeT = -9; r.corpo.acertou(); r.cam.jolt(); audio.play('golpe', null, 0.9, rnd(0.9, 1.1)); }
           break;
@@ -249,7 +250,13 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
             }
             r.kill = { ...who, t: 0, skip: false, z };
           }
-        } else audio.play('scream2', pos(e), 1.1); break;
+        } else {
+          audio.play('scream2', pos(e), 1.1);
+          const o = r.others.get(e.kind ?? ''); if (o?.sv) o.morte = r.time;
+          // this nightmare killed them: his own kill, on his screen (the dreamer sees theirs)
+          const who = e.x === undefined ? null : quemMatou({ x: e.x, y: e.y ?? me.y, z: e.z ?? me.z }, v.players);
+          if (who?.id === myId && e.kind) { r.abate = { id: e.kind, at: { x: e.x!, y: e.y ?? me.y, z: e.z ?? me.z }, t: 0 }; audio.play('golpe', null, 1, rnd(0.85, 1)); r.cam.shake(0.5); }
+        } break;
         case 'respawn': if (mineE(e)) audio.play('skill_good', null, 0.8); break;
         case 'palletDrop': audio.play('pallet_drop', pos(e), 1.3); r.cam.shake(nearMe(e, 8) * 0.35); break;
         case 'palletBreak': audio.play('pallet_break', pos(e), 1.3); r.cam.shake(nearMe(e, 10) * 0.45); break;
@@ -401,6 +408,17 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
       }
       if (Math.abs(cam.fov - 72) > 0.01) { cam.fov = 72; cam.updateProjectionMatrix(); }
     }
+    // this nightmare's kill: the view drawn down onto the body, a blow landing at each beat
+    const ab = r.abate;
+    if (ab) {
+      const t0 = ab.t; ab.t += dt;
+      if (ab.t >= ABATE_SECS || !playing) r.abate = null;
+      else {
+        const o = olharAbate({ x: camera.position.x, y: camera.position.y, z: camera.position.z }, ab.at), ease = Math.min(1, dt * 7);
+        controls.yaw += wrapAngle(o.yaw - controls.yaw) * ease; controls.pitch += (o.pitch - controls.pitch) * ease;
+        for (let i = golpesAbate(t0, ab.t); i > 0; i--) { r.corpo?.acertou(); r.cam.golpe(myKind === 'zelador' ? 1 : 0); r.cam.jolt(); audio.play('golpe', null, 1, rnd(0.85, 1.15)); audio.play('hit', [ab.at.x, ab.at.y + 0.6, ab.at.z], 0.6); }
+      }
+    }
     // the shotgun, in a dreamer's hands while alive
     const turn = { yaw: dt > 0 ? wrapAngle(controls.yaw - r.look.yaw) / dt : 0, pitch: dt > 0 ? (controls.pitch - r.look.pitch) / dt : 0 };
     r.look.yaw = controls.yaw; r.look.pitch = controls.pitch;
@@ -408,7 +426,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     else r.gun.update(dt, { loaded: 0, reserve: 0, reloading: 0, cooldown: 0 }, false, false, false);
     // a nightmare's own body, while hunting free (not in a locker, not watching through one, not in a kill)
     const pz = mine?.pes;
-    if (r.corpo && pz) r.corpo.update(dt, { attack: pz.attack, stun: pz.stun, breaking: pz.breaking, moving: me.moving, running: me.running, lamina: !!pz.wire?.down, turn,
+    if (r.corpo && pz) r.corpo.update(dt, { attack: r.abate ? (abateGolpeando(r.abate.t) ? 'golpe' : 'pronto') : pz.attack, stun: pz.stun, breaking: pz.breaking, moving: me.moving, running: me.running, lamina: !!pz.wire?.down, turn,
       visible: playing && !viewing && !me.vault && pz.power.mode === 'livre' && !(kc && (killing || kc.t === 0)) });
     r.spot.intensity = controls.flashlight && alive ? 34 * r.flick.step(dt, tension) : 0;
     r.dyn.update(dt, camera);

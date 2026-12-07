@@ -85,11 +85,20 @@ export function lockerMarks(lockers: LockerAt[], players: SnapPlayer[], world: W
   }));
 }
 
-/** Whether a nightmare's name shows: never to the dreamers while it is in a locker or in its quiet seconds. */
-export function tagShown(pes: SnapPlayer['pes'] | undefined, mySide: 'sonhador' | 'pesadelo'): boolean {
-  const w = pes?.power;
-  if (mySide === 'pesadelo' || !w) return true;
-  return !(w.mode === 'teleporte' || w.mode === 'armario' || w.mode === 'saindo' || w.stealth > 0);
+/**
+ * The kill on the nightmare's own screen: while the dreamer sees his scene (carniceiro/morte.ts, zeladorMorte.ts), he
+ * sees them drop to their knees and fall, his view drawn down onto them, and strikes them again as they go: a blow at
+ * each of ABATE_GOLPES (s), each ABATE_GOLPE long.
+ */
+export const ABATE_SECS = 2.4, ABATE_GOLPES = [0.12, 0.6, 1.05, 1.45], ABATE_GOLPE = 0.16;
+/** whether, `t` seconds into his kill, a blow is in the air */
+export const abateGolpeando = (t: number): boolean => ABATE_GOLPES.some((g) => t >= g && t < g + ABATE_GOLPE);
+/** how many blows began after `t0` and by `t1` (each landing once, however the frames fall) */
+export const golpesAbate = (t0: number, t1: number): number => ABATE_GOLPES.filter((g) => t0 < g && t1 >= g).length;
+/** where his view goes in his kill: yaw and pitch from `eye` to the body at `at` (pitch down to the chest) */
+export function olharAbate(eye: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }): { yaw: number; pitch: number } {
+  const dx = at.x - eye.x, dz = at.z - eye.z, h = Math.max(0.3, Math.hypot(dx, dz));
+  return { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(at.y + 0.5 - eye.y, h) };
 }
 
 /**
