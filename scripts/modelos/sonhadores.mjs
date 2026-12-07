@@ -1,6 +1,7 @@
 // Generates the four dreamers as Blockbench projects, src/assets/modelos/{denis,bianca,emy,douglas}.bbmodel: each one
 // standing straight in a neutral rest pose, arms hanging, a double-barrelled shotgun in the right hand pointing
-// forward, with one embedded texture. They share one skeleton (the same bone names), so the game poses them alike.
+// forward, with one embedded texture painted face by face (10 px per unit: faces, folds, seams, laces, buttons).
+// They share one skeleton (the same bone names), so the game poses them alike.
 // Once a model has been adjusted by hand in Blockbench THE FILE IS THE TRUTH: this script refuses to write over it
 // without --force.
 //   node scripts/modelos/sonhadores.mjs [denis|bianca|emy|douglas|todos] [--force]
@@ -12,195 +13,504 @@ if (pick !== 'todos' && !ALL.includes(pick)) { console.error(`quem? ${pick} (use
 const force = process.argv.includes('--force');
 
 const clamp = (v) => Math.max(0, Math.min(255, v | 0)), mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * Math.max(0, Math.min(1, k)));
+const darken = (c, k) => mix(c, [0, 0, 0], k), lighten = (c, k) => mix(c, [255, 255, 255], k);
+const mod = (v, m) => ((v % m) + m) % m;
 const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc = (b) => { let c = 0xffffffff; for (const v of b) c = crcT[(c ^ v) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 const chunk = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]), o = Buffer.alloc(8 + d.length + 4); o.writeUInt32BE(d.length); b.copy(o, 4); o.writeUInt32BE(crc(b), 8 + d.length); return o; };
-
-/** One dreamer: their palette, their build and what they wear. `h` metres tall, `w` how broad. */
-const CHARS = {
-  // a young man in a dark hoodie (hood down), jeans and dirty white sneakers, short dark hair
-  denis: { h: 1.75, w: 1.0, seed: 11, skin: [196, 150, 120], hair: [34, 26, 22], top: [46, 50, 60], top2: [30, 33, 40], pants: [56, 74, 104], pants2: [38, 50, 72], shoe: [196, 194, 188], sole: [60, 56, 54] },
-  // a young woman in a burgundy jacket, dark trousers and boots, long brown hair down her back
-  bianca: { h: 1.69, w: 0.92, seed: 23, skin: [214, 172, 142], hair: [96, 58, 34], top: [124, 28, 38], top2: [80, 16, 24], pants: [40, 40, 48], pants2: [26, 26, 32], shoe: [56, 38, 28], sole: [30, 22, 18] },
-  // a small young woman: a short black bob with a fringe, an oversized pale-yellow cardigan, a school skirt, dark tights
-  emy: { h: 1.62, w: 0.88, seed: 37, skin: [228, 192, 162], hair: [18, 16, 22], top: [214, 196, 122], top2: [168, 150, 86], pants: [34, 32, 40], pants2: [24, 22, 28], shoe: [26, 22, 22], sole: [14, 12, 12], skirt: [58, 62, 96], skirt2: [96, 36, 40] },
-  // a big broad man: a green-and-brown flannel shirt open over a grey tee, a beard, a cap, cargo trousers, work boots
-  douglas: { h: 1.82, w: 1.2, seed: 53, skin: [152, 106, 78], hair: [44, 32, 24], top: [72, 96, 60], top2: [98, 62, 38], tee: [132, 132, 136], pants: [106, 98, 72], pants2: [76, 70, 50], shoe: [96, 66, 38], sole: [40, 30, 22], cap: [54, 62, 46] },
+/** RGBA → PNG, each row with the filter that packs it best */
+const png = (px, TW) => {
+  const st = TW * 4, raw = Buffer.alloc((st + 1) * TW), cand = Buffer.alloc(st), best = Buffer.alloc(st); let prev = Buffer.alloc(st);
+  for (let y = 0; y < TW; y++) {
+    const cur = Buffer.from(px.buffer, y * st, st); let bestScore = Infinity, bestF = 0;
+    for (let f = 0; f < 5; f++) {
+      let score = 0;
+      for (let i = 0; i < st; i++) {
+        const a = i >= 4 ? cur[i - 4] : 0, b = prev[i], c = i >= 4 ? prev[i - 4] : 0;
+        let p = 0;
+        if (f === 1) p = a; else if (f === 2) p = b; else if (f === 3) p = (a + b) >> 1;
+        else if (f === 4) { const q = a + b - c, pa = Math.abs(q - a), pb = Math.abs(q - b), pc = Math.abs(q - c); p = pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+        const v = (cur[i] - p) & 255; cand[i] = v; score += v < 128 ? v : 256 - v;
+      }
+      if (score < bestScore) { bestScore = score; bestF = f; cand.copy(best); }
+    }
+    raw[y * (st + 1)] = bestF; best.copy(raw, y * (st + 1) + 1); prev = cur;
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(TW, 0); ihdr.writeUInt32BE(TW, 4); ihdr[8] = 8; ihdr[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 };
+
+/**
+ * One dreamer: their palette, their build and what they wear. `h` metres tall, `w` how broad; `hairline` how far down
+ * the face the hair comes (0..1), `fem` the softer face (lashes, lips), `stubble` / `beard` on the jaw.
+ */
+const CHARS = {
+  // a young man in a dark hoodie (hood down), a backpack, jeans rolled at the ankle and dirty white sneakers; messy dark hair
+  denis: { h: 1.75, w: 1.0, seed: 11, skin: [196, 150, 120], hair: [30, 22, 18], hairHi: [78, 58, 44], eye: [74, 46, 28], lip: [156, 92, 82], hairline: 0.2, stubble: true,
+    top: [48, 52, 64], top2: [28, 30, 38], string: [214, 210, 200], pants: [60, 80, 116], pants2: [36, 50, 78], stitch: [178, 130, 64],
+    shoe: [216, 214, 206], shoe2: [160, 158, 152], sole: [64, 60, 58], lace: [236, 236, 230], pack: [116, 40, 34], pack2: [70, 22, 20], strap: [36, 36, 40] },
+  // a young woman in a burgundy leather jacket, a first-aid bag on a strap, dark trousers and tall boots; long brown hair
+  bianca: { h: 1.69, w: 0.92, seed: 23, skin: [214, 172, 142], hair: [92, 54, 30], hairHi: [156, 102, 60], eye: [84, 100, 54], lip: [168, 62, 70], hairline: 0.18, fem: true,
+    top: [122, 28, 38], top2: [72, 14, 22], pants: [42, 42, 50], pants2: [24, 24, 30], stitch: [70, 70, 80],
+    shoe: [56, 38, 28], shoe2: [32, 22, 16], sole: [22, 18, 16], lace: [60, 44, 30], bag: [92, 102, 72], bag2: [56, 62, 44], strap: [62, 68, 48], metal: [188, 180, 160] },
+  // a small young woman: a short black bob with a fringe and a red clip, an oversized pale-yellow cardigan over a white
+  // collar and a red bow, a pleated plaid skirt, dark tights, black shoes with a strap
+  emy: { h: 1.62, w: 0.88, seed: 37, skin: [230, 196, 168], hair: [20, 18, 26], hairHi: [70, 68, 92], eye: [44, 32, 28], lip: [206, 112, 124], hairline: 0.3, fem: true,
+    top: [224, 206, 128], top2: [172, 152, 82], pants: [38, 36, 44], pants2: [22, 20, 28], shirt: [236, 236, 230], skirt: [56, 60, 98], skirt2: [128, 36, 44],
+    shoe: [28, 24, 24], shoe2: [12, 10, 10], sole: [14, 12, 12], lace: [28, 24, 24], clip: [204, 46, 58], strap: [28, 24, 24] },
+  // a big broad man: a green-and-brown flannel open over a grey tee, sleeves rolled, a shell bandolier across the chest,
+  // a beard, a cap, cargo trousers, a belt with a brass buckle, laced work boots
+  douglas: { h: 1.82, w: 1.2, seed: 53, skin: [152, 106, 78], hair: [44, 32, 24], hairHi: [100, 78, 56], eye: [96, 116, 126], lip: [122, 72, 62], hairline: 0, capShade: 0.36, beard: true,
+    top: [74, 98, 62], top2: [108, 60, 36], tee: [130, 130, 134], pants: [108, 100, 74], pants2: [74, 68, 48], stitch: [140, 128, 90],
+    shoe: [104, 70, 40], shoe2: [62, 40, 22], sole: [36, 28, 22], lace: [170, 150, 110], cap: [56, 64, 48], cap2: [30, 34, 26], belt: [46, 32, 22], brass: [200, 164, 84], shell: [156, 32, 30], strap: [70, 48, 30] },
+};
+
+/** corners of each face as [x, y, z] picks of from (0) / to (1): top-left, top-right, bottom-left (as the game reads them) */
+const CORNERS = {
+  north: [[1, 1, 0], [0, 1, 0], [1, 0, 0]], south: [[0, 1, 1], [1, 1, 1], [0, 0, 1]],
+  east: [[1, 1, 1], [1, 1, 0], [1, 0, 1]], west: [[0, 1, 0], [0, 1, 1], [0, 0, 0]],
+  up: [[0, 1, 0], [1, 1, 0], [0, 1, 1]], down: [[0, 0, 1], [1, 0, 1], [0, 0, 0]],
+};
+/** a face's width and height, as axes of the box */
+const DIMS = { north: [0, 1], south: [0, 1], east: [2, 1], west: [2, 1], up: [0, 2], down: [0, 2] };
+const PPU = 10;   // texture pixels per model unit
+const DIRT = [70, 58, 46];
 
 function make(who) {
   const C = CHARS[who];
   const OUT = new URL(`../../src/assets/modelos/${who}.bbmodel`, import.meta.url);
   if (fs.existsSync(OUT) && !force) { console.error(`src/assets/modelos/${who}.bbmodel já existe; use --force para gerar por cima (apaga os ajustes feitos no Blockbench).`); return; }
 
-  // ───────────── texture: 128×128, tiles of 32 px ─────────────
-  const TW = 128, T = 32, COLS = TW / T, px = new Uint8Array(TW * TW * 4);
-  let seed = C.seed; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-  const grain = (c, n) => { const d = (rnd() - 0.5) * n; return c.map((v) => v + d); };
-  const TILE = {}; let nTiles = 0;
-  const tile = (name, fn) => {
-    const k = nTiles++; if (k >= COLS * COLS) throw new Error('textura cheia'); TILE[name] = [k % COLS, (k / COLS) | 0];
-    const [tx, ty] = TILE[name];
-    for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) { const c = fn(x, y), i = (tx * T + x + (ty * T + y) * TW) * 4; px[i] = clamp(c[0]); px[i + 1] = clamp(c[1]); px[i + 2] = clamp(c[2]); px[i + 3] = 255; }
+  // ───────────── noise from positions, so a pattern reads the same on every face it crosses ─────────────
+  const hash = (a, b, c = 0) => {
+    let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 1274126177) ^ Math.imul(C.seed, 2246822519);
+    h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296;
   };
-  const DIRT = [70, 58, 46];
-  const grime = (c, k = 0.06) => (rnd() < k ? mix(c, DIRT, 0.5) : c);
-
-  // the top: hoodie, jacket, cardigan or flannel; `top2` the darker cloth, the seams and the plaid
-  if (who === 'douglas') {
-    const plaid = (x, y) => mix(C.top, C.top2, (x % 10 < 3 ? 0.55 : 0) + (y % 10 < 3 ? 0.55 : 0) + (x % 10 === 5 || y % 10 === 5 ? 0.25 : 0));
-    tile('top', (x, y) => grain(grime(plaid(x, y)), 10));
-    // open over the tee: the shirt at both sides, the grey tee in the middle, a button line on each edge
-    tile('topFront', (x, y) => grain(x > 10 && x < 22 ? grime(C.tee) : x === 10 || x === 22 ? [60, 52, 40] : plaid(x, y), 10));
-    tile('topDark', (x, y) => grain(mix(plaid(x, y), [20, 20, 16], 0.4), 8));
-  } else if (who === 'emy') {
-    // a chunky knit: rows of loops, buttons down the front
-    const knit = (x, y) => mix(C.top, C.top2, (x % 4 === 0 ? 0.35 : 0) + ((x + (y >> 1)) % 4 === 0 ? 0.2 : 0));
-    tile('top', (x, y) => grain(grime(knit(x, y), 0.03), 8));
-    tile('topFront', (x, y) => grain(x > 14 && x < 18 ? (y % 8 === 3 && x === 16 ? [90, 70, 40] : C.top2) : knit(x, y), 8));
-    tile('topDark', (x, y) => grain(mix(knit(x, y), [70, 60, 30], 0.35), 8));
-  } else {
-    const cloth = (x, y) => mix(C.top, C.top2, ((x + y) % 5 === 0 ? 0.25 : 0) + (x % 16 === 0 ? 0.4 : 0));
-    tile('top', (x, y) => grain(grime(cloth(x, y)), 10));
-    // Denis: the hoodie's front pocket and its strings; Bianca: the jacket's zip and its collar
-    tile('topFront', who === 'denis'
-      ? (x, y) => grain(y > 18 && x > 5 && x < 27 && (y === 19 || x === 6 || x === 26) ? C.top2 : y < 12 && (x === 13 || x === 19) ? [170, 170, 170] : cloth(x, y), 10)
-      : (x, y) => grain(x === 15 || x === 16 ? (y % 3 === 0 ? [150, 150, 156] : [90, 90, 96]) : x > 8 && x < 24 && y < 3 ? C.top2 : cloth(x, y), 10));
-    tile('topDark', (x, y) => grain(mix(cloth(x, y), [16, 14, 16], 0.45), 8));
-  }
-  // trousers / tights, with a seam and worn knees
-  tile('pants', (x, y) => grain(grime(mix(C.pants, C.pants2, (x % 16 === 0 ? 0.6 : 0) + ((x + y * 2) % 7 === 0 ? 0.2 : 0))), 10));
-  tile('pantsDark', (x, y) => grain(mix(C.pants2, [10, 10, 12], y % 8 < 1 ? 0.5 : 0), 8));
-  tile('shoe', (x, y) => grain(y > 24 ? C.sole : mix(C.shoe, C.sole, (x % 8 === 0 ? 0.4 : 0) + (rnd() < 0.08 ? 0.4 : 0)), 8));
-  if (C.skirt) tile('skirt', (x, y) => grain(mix(C.skirt, C.skirt2, (x % 8 < 1 ? 0.7 : 0) + (y % 8 < 1 ? 0.7 : 0) + (x % 4 === 2 ? 0.15 : 0)), 6));
-  if (C.cap) { tile('cap', (x, y) => grain(mix(C.cap, [26, 30, 22], (x + y) % 6 === 0 ? 0.3 : 0), 8)); tile('capFront', (x, y) => grain(x > 10 && x < 22 && y > 10 && y < 20 ? (x > 12 && x < 20 && y > 12 && y < 18 ? [170, 150, 90] : [120, 60, 40]) : C.cap, 8)); }
-  tile('skin', (x, y) => grain(C.skin, 8));
-  const strands = (x, y) => mix(C.hair, [8, 6, 6], (x * 3 + (y >> 2)) % 5 === 0 ? 0.35 : 0);
-  tile('hair', (x, y) => grain(strands(x, y), 10));
-  // the face: hairline (or the cap's shadow), brows, eyes with a pale glint, the nose's shadow, a mouth; Douglas's beard
-  const HAIRLINE = who === 'emy' ? 11 : who === 'douglas' ? 3 : 6;
-  tile('face', (x, y) => {
-    const eyeY = 14, eye = (cx) => Math.abs(x - cx) <= 1 && Math.abs(y - eyeY) <= 1;
-    if (y < HAIRLINE + (who === 'bianca' && (x < 6 || x > 25) ? 6 : 0)) return grain(who === 'douglas' ? mix(C.skin, [40, 30, 24], 0.5) : strands(x, y), 8);
-    if (who === 'douglas' && (y > 20 || (y > 17 && (x < 9 || x > 22)))) return grain(y === 23 && x > 11 && x < 21 ? [90, 40, 34] : strands(x, y), 12);
-    if (eye(10) || eye(21)) return x === 10 || x === 21 ? (y === eyeY - 1 ? [220, 220, 210] : [24, 20, 18]) : [236, 230, 220];
-    if (y === eyeY - 3 && ((x > 7 && x < 13) || (x > 18 && x < 24))) return mix(C.hair, C.skin, 0.2);
-    if ((x === 15 || x === 16) && y > 15 && y < 20) return grain(mix(C.skin, [90, 50, 40], 0.25), 4);
-    if (y === 23 && x > 12 && x < 20) return mix(C.skin, [110, 40, 40], 0.6);
-    return grain(mix(C.skin, [120, 60, 60], (y > 16 && y < 21 && (x < 9 || x > 22)) ? 0.12 : 0), 6);
-  });
-  // the gun: dark blued barrels, a scratched wooden stock
-  tile('steel', (x, y) => grain(mix([46, 48, 54], [96, 100, 108], (x + y * 3) % 11 === 0 ? 0.8 : 0), 8));
-  tile('wood', (x, y) => grain(mix([104, 64, 36], [60, 34, 18], (Math.sin(y * 0.6 + x * 0.1) > 0.6 ? 0.6 : 0) + (rnd() < 0.05 ? 0.5 : 0)), 8));
-
-  const png = () => {
-    const raw = Buffer.alloc((TW * 4 + 1) * TW); for (let y = 0; y < TW; y++) Buffer.from(px.buffer, y * TW * 4, TW * 4).copy(raw, y * (TW * 4 + 1) + 1);
-    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(TW, 0); ihdr.writeUInt32BE(TW, 4); ihdr[8] = 8; ihdr[9] = 6;
-    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  const vnoise = (x, y, s = 0) => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a = hash(xi, yi, s), b = hash(xi + 1, yi, s), c = hash(xi, yi + 1, s), d = hash(xi + 1, yi + 1, s);
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
   };
+  const gr = (c, q, a = 6, s = 0) => { const d = (hash(q.px, q.py, 90 + s) - 0.5) * a; return c.map((v) => v + d); };
 
-  // ───────────── model: 16 units = 1 m; the front is north (−z); +x is the "esq" side; 8 px of texture per unit ─────────────
-  const elements = [], id = () => crypto.randomUUID(), r2 = (v) => Math.round(v * 1000) / 1000;
+  // ───────────── model: 16 units = 1 m; the front is north (−z); +x is the "esq" side ─────────────
+  const elements = [], boxes = [], id = () => crypto.randomUUID(), r2 = (v) => Math.round(v * 1000) / 1000;
   const bone = (name, origin) => ({ name, origin: origin.map(r2), rotation: [0, 0, 0], color: 0, uuid: id(), export: true, mirror_uv: false, isOpen: false, locked: false, visibility: true, autouv: 0, children: [] });
   const sub = (parent, name, origin) => { const b = bone(name, origin); parent.children.push(b); return b; };
-  const uvOf = (t, w, h, whole) => {
-    if (!TILE[t]) throw new Error('ladrilho? ' + t);
-    const [tx, ty] = TILE[t]; if (whole) return [tx * T, ty * T, tx * T + T, ty * T + T];
-    const pw = Math.max(1, Math.min(T, Math.round(w * 8))), ph = Math.max(1, Math.min(T, Math.round(h * 8)));
-    const ox = Math.floor(rnd() * (T + 1 - pw)), oy = Math.floor(rnd() * (T + 1 - ph));
-    return [tx * T + ox, ty * T + oy, tx * T + ox + pw, ty * T + oy + ph];
-  };
-  /** a box centred on x and z, its base at y0; over = { north: 'face' } swaps a face ('!name' = the whole tile); rot = degrees about its centre */
-  const box = (parent, name, [cx, y0, cz], w, h, d, t, over = {}, rot = null) => {
+  /** a box centred on x and z, its base at y0, painted with `mat`; over = { north: 'face' } paints a face with another; rot = degrees about its centre */
+  const box = (parent, name, [cx, y0, cz], w, h, d, mat, over = {}, rot = null) => {
     const from = [cx - w / 2, y0, cz - d / 2].map(r2), to = [cx + w / 2, y0 + h, cz + d / 2].map(r2);
-    const dims = { north: [w, h], south: [w, h], east: [d, h], west: [d, h], up: [w, d], down: [w, d] }, faces = {};
-    for (const f in dims) { const n = over[f] ?? t, whole = n[0] === '!'; faces[f] = { uv: uvOf(whole ? n.slice(1) : n, ...dims[f], whole), texture: 0 }; }
-    const el = { name, box_uv: false, rescale: false, locked: false, light_emission: 0, render_order: 'default', allow_mirror_modeling: true, from, to, autouv: 0, color: 0, origin: rot ? [cx, y0 + h / 2, cz].map(r2) : [...parent.origin], faces, type: 'cube', uuid: id() };
+    const el = { name, box_uv: false, rescale: false, locked: false, light_emission: 0, render_order: 'default', allow_mirror_modeling: true, from, to, autouv: 0, color: 0, origin: rot ? [cx, y0 + h / 2, cz].map(r2) : [...parent.origin], faces: {}, type: 'cube', uuid: id() };
     if (rot) el.rotation = rot.map(r2);
-    elements.push(el); parent.children.push(el.uuid);
+    elements.push(el); parent.children.push(el.uuid); boxes.push({ el, mat, over, from, to, k: boxes.length });
   };
 
   // the joints, for a 1.75 m body, scaled to this one's height; widths scaled by how broad they are
   const S = C.h / 1.75, W = C.w, j = (v) => v * S;
   const ANKLE = j(1), KNEE = j(7.6), HIP = j(14.6), WAIST = j(15.2), CHEST = j(19.4), NECK = j(23.6), SHOULDER = j(22.7), ELBOW = j(18.4), WRIST = j(14.0), TOP = j(28);
+  const sideName = (m) => (m > 0 ? 'esq' : 'dir');
 
+  // ── hips and skirt ──
   const quadril = bone('quadril', [0, HIP, 0]);
   box(quadril, 'quadril', [0, HIP - j(1.6), 0], 5.4 * W, j(2.4), 3.2 * W, 'pants');
-  if (who === 'emy') box(quadril, 'saia', [0, HIP - j(3.4), 0], 6.2 * W, j(4.0), 4.0 * W, 'skirt');
-  if (who === 'douglas') box(quadril, 'cinto', [0, HIP + j(0.5), 0], 5.6 * W, j(0.8), 3.4 * W, 'pantsDark');
-
-  const tronco = sub(quadril, 'tronco', [0, WAIST, 0]);
-  const longTop = who === 'emy' ? j(1.6) : who === 'denis' ? j(0.6) : 0;   // the cardigan and the hoodie come down over the hips
-  box(tronco, 'barriga', [0, WAIST - longTop, 0], 5.6 * W, CHEST - WAIST + longTop, 3.3 * W, 'top', { north: 'topFront' });
-  const peito = sub(tronco, 'peito', [0, CHEST, 0]);
-  box(peito, 'peito', [0, CHEST, 0], 6.4 * W, NECK - CHEST - j(0.6), 3.6 * W, 'top', { north: 'topFront' });
-  box(peito, 'ombros', [0, NECK - j(1.4), 0], 7.4 * W, j(1.0), 3.5 * W, 'top');
-  if (who === 'denis') box(peito, 'capuz', [0, NECK - j(1.6), 1.6 * W], 4.6 * W, j(2.2), 1.6, 'topDark');            // the hood, down on his back
-  if (who === 'bianca') box(peito, 'gola', [0, NECK - j(0.9), 0], 4.2 * W, j(1.0), 3.8 * W, 'topDark');
-  if (who === 'douglas') { box(peito, 'gola', [0, NECK - j(0.8), 0.2], 4.6 * W, j(0.9), 3.6 * W, 'topDark'); }
-
-  const cabeca = sub(peito, 'cabeca', [0, NECK, 0]);
-  const HW = 4.2 * Math.min(1.08, Math.max(0.94, W)), HD = 4.4;
-  box(cabeca, 'pescoco', [0, NECK - j(0.4), 0], 2.0 * W, j(1.2), 2.0 * W, 'skin');
-  box(cabeca, 'cabeca', [0, NECK + j(0.6), 0], HW, TOP - NECK - j(0.6), HD, 'skin', { north: '!face' });
-  const HT = TOP;   // the top of the head
-  if (who === 'denis') {
-    box(cabeca, 'cabelo', [0, HT - j(0.6), 0.2], HW + 0.4, j(1.2), HD + 0.2, 'hair');
-    box(cabeca, 'cabelo_nuca', [0, HT - j(3.0), HD / 2 - 0.1], HW + 0.3, j(2.6), 0.6, 'hair');
-  } else if (who === 'bianca') {
-    box(cabeca, 'cabelo', [0, HT - j(0.7), 0.1], HW + 0.5, j(1.3), HD + 0.4, 'hair');
-    box(cabeca, 'cabelo_costas', [0, NECK - j(5.2), HD / 2 + 0.2], HW + 0.4, HT - NECK + j(4.4), 1.0, 'hair');        // long, down her back
-    for (const m of [1, -1]) box(cabeca, `cabelo_lado_${m > 0 ? 'esq' : 'dir'}`, [m * (HW / 2 + 0.2), NECK - j(1.0), 0.6], 0.5, HT - NECK, HD - 1.0, 'hair');
-  } else if (who === 'emy') {
-    box(cabeca, 'cabelo', [0, HT - j(0.8), 0.1], HW + 0.6, j(1.5), HD + 0.5, 'hair');
-    box(cabeca, 'franja', [0, HT - j(2.2), -HD / 2 - 0.15], HW + 0.4, j(1.6), 0.5, 'hair');                            // the fringe over her brows
-    box(cabeca, 'cabelo_nuca', [0, NECK + j(0.4), HD / 2], HW + 0.6, HT - NECK - j(0.4), 0.8, 'hair');
-    for (const m of [1, -1]) box(cabeca, `cabelo_lado_${m > 0 ? 'esq' : 'dir'}`, [m * (HW / 2 + 0.25), NECK + j(0.4), 0.1], 0.6, HT - NECK - j(0.6), HD + 0.3, 'hair');   // the bob, to her chin
-  } else {
-    box(cabeca, 'bone', [0, HT - j(0.9), 0.1], HW + 0.5, j(1.6), HD + 0.5, 'cap', { north: '!capFront' });
-    box(cabeca, 'aba', [0, HT - j(1.0), -HD / 2 - 1.4], HW + 0.2, 0.35, 2.6, 'cap');
-    box(cabeca, 'barba', [0, NECK + j(0.3), -HD / 2 + 0.6], HW + 0.2, j(1.8), 1.6, 'hair');
-    box(cabeca, 'cabelo_nuca', [0, NECK + j(1.0), HD / 2], HW + 0.2, j(1.6), 0.5, 'hair');
+  if (who === 'bianca' || who === 'douglas') {
+    box(quadril, 'cinto', [0, HIP, 0], 5.6 * W, WAIST - HIP + j(0.05), 3.4 * W, 'belt');
+    box(quadril, 'fivela', [0, HIP + j(0.05), -1.7 * W - 0.07], 1.0, WAIST - HIP - j(0.05), 0.14, 'buckle');
+  }
+  if (who === 'emy') {
+    box(quadril, 'saia', [0, HIP - j(3.0), 0], 6.2 * W, j(3.0), 4.0 * W, 'skirt');
+    box(quadril, 'saia_barra', [0, HIP - j(4.3), 0], 6.7 * W, j(1.5), 4.5 * W, 'skirt');
+  }
+  if (who === 'bianca') {
+    // the first-aid bag, behind her left hip, a red cross on it
+    box(quadril, 'bolsa', [2.1 * W, HIP - j(2.0), 2.2 * W], 2.8, j(2.4), 1.3, 'bag', { south: 'bagCross', east: 'bagCross' });
+    box(quadril, 'bolsa_tampa', [2.1 * W, HIP + j(0.1), 2.2 * W], 2.9, j(0.6), 1.4, 'bag2');
   }
 
+  // ── trunk ──
+  const tronco = sub(quadril, 'tronco', [0, WAIST, 0]);
+  const emy = who === 'emy';
+  const BW = emy ? 6.6 * W : 5.6 * W, BD = emy ? 4.2 * W : 3.3 * W, PW = emy ? 6.6 * W : 6.4 * W, PD = emy ? 3.9 * W : 3.6 * W;
+  const longTop = emy ? j(2.0) : who === 'denis' ? j(0.6) : 0;   // the cardigan and the hoodie come down over the hips
+  box(tronco, 'barriga', [0, WAIST - longTop, 0], BW, CHEST - WAIST + longTop, BD, 'top', { north: 'topFront' });
+  const peito = sub(tronco, 'peito', [0, CHEST, 0]);
+  box(peito, 'peito', [0, CHEST, 0], PW, NECK - CHEST - j(0.6), PD, 'top', { north: 'topFront' });
+  box(peito, 'ombros', [0, NECK - j(1.4), 0], PW + 1.0 * W, j(1.0), PD - 0.1, 'top');
+  const FB = -BD / 2, FP = -PD / 2;   // the front of the belly and of the chest
+
+  if (who === 'denis') {
+    box(tronco, 'barra', [0, WAIST - longTop - 0.05, 0], BW + 0.15, j(0.7), BD + 0.15, 'rib');
+    box(tronco, 'bolso', [0, WAIST - j(0.1), FB - 0.08], 4.0 * W, j(2.0), 0.16, 'top', { north: 'pocket' });
+    box(peito, 'capuz_gola', [0, NECK - j(1.0), 0.25], 4.8 * W, j(1.1), PD + 0.3, 'top', { up: 'hoodIn' });
+    box(peito, 'capuz', [0, NECK - j(2.2), -FP + 0.5], 4.6 * W, j(2.4), 1.0, 'top');
+    for (const m of [1, -1]) box(peito, `cordao_${sideName(m)}`, [m * 0.75, NECK - j(3.6), FP - 0.12], 0.22, j(2.8), 0.2, 'string');
+    // the backpack: on his back, its straps over the shoulders and down the chest
+    box(peito, 'mochila', [0, CHEST - j(2.8), -FP + 0.6], 4.4 * W, j(4.6), 1.1, 'pack', { south: 'packBack' });
+    box(peito, 'mochila_bolso', [0, CHEST - j(2.4), -FP + 1.28], 3.2 * W, j(2.2), 0.3, 'pack', { south: 'packPocket' });
+    for (const m of [1, -1]) {
+      box(peito, `alca_${sideName(m)}`, [m * 2.6 * W, CHEST - j(0.8), FP - 0.08], 0.65, j(4.2), 0.16, 'strap');
+      box(peito, `alca_ombro_${sideName(m)}`, [m * 2.6 * W, NECK - j(0.45), 0.1], 0.65, j(0.3), PD + 0.3, 'strap');
+    }
+  }
+  if (who === 'bianca') {
+    box(tronco, 'barra', [0, WAIST - j(0.2), 0], BW + 0.15, j(0.6), BD + 0.15, 'topDark');
+    for (const m of [1, -1]) box(tronco, `bolso_${sideName(m)}`, [m * 1.5 * W, WAIST + j(1.6), FB - 0.06], 1.6, j(0.35), 0.12, 'topDark', {}, [0, 0, m * 12]);
+    box(peito, 'gola', [0, NECK - j(1.0), 0.1], 4.6 * W, j(1.2), PD + 0.3, 'topDark', { up: 'collarIn' });
+    for (const m of [1, -1]) box(peito, `lapela_${sideName(m)}`, [m * 1.0 * W, NECK - j(2.4), FP - 0.06], 1.1, j(2.0), 0.12, 'topDark', {}, [0, 0, m * 18]);
+    // the bag's strap, from her right shoulder across to her left hip, front and back
+    for (const z of [FP - 0.12, -FP + 0.12]) box(peito, z < 0 ? 'alca_frente' : 'alca_costas', [0.2, CHEST - j(1.6), z], 0.6, j(8.4), 0.16, 'strap', {}, [0, 0, -38]);
+  }
+  if (emy) {
+    box(tronco, 'barra', [0, WAIST - longTop - 0.05, 0], BW + 0.15, j(0.6), BD + 0.15, 'rib');
+    for (const m of [1, -1]) box(tronco, `bolso_${sideName(m)}`, [m * 1.9 * W, WAIST - j(1.2), FB - 0.08], 1.9, j(1.7), 0.16, 'top', { north: 'pocketKnit' });
+    // buttons down the front, the white collar's points, the red bow
+    for (const [k, y] of [WAIST - j(1.0), WAIST + j(0.6), WAIST + j(2.2), CHEST + j(0.6), CHEST + j(2.2)].entries()) box(y < CHEST ? tronco : peito, `botao_${k}`, [0.35, y, (y < CHEST ? FB : FP) - 0.07], 0.42, 0.42, 0.14, 'button');
+    for (const m of [1, -1]) box(peito, `gola_${sideName(m)}`, [m * 0.75, NECK - j(1.3), FP - 0.06], 1.3, j(0.8), 0.14, 'shirt', {}, [0, 0, m * -24]);
+    box(peito, 'gola', [0, NECK - j(0.9), 0.1], 4.0 * W, j(0.9), PD + 0.2, 'shirt');
+    box(peito, 'laco', [0, NECK - j(1.6), FP - 0.18], 1.3, 0.6, 0.22, 'ribbon');
+  }
+  if (who === 'douglas') {
+    for (const [b, y0, h, z] of [[tronco, WAIST, CHEST - WAIST, FB], [peito, CHEST, NECK - CHEST - j(0.6), FP]]) for (const m of [1, -1])
+      box(b, `vista_${b === tronco ? 'baixo' : 'cima'}_${sideName(m)}`, [m * 1.35, y0, z - 0.06], 0.5, h, 0.12, 'top');
+    for (const m of [1, -1]) {
+      box(peito, `bolso_peito_${sideName(m)}`, [m * 2.4 * W, CHEST + j(0.9), FP - 0.07], 1.5, j(1.5), 0.14, 'top');
+      box(peito, `aba_peito_${sideName(m)}`, [m * 2.4 * W, CHEST + j(2.2), FP - 0.12], 1.6, j(0.45), 0.18, 'topDark');
+    }
+    box(peito, 'gola', [0, NECK - j(0.9), 0.2], 4.8 * W, j(1.0), PD + 0.25, 'topDark', { up: 'collarIn' });
+    // the shell bandolier, from his left shoulder across to his right hip, front and back
+    for (const z of [FP - 0.16, -FP + 0.16]) box(peito, z < 0 ? 'bandoleira_frente' : 'bandoleira_costas', [0.5, CHEST - j(1.0), z], 1.1, j(7.6), 0.24, 'bandolier', {}, [0, 0, 36]);
+  }
+
+  // ── head ──
+  const cabeca = sub(peito, 'cabeca', [0, NECK, 0]);
+  const HW = 4.2 * Math.min(1.08, Math.max(0.94, W)), HD = 4.4, HT = TOP, HF = -HD / 2;
+  const faceH = TOP - NECK - j(0.6);
+  box(cabeca, 'pescoco', [0, NECK - j(0.4), 0], 2.0 * W, j(1.2), 2.0 * W, 'skin');
+  box(cabeca, 'cabeca', [0, NECK + j(0.6), 0], HW, faceH, HD, 'skin', { north: 'face', up: 'hair', south: 'hair' });
+  const ears = () => { for (const m of [1, -1]) box(cabeca, `orelha_${sideName(m)}`, [m * (HW / 2 + 0.12), NECK + j(1.7), 0.3], 0.25, j(1.0), 0.8, 'skin'); };
+  if (who === 'denis') {
+    ears();
+    box(cabeca, 'cabelo', [0, HT - j(1.0), 0.15], HW + 0.5, j(1.5), HD + 0.4, 'hair');
+    box(cabeca, 'cabelo_nuca', [0, NECK + j(1.4), -HF + 0.1], HW + 0.4, HT - NECK - j(1.6), 0.6, 'hair');
+    for (const m of [1, -1]) box(cabeca, `cabelo_lado_${sideName(m)}`, [m * (HW / 2 + 0.15), HT - j(1.8), 0.5], 0.4, j(1.2), HD - 0.8, 'hair');
+    // messy tufts on top, a couple falling on his forehead
+    for (const [k, [x, z, w, d, h, rx, rz]] of [[-1.2, -1.5, 1.6, 1.4, 0.8, -14, 10], [0.6, -1.7, 1.8, 1.2, 0.7, -20, -8], [1.5, -0.4, 1.3, 1.8, 0.7, 0, -16],
+      [-1.5, 0.5, 1.4, 1.8, 0.8, 0, 14], [0.2, 1.0, 2.0, 1.6, 0.9, 10, 0], [-0.3, -0.3, 1.7, 1.6, 0.7, 0, 5]].entries())
+      box(cabeca, `mecha_${k}`, [x, HT + j(0.25), z], w, h, d, 'hair', {}, [rx, 0, rz]);
+    box(cabeca, 'franja_0', [-0.9, HT - j(1.3), HF - 0.25], 1.6, 1.0, 0.5, 'hair', {}, [-8, 0, 12]);
+    box(cabeca, 'franja_1', [0.8, HT - j(1.2), HF - 0.25], 1.4, 0.9, 0.5, 'hair', {}, [-8, 0, -10]);
+  } else if (who === 'bianca') {
+    box(cabeca, 'cabelo', [0, HT - j(0.7), 0.1], HW + 0.5, j(1.3), HD + 0.4, 'hair');
+    for (const m of [1, -1]) box(cabeca, `franja_${sideName(m)}`, [m * (HW / 4 + 0.15), HT - j(1.45), HF - 0.2], HW / 2 + 0.3, j(1.0), 0.5, 'hair', {}, [0, 0, m * 18]);
+    box(cabeca, 'cabelo_costas', [0, NECK - j(4.0), -HF + 0.3], HW + 0.6, HT - NECK + j(3.3), 1.0, 'hair');
+    box(cabeca, 'cabelo_ponta', [0, NECK - j(5.3), -HF + 0.45], HW - 0.4, j(1.5), 0.8, 'hair', {}, [8, 0, 0]);
+    for (const m of [1, -1]) box(cabeca, `cabelo_lado_${sideName(m)}`, [m * (HW / 2 + 0.25), NECK - j(0.6), 0.3], 0.6, HT - NECK - j(0.1), HD - 0.4, 'hair');
+    // two locks in front of her shoulders
+    for (const m of [1, -1]) box(peito, `mecha_frente_${sideName(m)}`, [m * (HW / 2 - 0.1), NECK - j(3.4), FP - 0.25], 1.0, j(3.2), 0.5, 'hair', {}, [0, 0, m * 5]);
+  } else if (emy) {
+    box(cabeca, 'cabelo', [0, HT - j(0.9), 0.1], HW + 0.7, j(1.6), HD + 0.6, 'hair');
+    for (const m of [1, -1]) box(cabeca, `cabelo_lado_${sideName(m)}`, [m * (HW / 2 + 0.3), NECK + j(0.2), 0.0], 0.7, HT - NECK - j(0.4), HD + 0.4, 'hair');
+    box(cabeca, 'cabelo_nuca', [0, NECK + j(0.2), -HF + 0.25], HW + 0.6, HT - NECK - j(0.4), 0.7, 'hair');
+    // a blunt fringe, in three uneven pieces, over her brows
+    for (const [k, [x, w, h]] of [[-1.25, 1.6, 1.0], [0.05, 1.5, 1.15], [1.3, 1.5, 0.95]].entries()) box(cabeca, `franja_${k}`, [x, HT - j(0.2) - j(h), HF - 0.2], w, j(h), 0.5, 'hair');
+    box(cabeca, 'presilha', [-(HW / 2 + 0.7), HT - j(1.7), -0.9], 0.25, 0.5, 1.3, 'clip');
+  } else {
+    ears();
+    box(cabeca, 'bone', [0, HT - j(0.9), 0.1], HW + 0.5, j(1.6), HD + 0.5, 'cap', { north: 'capFront' });
+    box(cabeca, 'bone_botao', [0, HT + j(0.7), 0.1], 0.6, 0.25, 0.6, 'cap');
+    box(cabeca, 'aba', [0, HT - j(1.0), HF - 1.3], HW + 0.3, 0.35, 2.6, 'cap', { up: 'brim', down: 'brimUnder' }, [-6, 0, 0]);
+    box(cabeca, 'cabelo_nuca', [0, NECK + j(1.2), -HF + 0.05], HW + 0.3, j(2.0), 0.5, 'hair');
+    for (const m of [1, -1]) box(cabeca, `cabelo_lado_${sideName(m)}`, [m * (HW / 2 + 0.1), HT - j(2.6), 0.9], 0.3, j(1.6), HD - 1.8, 'hair');
+    // the beard: chin, jaw and moustache, standing off the face
+    const mouthY = TOP - faceH * 0.8;
+    box(cabeca, 'barba', [0, NECK + j(0.1), HF + 0.9], HW + 0.3, mouthY - NECK - j(0.1) - 0.12, 2.0, 'beard');
+    for (const m of [1, -1]) box(cabeca, `barba_${sideName(m)}`, [m * (HW / 2 + 0.08), NECK + j(0.3), -0.2], 0.3, j(1.9), HD - 1.8, 'beard');
+    box(cabeca, 'bigode', [0, mouthY + 0.1, HF - 0.1], 2.2, 0.3, 0.3, 'beard');
+  }
+
+  // ── arms and legs ──
   let maoDir = null;
   for (const [s, m] of [['esq', 1], ['dir', -1]]) {
-    const ax = m * 4.3 * W, aw = 1.9 * W, sleeve = who === 'emy' ? 'top' : who === 'douglas' ? 'top' : 'top';
+    const ax = m * 4.3 * W, aw = 1.9 * W;
     const braco = sub(peito, `braco_${s}`, [ax, SHOULDER, 0]);
-    box(braco, `braco_${s}`, [ax, ELBOW, 0], aw, SHOULDER - ELBOW + j(0.6), aw + 0.1, sleeve);
+    box(braco, `braco_${s}`, [ax, ELBOW, 0], aw, SHOULDER - ELBOW + j(0.6), aw + 0.1, 'top');
     const ante = sub(braco, `antebraco_${s}`, [ax, ELBOW, 0]);
     // Emy's sleeves come down over her hands; Douglas has his rolled up
-    const cuff = who === 'emy' ? WRIST - j(1.0) : who === 'douglas' ? ELBOW - j(1.6) : WRIST + j(0.4);
-    box(ante, `manga_${s}`, [ax, cuff, 0], aw - 0.05, ELBOW - cuff, aw, sleeve);
-    if (cuff > WRIST + j(0.2)) box(ante, `antebraco_${s}`, [ax, WRIST, 0], aw - 0.4, cuff - WRIST, aw - 0.3, 'skin');
+    const cuff = { emy: WRIST - j(1.0), douglas: ELBOW - j(1.6), bianca: WRIST + j(0.5), denis: WRIST }[who];
+    box(ante, `manga_${s}`, [ax, cuff, 0], aw - 0.05, ELBOW - cuff, aw, 'top');
+    if (cuff > WRIST + 0.01) box(ante, `antebraco_${s}`, [ax, WRIST, 0], aw - 0.4, cuff - WRIST, aw - 0.3, who === 'douglas' ? 'skinHairy' : 'skin');
+    if (who === 'denis' || emy) box(ante, `punho_${s}`, [ax, emy ? cuff : WRIST, 0], aw + 0.1, j(0.7), aw + 0.15, 'rib');
+    if (who === 'bianca') box(ante, `punho_${s}`, [ax, cuff, 0], aw + 0.1, j(0.55), aw + 0.15, 'topDark');
+    if (who === 'douglas') {
+      box(ante, `dobra_${s}`, [ax, cuff - j(0.15), 0], aw + 0.15, j(0.9), aw + 0.2, 'topDark');
+      if (s === 'esq') box(ante, 'relogio', [ax, WRIST + j(0.35), 0], aw - 0.25, j(0.45), aw - 0.15, 'watch');
+    }
     const mao = sub(ante, `mao_${s}`, [ax, WRIST, 0]);
-    box(mao, `mao_${s}`, [ax, WRIST - j(1.9), 0], aw - 0.3, j(1.9), aw - 0.2, 'skin');
+    box(mao, `mao_${s}`, [ax, WRIST - j(1.9), 0], aw - 0.3, j(1.9), aw - 0.2, 'hand');
+    box(mao, `polegar_${s}`, [ax - m * (aw / 2 - 0.45), WRIST - j(1.3), -(aw - 0.2) / 2 - 0.15], 0.5, j(0.9), 0.4, 'skin');
     if (s === 'dir') maoDir = mao;
 
     const lx = m * 1.45 * W, lw = 2.3 * W;
     const perna = sub(quadril, `perna_${s}`, [lx, HIP, 0]);
     box(perna, `coxa_${s}`, [lx, KNEE, 0], lw, HIP - KNEE - j(0.8), lw + 0.1, 'pants');
-    if (who === 'douglas') box(perna, `bolso_${s}`, [lx + m * (lw / 2 + 0.25), KNEE + j(2.0), 0], 0.5, j(2.4), 1.6, 'pantsDark');   // cargo pockets
+    if (who === 'douglas') box(perna, `bolso_${s}`, [lx + m * (lw / 2 + 0.25), KNEE + j(1.8), 0], 0.5, j(2.6), 1.8, 'pants', { east: 'cargoPocket', west: 'cargoPocket' });
     const canela = sub(perna, `canela_${s}`, [lx, KNEE, 0]);
     box(canela, `canela_${s}`, [lx, ANKLE + j(0.4), 0], lw - 0.2, KNEE - ANKLE - j(0.4), lw - 0.1, 'pants');
-    if (who === 'bianca' || who === 'douglas') box(canela, `bota_cano_${s}`, [lx, ANKLE, 0], lw + 0.1, j(who === 'bianca' ? 4.0 : 2.2), lw + 0.2, 'shoe');
+    if (who === 'denis') box(canela, `barra_${s}`, [lx, ANKLE + j(0.3), 0], lw, j(0.7), lw + 0.1, 'pantsRoll');
+    if (who === 'bianca') {
+      box(canela, `bota_cano_${s}`, [lx, ANKLE, 0], lw + 0.1, j(4.0), lw + 0.2, 'shoe');
+      box(canela, `bota_tira_${s}`, [lx, ANKLE + j(2.8), 0], lw + 0.25, j(0.4), lw + 0.35, 'bootStrap');
+    }
+    if (who === 'douglas') box(canela, `bota_cano_${s}`, [lx, ANKLE, 0], lw + 0.1, j(2.2), lw + 0.2, 'shoe', { north: 'bootFront' });
     const pe = sub(canela, `pe_${s}`, [lx, ANKLE, 0]);
-    box(pe, `sapato_${s}`, [lx, 0, -0.7], lw + 0.05, ANKLE + j(0.5), lw + 1.6, 'shoe');
+    box(pe, `sola_${s}`, [lx, 0, -0.75], lw + 0.25, 0.4, lw + 1.85, 'sole');
+    box(pe, `sapato_${s}`, [lx, 0.4, -0.7], lw + 0.05, ANKLE + j(0.5) - 0.4, lw + 1.6, 'shoe', { up: 'shoeTop', north: 'shoeToe' });
   }
 
   // the shotgun: gripped in the right hand, pointing forward (−z), the stock running back along the forearm.
   // `arma_apoio` marks the fore-end, where the left hand holds it.
   const GX = -4.3 * W, GY = WRIST - j(1.0);
   const arma = sub(maoDir, 'arma', [GX, GY, 0]);
-  box(arma, 'arma_coronha', [GX, GY - 0.9, 3.0], 0.9, 1.5, 4.4, 'wood');
-  box(arma, 'arma_punho', [GX, GY - 0.6, 0.3], 0.8, 1.1, 1.8, 'wood');
-  box(arma, 'arma_corpo', [GX, GY - 0.1, -1.4], 1.0, 1.1, 2.2, 'steel');
+  box(arma, 'arma_coronha', [GX, GY - 1.0, 3.1], 0.9, 1.6, 4.2, 'wood');
+  box(arma, 'arma_soleira', [GX, GY - 1.05, 5.35], 0.95, 1.7, 0.3, 'rubber');
+  box(arma, 'arma_punho', [GX, GY - 0.6, 0.4], 0.8, 1.1, 1.6, 'wood');
+  box(arma, 'arma_corpo', [GX, GY - 0.2, -1.4], 1.05, 1.2, 2.4, 'steelEngr');
+  box(arma, 'arma_guarda', [GX, GY - 0.7, -0.5], 0.3, 0.5, 1.2, 'steel');
   for (const k of [-1, 1]) box(arma, `arma_cano_${k > 0 ? 'esq' : 'dir'}`, [GX + k * 0.24, GY + 0.35, -6.8], 0.48, 0.5, 9.6, 'steel');
-  box(arma, 'arma_telha', [GX, GY - 0.2, -5.0], 0.9, 0.55, 3.6, 'wood');
+  box(arma, 'arma_telha', [GX, GY - 0.2, -5.0], 0.9, 0.55, 3.6, 'woodCheck');
+  box(arma, 'arma_mira', [GX, GY + 0.85, -11.4], 0.2, 0.18, 0.25, 'brass');
   sub(arma, 'arma_apoio', [GX, GY, -3.6]);
 
+  // ───────────── the painters: q = the pixel (face, x, y, its world spot gx/gy along the face, px/py as pixel ids) ─────────────
+  const MAT = {};
+  /** cloth: `a` with soft vertical folds of `b` (or a pattern, folded darker), a little grime */
+  const cloth = (a, b, o = {}) => (q) => {
+    const base = o.pat ? o.pat(q) : a, fk = Math.max(0, vnoise(q.gx * 0.9, q.gy * 0.3, o.s ?? 1) - 0.52) * 1.7;
+    let c = mix(base, o.pat ? darken(base, 0.35) : b, fk);
+    if (hash(q.px, q.py, 7) < (o.dirt ?? 0.025)) c = mix(c, DIRT, 0.3);
+    return gr(c, q, o.g ?? 7);
+  };
+  const vertical = (q) => q.f !== 'up' && q.f !== 'down';
+  MAT.skin = (q) => gr(mix(C.skin, darken(C.skin, 0.3), vnoise(q.gx * 1.5, q.gy * 1.5, 21) * 0.22), q, 4);
+  MAT.skinHairy = (q) => { const c = MAT.skin(q); return hash(q.px, q.py, 22) < 0.1 ? mix(c, C.hair, 0.22) : c; };
+  MAT.hand = (q) => {
+    let c = MAT.skin(q);
+    if (vertical(q) && q.v > 0.5) { if (q.v > 0.6 && mod(q.x, 2) === 1) c = darken(c, 0.14); if (Math.abs(q.v - 0.55) < 0.06) c = darken(c, 0.1); }
+    return q.f === 'down' ? mix(c, lighten(C.skin, 0.2), 0.4) : c;
+  };
+  const hairOf = (base, hi) => (q) => {
+    const streak = vnoise(q.px * 0.5, q.py * 0.08, 12), col = hash(q.px, 3, 11);
+    let c = mix(base, hi, Math.max(0, streak - 0.55) * 2.2);
+    if (col < 0.25) c = darken(c, 0.3);
+    return gr(c, q, 6);
+  };
+  MAT.hair = hairOf(C.hair, C.hairHi);
+  MAT.beard = (q) => { const c = MAT.hair(q); return hash(q.px, q.py, 31) < 0.3 ? darken(c, 0.25) : c; };
+
+  // the face: hairline (or the cap's shadow), brows, eyes with iris, pupil and glint, the nose, the mouth, the jaw
+  MAT.face = (q) => {
+    const { x, y, W: w, H: h } = q, sx = Math.min(x, w - 1 - x), dc = (w - 1) / 2 - sx;   // sx mirrored from the sides; dc from the middle
+    const shade = (c, k) => mix(c, [70, 34, 30], k), fem = !!C.fem;
+    const ec = Math.floor(w / 2) - 6, ey = Math.round(h * 0.46), by = ey - 3, ny = Math.round(h * 0.66), my = Math.round(h * 0.79);
+    if (C.hairline > 0 && y < Math.round(h * C.hairline) + (hash(x, 1, 61) < 0.35 ? 1 : 0)) return MAT.hair(q);
+    let c = MAT.skin(q);
+    if (C.capShade && y < Math.round(h * C.capShade)) c = shade(c, 0.32);
+    if (sx < 3) c = shade(c, 0.2 - sx * 0.06);
+    if (y >= h - 2) c = shade(c, 0.1);
+    // brows
+    const brow = mix(C.hair, [0, 0, 0], 0.2);
+    if (y === by && sx >= ec - 2 && sx <= ec + 3) return fem ? mix(c, brow, 0.55) : brow;
+    if (y === by + 1 && sx >= ec - 3 && sx <= ec + 3) return fem ? mix(brow, c, 0.1) : brow;
+    if (y > by + 1 && y < ey && sx >= ec - 3 && sx <= ec + 4) c = shade(c, 0.12);
+    // eyes
+    const lid = mix(C.hair, [20, 12, 10], 0.5), inEye = sx >= ec - 2 && sx <= ec + 3;
+    if (y === ey && sx >= ec - 3 && sx <= ec + 3) return lid;
+    if (fem && y === ey - 1 && sx === ec - 3) return lid;
+    if ((y === ey + 1 || y === ey + 2) && inEye) {
+      if (sx === ec || sx === ec + 1) {
+        if (y === ey + 1 && sx === ec) return lighten(C.eye, 0.6);
+        if (y === ey + 1) return darken(C.eye, 0.65);
+        return C.eye;
+      }
+      return y === ey + 2 ? [212, 204, 194] : [236, 230, 222];
+    }
+    if (y === ey + 3 && inEye) c = shade(c, 0.1);
+    // nose: a lit ridge, its sides, the nostrils and the shadow under it
+    if (y > ey && y < ny && dc < 1) c = lighten(c, 0.07);
+    if (y > ey + 1 && y < ny && dc >= 1 && dc < 2) c = shade(c, 0.1);
+    if (y === ny && dc < 1) c = shade(c, 0.18);
+    if (y === ny && dc >= 1 && dc < 2.5) c = shade(c, 0.45);
+    if (y === ny + 1 && dc < 2.5) c = shade(c, 0.12);
+    // mouth
+    const lips = (y === my && dc < 3.5) || (y === my + 1 && dc < 2.5);
+    if (y === my && dc < 3.5) c = mix(C.lip, [40, 14, 14], fem ? 0.25 : 0.5);
+    if (y === my - 1 && fem && dc < 2.5) c = mix(C.lip, c, 0.35);
+    if (y === my + 1 && dc < 2.5) c = mix(c, C.lip, fem ? 0.75 : 0.4);
+    if (y === my + 2 && dc < 2.5) c = shade(c, 0.12);
+    if (fem && y >= ey + 3 && y <= ey + 5 && sx >= ec - 3 && sx <= ec + 1) c = mix(c, [226, 110, 110], 0.14);
+    // stubble, or the beard
+    if (C.stubble && !lips && (y > ny + 1 || (sx < 3 && y > ey + 4)) && hash(x, y, 62) < 0.3) c = mix(c, C.hair, 0.16 + (y > my + 1 ? 0.06 : 0));
+    if (C.beard && !lips && (y >= my - 1 || (sx < 5 && y > ey + 2))) return MAT.beard(q);
+    return c;
+  };
+
+  // the gun
+  MAT.steel = (q) => gr(mix([50, 52, 58], [124, 128, 136], (q.y === 0 ? 0.5 : 0) + (hash(q.px, q.py, 41) < 0.04 ? 0.6 : 0)), q, 5);
+  MAT.steelEngr = (q) => { const c = MAT.steel(q); return (q.f === 'east' || q.f === 'west') && q.v > 0.25 && q.v < 0.75 && Math.sin(q.px * 1.3 + Math.sin(q.py * 1.1) * 2) > 0.85 ? lighten(c, 0.35) : c; };
+  MAT.wood = (q) => { const g = Math.sin(q.py * 1.4 + vnoise(q.px * 0.2, q.py * 0.2, 42) * 5); return gr(mix([120, 74, 38], [64, 36, 18], (g > 0.5 ? 0.55 : 0) + (q.f === 'down' ? 0.2 : 0)), q, 7); };
+  MAT.woodCheck = (q) => { const c = MAT.wood(q); return q.u > 0.15 && q.u < 0.85 && mod(q.px + q.py, 2) === 0 ? darken(c, 0.18) : c; };
+  MAT.rubber = (q) => gr([30, 28, 28], q, 5);
+  MAT.brass = (q) => gr(mix(C.brass ?? [200, 164, 84], [120, 90, 40], q.v * 0.4), q, 8);
+  MAT.buckle = (q) => (q.u > 0.25 && q.u < 0.75 && q.v > 0.3 && q.v < 0.7 ? MAT.belt(q) : MAT.brass(q));
+  MAT.belt = (q) => gr(vertical(q) && (q.y === 1 || q.y === q.H - 2) && mod(q.px, 2) === 0 ? lighten(C.belt ?? [44, 30, 22], 0.25) : C.belt ?? [44, 30, 22], q, 6);
+  MAT.strap = (q) => gr(q.x === 0 || q.x === q.W - 1 ? darken(C.strap, 0.3) : mod(q.py, 2) ? C.strap : darken(C.strap, 0.1), q, 5);
+
+  // shoes: the sole with its welt, the upper, laces on top, the toe
+  MAT.sole = (q) => gr(vertical(q) && q.y === 0 ? lighten(C.sole, 0.25) : q.f === 'down' && mod(q.py, 3) === 0 ? darken(C.sole, 0.4) : C.sole, q, 5);
+  MAT.shoe = cloth(C.shoe, C.shoe2, { s: 5, g: 6, dirt: 0.06 });
+  MAT.shoeTop = (q) => {
+    let c = MAT.shoe(q); const lu = Math.abs(q.u - 0.5);
+    if (who === 'denis' || who === 'douglas') {
+      if (q.v > 0.12 && q.v < 0.58 && lu < 0.26) { c = darken(C.shoe2, 0.15); if (mod(q.y, 2) === 0 && lu < 0.22) c = C.lace; else if (lu >= 0.2) c = darken(C.shoe2, 0.4); }
+    } else if (emy) { if (q.v > 0.36 && q.v < 0.46) c = lu < 0.08 ? [170, 160, 120] : lighten(C.shoe, 0.12); }
+    else if (q.v < 0.4 && Math.abs(lu - 0.25) < 0.04) c = darken(c, 0.3);
+    return c;
+  };
+  MAT.shoeToe = (q) => { const c = MAT.shoe(q); return q.v > 0.55 ? (who === 'denis' ? gr([230, 228, 222], q, 4) : darken(c, 0.14)) : c; };
+  MAT.bootFront = (q) => { const c = MAT.shoe(q), lu = Math.abs(q.u - 0.5); return lu < 0.22 && mod(q.y, 2) === 0 ? C.lace : lu < 0.26 ? darken(c, 0.3) : c; };
+  MAT.bootStrap = (q) => { const c = gr(darken(C.shoe2, 0.2), q, 5); return q.f === 'north' && Math.abs(q.u - 0.5) < 0.12 ? gr(C.metal ?? [180, 170, 150], q, 8) : c; };
+
+  if (who === 'denis') {
+    MAT.top = cloth(C.top, C.top2);
+    MAT.topFront = MAT.top;
+    MAT.topDark = (q) => darken(MAT.top(q), 0.3);
+    MAT.rib = (q) => { const c = MAT.top(q); return mod(q.px, 2) === 0 ? darken(c, 0.22) : c; };
+    MAT.pocket = (q) => {
+      let c = MAT.top(q); const e = Math.abs(q.u - 0.5);
+      if (q.v > 0.15 && q.v < 0.9 && Math.abs(e - (0.32 + 0.12 * q.v)) < 0.035) c = darken(c, 0.55);   // the openings, slanting at both sides
+      if (q.y === 1) c = lighten(c, 0.1);
+      return c;
+    };
+    MAT.hoodIn = (q) => (q.u > 0.15 && q.u < 0.85 && q.v > 0.2 && q.v < 0.8 ? gr(darken(C.top2, 0.55), q, 4) : MAT.top(q));
+    MAT.string = (q) => gr(q.v > 0.86 ? [150, 150, 150] : C.string, q, 5);
+    MAT.pants = cloth(C.pants, C.pants2, { g: 8, dirt: 0.03, pat: (q) => {
+      let c = mod(q.px + q.py, 4) === 0 ? mix(C.pants, C.pants2, 0.3) : C.pants;
+      if ((q.f === 'east' || q.f === 'west') && q.x === Math.floor(q.W / 2) && mod(q.py, 3) !== 0) c = C.stitch;
+      const kn = Math.abs(q.wy - KNEE); if (q.f === 'north' && kn < 1.6) c = lighten(c, (1.6 - kn) * 0.09);
+      return c;
+    } });
+    MAT.pantsRoll = (q) => { const c = lighten(MAT.pants(q), 0.12); return vertical(q) && q.y === 1 && mod(q.px, 3) !== 0 ? C.stitch : c; };
+    MAT.pack = cloth(C.pack, C.pack2, { s: 9, dirt: 0.04 });
+    MAT.packBack = (q) => (Math.abs(q.v - 0.14) < 0.03 && q.u > 0.08 && q.u < 0.92 ? (mod(q.x, 2) ? [160, 160, 164] : [90, 90, 96]) : MAT.pack(q));
+    MAT.packPocket = (q) => (q.y === 1 && q.u > 0.08 && q.u < 0.92 ? (mod(q.x, 2) ? [160, 160, 164] : [90, 90, 96]) : Math.abs(q.u - 0.5) < 0.12 && Math.abs(q.v - 0.6) < 0.12 ? [210, 200, 170] : MAT.pack(q));
+  }
+  if (who === 'bianca') {
+    // leather: creased, with worn, shinier patches
+    MAT.top = (q) => { const n = vnoise(q.gx * 1.2, q.gy * 0.6, 51); let c = mix(C.top, C.top2, Math.max(0, 0.55 - n) * 1.6); if (n > 0.72) c = lighten(c, 0.12); if (hash(q.px, q.py, 52) < 0.05) c = darken(c, 0.15); return gr(c, q, 5); };
+    MAT.topFront = (q) => { const c = MAT.top(q), z = Math.abs(q.gx); return z < 0.12 ? (mod(q.py, 2) ? [176, 176, 182] : [96, 96, 104]) : z < 0.3 ? darken(c, 0.25) : c; };
+    MAT.topDark = (q) => darken(MAT.top(q), 0.28);
+    MAT.collarIn = (q) => (q.u > 0.12 && q.u < 0.88 && q.v > 0.12 && q.v < 0.88 ? gr([190, 188, 182], q, 5) : MAT.topDark(q));
+    MAT.pants = cloth(C.pants, C.pants2, { pat: (q) => ((q.f === 'east' || q.f === 'west') && q.x === Math.floor(q.W / 2) && mod(q.py, 3) !== 0 ? C.stitch : C.pants) });
+    MAT.bag = cloth(C.bag, C.bag2, { s: 13, dirt: 0.05 });
+    MAT.bag2 = (q) => darken(MAT.bag(q), 0.2);
+    MAT.bagCross = (q) => {
+      const du = Math.abs(q.u - 0.5), dv = Math.abs(q.v - 0.5);
+      if (du < 0.3 && dv < 0.3) return (du < 0.09 && dv < 0.22) || (dv < 0.09 && du < 0.22) ? gr([194, 30, 34], q, 6) : gr([228, 224, 214], q, 5);
+      return MAT.bag(q);
+    };
+  }
+  if (emy) {
+    // a chunky knit: columns of stitches, rows of loops
+    MAT.top = (q) => { const a = mod(q.px, 4), b = mod(q.py, 2); let c = C.top; if (a === 0) c = mix(c, C.top2, 0.35); else if ((a === 1) !== (b === 0)) c = mix(c, C.top2, 0.12); return gr(c, q, 6); };
+    MAT.topFront = (q) => (Math.abs(q.gx) < 0.3 ? gr(mix(C.top, C.top2, 0.45), q, 5) : MAT.top(q));
+    MAT.topDark = (q) => darken(MAT.top(q), 0.2);
+    MAT.rib = (q) => { const c = MAT.top(q); return mod(q.px, 2) === 0 ? darken(c, 0.18) : c; };
+    MAT.pocketKnit = (q) => (q.y < 2 ? darken(MAT.top(q), 0.15) : MAT.top(q));
+    MAT.skirt = (q) => {
+      const a = mod(q.px, 10), b = mod(q.py, 10); let c = C.skirt;
+      if (a === 0 || b === 0) c = mix(c, C.skirt2, 0.75); else if (a === 5 || b === 5) c = mix(c, [210, 210, 200], 0.22);
+      if (vertical(q) && mod(q.px, 5) === 2) c = darken(c, 0.28);   // the pleats
+      return gr(c, q, 5);
+    };
+    MAT.pants = cloth(C.pants, C.pants2, { g: 4, dirt: 0 });
+    MAT.shirt = (q) => gr(q.y === q.H - 1 ? darken(C.shirt, 0.12) : C.shirt, q, 4);
+    MAT.ribbon = (q) => gr(Math.abs(q.u - 0.5) < 0.15 ? darken(C.clip, 0.35) : C.clip, q, 5);
+    MAT.button = (q) => gr(mod(q.x + q.y, 2) ? [124, 92, 60] : [96, 70, 44], q, 4);
+    MAT.clip = (q) => gr(q.y === 0 ? lighten(C.clip, 0.3) : C.clip, q, 5);
+    MAT.shoe = (q) => gr(vertical(q) && q.y === 1 ? lighten(C.shoe, 0.3) : C.shoe, q, 4);
+  }
+  if (who === 'douglas') {
+    const plaid = (q) => {
+      const a = mod(q.px, 14), b = mod(q.py, 14); let c = mix(C.top, C.top2, (a < 4 ? 0.5 : 0) + (b < 4 ? 0.5 : 0));
+      if (a === 8 || b === 8) c = mix(c, [196, 170, 120], 0.3);
+      if (a < 4 && b < 4) c = darken(c, 0.2);
+      return c;
+    };
+    MAT.top = cloth(C.top, C.top2, { pat: plaid, dirt: 0.03 });
+    MAT.tee = cloth(C.tee, darken(C.tee, 0.25), { g: 6 });
+    MAT.topFront = (q) => (Math.abs(q.gx) < 1.15 ? MAT.tee(q) : MAT.top(q));
+    MAT.topDark = (q) => darken(MAT.top(q), 0.2);
+    MAT.collarIn = (q) => (q.u > 0.15 && q.u < 0.85 && q.v > 0.15 && q.v < 0.85 ? gr(darken(C.tee, 0.2), q, 5) : MAT.topDark(q));
+    MAT.pants = cloth(C.pants, C.pants2, { dirt: 0.05 });
+    MAT.cargoPocket = (q) => { let c = MAT.pants(q); if (q.v < 0.28) c = darken(c, 0.12); if (Math.abs(q.v - 0.28) < 0.04) c = darken(c, 0.35); if (q.v < 0.2 && Math.abs(q.u - 0.5) < 0.08) c = [62, 58, 42]; return c; };
+    MAT.cap = cloth(C.cap, C.cap2, { s: 17 });
+    MAT.capFront = (q) => {
+      const du = Math.abs(q.u - 0.5), dv = Math.abs(q.v - 0.55);
+      if (du < 0.22 && dv < 0.2) return du < 0.17 && dv < 0.14 ? gr([178, 156, 94], q, 6) : gr([124, 60, 40], q, 6);
+      return MAT.cap(q);
+    };
+    MAT.brim = (q) => { const c = MAT.cap(q); return mod(q.py, 3) === 0 ? darken(c, 0.15) : c; };
+    MAT.brimUnder = (q) => gr(darken(C.cap, 0.45), q, 4);
+    MAT.bandolier = (q) => {
+      let c = gr([72, 50, 32], q, 6); const seg = mod(q.py, 5);
+      if ((q.f === 'north' || q.f === 'south') && seg > 0 && q.u > 0.1 && q.u < 0.9) c = q.u < 0.32 ? (seg === 1 ? lighten(C.brass, 0.2) : C.brass) : seg === 1 ? lighten(C.shell, 0.25) : seg === 4 ? darken(C.shell, 0.3) : C.shell;
+      return c;
+    };
+    MAT.watch = (q) => (q.f === 'east' && Math.abs(q.u - 0.5) < 0.3 && Math.abs(q.v - 0.5) < 0.4 ? (q.x === Math.floor(q.W / 2) ? [40, 40, 40] : [206, 204, 190]) : gr([34, 32, 30], q, 4));
+  }
+
+  // ───────────── pack every face into the texture, then paint it ─────────────
+  const FACES = ['north', 'east', 'south', 'west', 'up', 'down'];
+  const rects = [];
+  for (const b of boxes) for (const f of FACES) {
+    const s = [b.to[0] - b.from[0], b.to[1] - b.from[1], b.to[2] - b.from[2]], [iw, ih] = DIMS[f];
+    rects.push({ b, f, w: Math.max(1, Math.round(s[iw] * PPU)), h: Math.max(1, Math.round(s[ih] * PPU)) });
+  }
+  const order = [...rects].sort((a, b) => b.h - a.h || b.w - a.w);
+  let TW = 128;
+  for (;;) {
+    let x = 0, y = 0, rowH = 0, ok = true;
+    for (const r of order) {
+      if (x + r.w > TW) { y += rowH; x = 0; rowH = 0; }
+      if (r.w > TW || y + r.h > TW) { ok = false; break; }
+      r.u = x; r.v = y; x += r.w; rowH = Math.max(rowH, r.h);
+    }
+    if (ok) break;
+    TW *= 2; if (TW > 2048) throw new Error('textura cheia');
+  }
+  const px = new Uint8Array(TW * TW * 4), NOSHADE = new Set(['face']);
+  for (const r of rects) {
+    const { b, f } = r, ft = [b.from, b.to], cs = CORNERS[f].map(([ix, iy, iz]) => [ft[ix][0], ft[iy][1], ft[iz][2]]);
+    const name = b.over[f] ?? b.mat, paint = MAT[name]; if (!paint) throw new Error(`${who}: pintura? ${name}`);
+    for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
+      const u = (x + 0.5) / r.w, v = (y + 0.5) / r.h, wp = [0, 1, 2].map((i) => cs[0][i] + u * (cs[1][i] - cs[0][i]) + v * (cs[2][i] - cs[0][i]));
+      const vert = f !== 'up' && f !== 'down', gx = f === 'east' || f === 'west' ? wp[2] : wp[0], gy = vert ? wp[1] : wp[2];
+      const q = { f, x, y, W: r.w, H: r.h, u, v, wx: wp[0], wy: wp[1], wz: wp[2], gx, gy, px: Math.floor(gx * PPU), py: Math.floor(-gy * PPU), k: b.k };
+      let c = paint(q);
+      if (!NOSHADE.has(name)) {
+        // lighter on top, darker underneath, a dark rim around every face: the blocks read as blocks
+        let k = f === 'up' ? 1.06 : f === 'down' ? 0.62 : 1.04 - 0.1 * v;
+        if (r.w > 2 && r.h > 2 && (x === 0 || y === 0 || x === r.w - 1 || y === r.h - 1)) k *= 0.84;
+        c = c.map((t) => t * k);
+      }
+      const i = (r.u + x + (r.v + y) * TW) * 4; px[i] = clamp(c[0]); px[i + 1] = clamp(c[1]); px[i + 2] = clamp(c[2]); px[i + 3] = 255;
+    }
+    b.el.faces[f] = { uv: [r.u, r.v, r.u + r.w, r.v + r.h], texture: 0 };
+  }
+
   const count = (n) => 1 + n.children.reduce((a, c) => a + (typeof c === 'string' ? 0 : count(c)), 0);
-  const tex = { path: '', name: `${who}.png`, folder: '', namespace: '', id: '0', width: TW, height: TW, uv_width: TW, uv_height: TW, particle: false, layers_enabled: false, sync_to_project: '', render_mode: 'default', render_sides: 'auto', frame_time: 1, frame_order_type: 'loop', frame_order: '', frame_interpolate: false, visible: true, internal: true, saved: false, uuid: id(), source: 'data:image/png;base64,' + png().toString('base64') };
+  const data = png(px, TW);
+  const tex = { path: '', name: `${who}.png`, folder: '', namespace: '', id: '0', width: TW, height: TW, uv_width: TW, uv_height: TW, particle: false, layers_enabled: false, sync_to_project: '', render_mode: 'default', render_sides: 'auto', frame_time: 1, frame_order_type: 'loop', frame_order: '', frame_interpolate: false, visible: true, internal: true, saved: false, uuid: id(), source: 'data:image/png;base64,' + data.toString('base64') };
   const model = {
     meta: { format_version: '4.10', model_format: 'free', box_uv: false },
     name: who, model_identifier: '', visible_box: [1, 1, 0], variable_placeholders: '', variable_placeholder_buttons: [], timeline_setups: [], unhandled_root_fields: {},
@@ -208,7 +518,7 @@ function make(who) {
   };
   fs.mkdirSync(new URL('./', OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify(model));
-  console.log(`${who}.bbmodel: ${elements.length} cubos, ${count(quadril)} ossos, ${nTiles} ladrilhos`);
+  console.log(`${who}.bbmodel: ${elements.length} cubos, ${count(quadril)} ossos, textura ${TW}×${TW} (${(data.length / 1024).toFixed(0)} KB)`);
 }
 
 for (const who of pick === 'todos' ? ALL : [pick]) make(who);
