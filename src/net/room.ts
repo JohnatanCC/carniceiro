@@ -9,7 +9,8 @@ import type { Dificuldade } from '../sim/dificuldade';
  */
 export type MapSize = 'dinamico' | 'pequeno' | 'medio' | 'grande';
 export type Keys = 'dinamico' | number;
-export interface Member { id: string; name: string; side: Side; ready: boolean; /** which nightmare, when on that side (absent: the Carniceiro) */ kind?: PesKind; /** which dreamer, when on that side (absent: by the seat: sonhadores.ts) */ son?: SonKind }
+export interface Member { id: string; name: string; side: Side; ready: boolean; /** which nightmare, when on that side (absent: the Carniceiro) */ kind?: PesKind; /** which dreamer, when on that side (absent: by the seat: sonhadores.ts) */ son?: SonKind;
+  /** played by the host's computer (bots.ts): always ready, taken out by the host */ bot?: boolean }
 export interface Settings {
   size: MapSize; keys: Keys; friendlyFire: boolean;
   /** the school's enemies (A Mão, the Retorcidos) in the match */
@@ -22,7 +23,7 @@ export interface RoomState { code: string; host: string; members: Member[]; sett
 export const COUNTDOWN = 3, MAX_KEYS = 12;
 
 const count = (s: RoomState, side: Side) => s.members.filter((m) => m.side === side).length;
-const unready = (s: RoomState): RoomState => ({ ...s, members: s.members.map((m) => ({ ...m, ready: false })), countdown: null });
+const unready = (s: RoomState): RoomState => ({ ...s, members: s.members.map((m) => ({ ...m, ready: !!m.bot })), countdown: null });
 
 export function newRoom(code: string, host: string, hostName: string): RoomState {
   return { code, host, members: [{ id: host, name: hostName, side: 'sonhador', ready: false }], settings: { size: 'dinamico', keys: 'dinamico', friendlyFire: true, enemies: true, dificuldade: 'normal' }, countdown: null };
@@ -31,6 +32,20 @@ export function addMember(s: RoomState, id: string, name: string): RoomState | s
   if (s.members.length >= MAX_PESADELOS + MAX_SONHADORES) return 'Sala cheia';
   const side: Side = count(s, 'sonhador') < MAX_SONHADORES ? 'sonhador' : 'pesadelo';
   return { ...s, members: [...s.members, { id, name, side, ready: false }], countdown: null };
+}
+/** The host adds a bot on a side: "BOT n", always ready. */
+export function addBot(s: RoomState, by: string, side: Side): RoomState | string {
+  if (by !== s.host) return 'Só quem criou a sala muda isso';
+  if (s.members.length >= MAX_PESADELOS + MAX_SONHADORES) return 'Sala cheia';
+  if (side === 'pesadelo' && count(s, 'pesadelo') >= MAX_PESADELOS) return 'Já há 2 pesadelos';
+  if (side === 'sonhador' && count(s, 'sonhador') >= MAX_SONHADORES) return 'Já há 4 sonhadores';
+  let n = 1; while (s.members.some((m) => m.id === 'bot:' + n)) n++;
+  return { ...s, members: [...s.members, { id: 'bot:' + n, name: 'BOT ' + n, side, ready: true, bot: true }], countdown: null };
+}
+/** The host takes a bot out (a person is not taken out this way). */
+export function removeBot(s: RoomState, by: string, id: string): RoomState | string {
+  if (by !== s.host) return 'Só quem criou a sala muda isso';
+  return s.members.some((m) => m.id === id && m.bot) ? removeMember(s, id) : s;
 }
 export const removeMember = (s: RoomState, id: string): RoomState => ({ ...s, members: s.members.filter((m) => m.id !== id), countdown: null });
 export function toggleSide(s: RoomState, id: string): RoomState | string {

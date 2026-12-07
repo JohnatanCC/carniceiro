@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { toggleKind } from './room';
 import { sonDe } from '../sim/sonhadores';
-import { newRoom, addMember, removeMember, toggleSide, setReady, setSettings, valid, tick, resolveSize, resolveKeys, type RoomState } from './room';
+import { newRoom, addMember, removeMember, toggleSide, setReady, setSettings, valid, tick, resolveSize, resolveKeys, addBot, removeBot, type RoomState } from './room';
 
 const ok = (r: RoomState | string): RoomState => { if (typeof r === 'string') throw new Error(r); return r; };
 /** host 'h' + guests g1..gn */
@@ -101,5 +101,29 @@ describe('sala: qual pesadelo', () => {
     expect(sonDe(s.members, 'h')).toBe('bianca'); expect(s.members.every((m) => !m.ready)).toBe(true);
     expect(s.members.find((m) => m.id === 'h')!.kind).toBeUndefined();
     s = toggleKind(s, 'h'); s = toggleKind(s, 'h'); s = toggleKind(s, 'h'); expect(sonDe(s.members, 'h')).toBe('denis');
+  });
+});
+
+describe('sala: bots', () => {
+  const base = () => ({ ...newRoom('ABCD', 'h', 'Host') });
+  it('the host adds a nightmare bot: always ready, marked as a bot, with its own name', () => {
+    const s = addBot(base(), 'h', 'pesadelo') as RoomState;
+    const b = s.members.find((m) => m.bot)!;
+    expect(b.side).toBe('pesadelo'); expect(b.ready).toBe(true); expect(b.name).toMatch(/BOT/); expect(b.id).toMatch(/^bot:/);
+    const s2 = addBot(s, 'h', 'pesadelo') as RoomState;
+    expect(new Set(s2.members.map((m) => m.id)).size).toBe(3);
+    expect(addBot(s2, 'h', 'pesadelo')).toBe('Já há 2 pesadelos');
+  });
+  it('only the host adds or takes out bots; a person cannot be taken out as a bot', () => {
+    expect(addBot(base(), 'g1', 'pesadelo')).toBe('Só quem criou a sala muda isso');
+    const s = addBot(base(), 'h', 'pesadelo') as RoomState, id = s.members.find((m) => m.bot)!.id;
+    expect(removeBot(s, 'g1', id)).toBe('Só quem criou a sala muda isso');
+    expect((removeBot(s, 'h', id) as RoomState).members).toHaveLength(1);
+    expect(removeBot(s, 'h', 'h')).toBe(s);
+  });
+  it('a bot stays ready when the room asks everyone to ready again', () => {
+    const s = addBot(base(), 'h', 'pesadelo') as RoomState;
+    const after = setSettings(s, 'h', { enemies: false }) as RoomState;
+    expect(after.members.find((m) => m.bot)!.ready).toBe(true);
   });
 });
