@@ -23,7 +23,7 @@ import { Hands } from './hands';
 import { TwistedPack, TKINDS, maxHp, type Twisted, type TState } from './twisted';
 import type { Hand, HandState } from './hands';
 import type { Arena, Target } from './arena';
-import { Wires, applyFences, newWireState, ZEL_SPEED, ZEL_DRAG, WIRE_SLOW, WIRE_SLOW_TIME, WIRE_GAP, WIRE_NOISE, BURST_CHARGES, BURST_GAP, BURST_RECHARGE, type PesKind, type WireState } from './zelador';
+import { Wires, applyFences, newWireState, ZEL_SPEED, ZEL_DRAG, WIRE_SLOW, WIRE_SLOW_TIME, WIRE_GAP, WIRE_NOISE, BURST_CHARGES, BURST_GAP, BURST_RECHARGE, type PesKind, type WireState, wireBetween } from './zelador';
 /** a skill check the client never answered is a fail this long after it started (warning + one turn + slack) */
 export const SKILL_TIMEOUT = 2.3;
 
@@ -48,7 +48,7 @@ export interface MPlayer {
   owed: number;
   last: Input;
   /** what the player is looking at, and the small clocks of a dreamer's step */
-  aux: { focus: Cand | null; walk: number; glassCd: number; wireCd: number; pause: number; skillTimer: number };
+  aux: { focus: Cand | null; walk: number; glassCd: number; wireCd: number; pause: number; skillTimer: number; /** the Zelador's click for a burst, still held: it is not also a blow */ bladeFire?: boolean };
   /** a dreamer's life, keys and items; a nightmare's attack */
   son?: SonState; pes?: PesState;
 }
@@ -428,6 +428,7 @@ export class Match implements Arena {
     if (!i.heal) return false;
     z.down = true;
     if (b.moving) this.wires.lay(levelOf(b.y), Math.floor(b.x), Math.floor(b.z));
+    if (i.fire) p.aux.bladeFire = true;
     if (i.firePressed) {
       if (z.charges > 0 && z.gap <= 0) {
         z.charges--; z.gap = BURST_GAP;
@@ -492,6 +493,7 @@ export class Match implements Arena {
   }
   /** The nightmare's attack (click: swing; hold: lunge, then swing), breaking a barricade with Space, a stun wearing off. */
   private nightmareActs(p: MPlayer, i: Input) {
+    if (p.aux.bladeFire) { if (i.fire) i = { ...i, fire: false }; else p.aux.bladeFire = false; }
     const s = p.pes!, b = p.body;
     if (s.stun > 0) { s.stun = Math.max(0, s.stun - SIM_DT); s.attack = 'pronto'; s.t = 0; s.breaking = null; return; }
     if (s.breaking) {
@@ -526,6 +528,7 @@ export class Match implements Arena {
       const dx = q.body.x - b.x, dz = q.body.z - b.z, d = Math.hypot(dx, dz);
       if (d > bd || (d > 0.5 && (dx * fx + dz * fz) / d < Math.cos(HIT_CONE))) continue;
       if (!this.nav.los({ x: b.x, y: b.y + 1, z: b.z }, { x: q.body.x, y: q.body.y + 1, z: q.body.z })) continue;
+      if (wireBetween(this.map, levelOf(b.y), b.x, b.z, q.body.x, q.body.z)) continue;
       hit = q; bd = d;
     }
     this.emit('swing', { x: b.x, y: b.y, z: b.z, kind: p.id });

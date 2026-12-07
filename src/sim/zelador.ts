@@ -18,6 +18,8 @@ export const PES_NAMES: Record<PesKind, string> = { carniceiro: 'O Carniceiro', 
 export const ZEL_SPEED = 1.08, ZEL_DRAG = 0.92, DRAG_SENS = 0.45;
 export const WIRE_LIFE = 45, WIRE_MAX = 60, WIRE_SLOW = 0.5, WIRE_SLOW_TIME = 0.6, WIRE_GAP = 1, WIRE_NOISE = 28;
 export const BURST_RANGE = 14, BURST_STEP = 0.2, BURST_CHARGES = 2, BURST_GAP = 4, BURST_RECHARGE = 8, FENCE_W = 5, FENCE_LIFE = 8;
+/** seconds a burst's wire stays red (and outside the trail's limit) before it is trail like any other */
+export const RED_TIME = 8;
 
 /** the Zelador's own clocks: blade down, charges left, seconds until the next burst is allowed, seconds into the recharge of one charge */
 export interface WireState { down: boolean; charges: number; gap: number; recharge: number }
@@ -45,9 +47,16 @@ export class Wires {
     const old = this.at(level, cx, cz);
     if (old) { old.t = 0; old.red = old.red || red; return true; }
     this.wires.push({ level, cx, cz, t: 0, red });
-    // over the limit, the oldest of the trail goes first (a burst's wire stays its time)
-    while (this.wires.filter((w) => !w.red).length > WIRE_MAX) this.wires.splice(this.wires.findIndex((w) => !w.red), 1);
+    this.trim();
     return true;
+  }
+  /** Over the limit, the oldest of the trail goes (a cell strung again is new again). */
+  private trim() {
+    for (let n = this.wires.filter((w) => !w.red).length; n > WIRE_MAX; n--) {
+      let old = -1;
+      this.wires.forEach((w, i) => { if (!w.red && (old < 0 || w.t > this.wires[old].t)) old = i; });
+      this.wires.splice(old, 1);
+    }
   }
   /** A burst from (x, z) along (dx, dz), a unit vector. */
   start(owner: string, level: number, x: number, z: number, dx: number, dz: number) {
@@ -60,9 +69,20 @@ export class Wires {
   update(dt: number, erupt: (level: number, cx: number, cz: number, owner: string) => void, bodies: { x: number; y: number; z: number }[]) {
     for (const w of this.wires) w.t += dt;
     this.wires = this.wires.filter((w) => w.t < WIRE_LIFE);
+    let faded = false;
+    for (const w of this.wires) if (w.red && w.t >= RED_TIME) { w.red = false; faded = true; }
+    if (faded) this.trim();
     for (const f of this.fences) f.t += dt;
     for (const f of this.fences) if (f.t >= FENCE_LIFE) for (const [cx, cz] of f.cells) if (this.map.block[f.level][idx(cx, cz)] === B_WIRE) this.map.block[f.level][idx(cx, cz)] = B_NONE;
     this.fences = this.fences.filter((f) => f.t < FENCE_LIFE);
+    // a standing fence: whoever turns up inside a cell of it (reborn there, out of a locker) opens that cell; a cell
+    // something else took and gave back (a barricade dropped on it and broken) is wire again
+    for (const f of this.fences) f.cells = f.cells.filter(([cx, cz]) => {
+      const c = idx(cx, cz), b = this.map.block[f.level];
+      if (bodies.some((p) => Math.abs(p.y - f.level * H) < 1.5 && Math.floor(p.x) === cx && Math.floor(p.z) === cz)) { if (b[c] === B_WIRE) b[c] = B_NONE; return false; }
+      if (b[c] === B_NONE) b[c] = B_WIRE;
+      return true;
+    });
     for (const b of this.bursts) {
       b.t += dt;
       while (b.n < BURST_RANGE && b.t >= (b.n + 1) * BURST_STEP - 1e-9) {
@@ -94,6 +114,12 @@ export class Wires {
   pack(): { wires: number[]; fences: number[] } {
     return { wires: this.wires.flatMap((w) => [w.level, w.cx, w.cz, w.red ? 1 : 0, Math.round(w.t * 10) / 10]), fences: this.fences.flatMap((f) => f.cells.flatMap(([cx, cz]) => [f.level, cx, cz, Math.round(f.t * 10) / 10])) };
   }
+}
+/** A fence between two points of a floor? Sight and shots pass it; a blade does not. */
+export function wireBetween(m: GameMap, level: number, x0: number, z0: number, x1: number, z1: number): boolean {
+  const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.2)), b = m.block[level];
+  for (let k = 0; k <= n; k++) if (b?.[idx(Math.floor(x0 + (x1 - x0) * k / n), Math.floor(z0 + (z1 - z0) * k / n))] === B_WIRE) return true;
+  return false;
 }
 /** The wire of a world state, as the view draws it. */
 export function wireList(w: { wires?: number[] }): Wire[] {

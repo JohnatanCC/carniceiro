@@ -1,7 +1,7 @@
 import { H, levelOf, zoneAt, idx, B_PALLET, Locker, Pallet } from './map';
 import { P3 } from './nav';
 import type { Game } from './game';
-import { type PesKind, type WireState, newWireState, BURST_CHARGES, BURST_GAP, BURST_RECHARGE, BURST_RANGE } from './zelador';
+import { type PesKind, type WireState, newWireState, BURST_CHARGES, BURST_GAP, BURST_RECHARGE, BURST_RANGE, wireBetween } from './zelador';
 
 export type MState = 'patrol' | 'wait' | 'investigate' | 'chase' | 'windup' | 'recover' | 'breaking' | 'stunned' | 'search' | 'toLocker' | 'inLocker' | 'exitLocker' | 'ceiling' | 'dropping';
 export interface Noise { x: number; y: number; z: number; radius: number; kind: string }
@@ -142,7 +142,7 @@ export class Monster {
         if (this.repath <= 0) { this.repath = 0.15; this.goTo(p.x, p.z, p.y); }
         if (!this.checkPallet()) this.moveAlong(dt, SP_LUNGE);
         if (this.t >= 0.4) {
-          const hit = this.dist() < 2.0 && this.sameLevel() && g.nav.los({ x: this.x, y: this.y, z: this.z }, p);
+          const hit = this.dist() < 2.0 && this.sameLevel() && g.nav.los({ x: this.x, y: this.y, z: this.z }, p) && !wireBetween(g.map, levelOf(this.y), this.x, this.z, p.x, p.z);
           if (hit) g.damagePlayer(2, this);
           this.dur = hit ? 2.7 : 1.3; this.set('recover');
         }

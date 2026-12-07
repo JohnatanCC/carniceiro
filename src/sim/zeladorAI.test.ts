@@ -59,7 +59,13 @@ describe('O Zelador no modo offline', () => {
     expect(types(g).has('wireUp')).toBe(true); expect(g.player.hp).toBeLessThan(4);
     expect(g.wires.wires.some((w) => w.red)).toBe(true);
   });
-  it('entre duas rajadas espera os 4 s; sem cargas não solta', () => {
+  it('sem cargas não solta', () => {
+    const g = mk(); at(g.monster, M(g, 'corr_a')); g.monster.yaw = 0; at(g.player, M(g, 'corr_b')); g.monster.wire!.charges = 0;
+    g.monster.state = 'patrol'; g.monster.path = [{ x: g.player.x, y: 0, z: g.player.z - 1 }];
+    tick(g, 3, {}, () => { g.player.hp = 4; g.player.invuln = 1; at(g.player, M(g, 'corr_b')); at(g.monster, M(g, 'corr_a')); });
+    expect(g.monster.chasing).toBe(true); expect(g.events.some((e) => e.type === 'wireBurst')).toBe(false);
+  });
+  it('entre duas rajadas espera os 4 s e não passa das duas cargas', () => {
     const g = mk(); at(g.monster, M(g, 'corr_a')); g.monster.yaw = 0; at(g.player, M(g, 'corr_b'));
     g.monster.state = 'patrol'; g.monster.path = [{ x: g.player.x, y: 0, z: g.player.z - 1 }];
     const times: number[] = []; let t = 0, n = 0;
@@ -69,7 +75,7 @@ describe('O Zelador no modo offline', () => {
     });
     expect(times.length).toBeGreaterThanOrEqual(2);
     expect(times[1] - times[0]).toBeGreaterThanOrEqual(BURST_GAP - 0.06);
-    expect(g.monster.wire!.charges).toBeGreaterThanOrEqual(0);
+    expect(times.length).toBeLessThanOrEqual(3);   // two charges, and one more that came back in 12 s
   });
   it('o golpe de perto fere como o do Carniceiro', () => {
     const g = mk(); at(g.monster, M(g, 'corr_a'), 4); at(g.player, M(g, 'corr_b')); g.monster.wire!.charges = 0;

@@ -48,10 +48,24 @@ export class AudioEngine {
       const d = make(ctx.sampleRate), b = ctx.createBuffer(1, d.length, ctx.sampleRate);
       b.getChannelData(0).set(d); this.buf.set(name + k, b);
     }
-    // the Zelador's breath, his blade on the floor and his music: loops, one take each
-    for (const [name, make] of Object.entries(LOOPS)) { const d = make(ctx.sampleRate), b = ctx.createBuffer(1, d.length, ctx.sampleRate); b.getChannelData(0).set(d); this.buf.set(name, b); }
     this.ready = true;
     this.startAmbient();
+    if (this.wantLoops) this.warm();
+  }
+  /** A built loop (the Zelador's breath, his blade on the floor, his music): made the first time it is asked for. */
+  private built(name: string): AudioBuffer | undefined {
+    const ctx = this.ctx, have = this.buf.get(name), make = LOOPS[name];
+    if (have || !ctx || !make) return have;
+    const d = make(ctx.sampleRate), b = ctx.createBuffer(1, d.length, ctx.sampleRate);
+    b.getChannelData(0).set(d); this.buf.set(name, b);
+    return b;
+  }
+  private wantLoops = false;
+  /** A Zelador is in this game: builds his loops now, one at a time between frames, so none is built in the middle of a chase. */
+  warm() {
+    this.wantLoops = true;
+    if (!this.ready) return;
+    Object.keys(LOOPS).forEach((name, k) => setTimeout(() => this.built(name), 60 * (k + 1)));
   }
   suspend() { void this.ctx?.suspend(); }
   resume() { void this.ctx?.resume(); }
@@ -87,8 +101,10 @@ export class AudioEngine {
     src.start();
   }
   loop(key: string, name: string, pos: Pos | null, vol = 1) {
-    const ctx = this.ctx, b = this.buf.get(name);
-    if (!ctx || !b || this.loops.has(key)) return;
+    const ctx = this.ctx;
+    if (!ctx || this.loops.has(key)) return;
+    const b = this.built(name);
+    if (!b) return;
     const src = ctx.createBufferSource(); src.buffer = b; src.loop = true;
     const gain = ctx.createGain(); gain.gain.value = 0; gain.gain.linearRampToValueAtTime(vol, ctx.currentTime + 0.4);
     let panner: PannerNode | undefined;
@@ -122,12 +138,14 @@ export class AudioEngine {
    * `own`: the nightmare has its own music, a built loop per section named `own + band` (the Zelador's 'zelTerror').
    */
   terror(band: number | null, own?: string) {
-    const ctx = this.ctx, b = own && band !== null ? this.buf.get(own + band) : this.buf.get('terror'), key = band === null ? null : `${own ?? ''}${band}`;
-    if (!ctx || !b || (this.terrorNow?.key ?? null) === key) return;
+    const ctx = this.ctx, key = band === null ? null : `${own ?? ''}${band}`;
+    if (!ctx || (this.terrorNow?.key ?? null) === key) return;
+    const b = band === null ? undefined : own ? this.built(own + band) : this.buf.get('terror');
+    if (band !== null && !b) return;
     const now = ctx.currentTime, old = this.terrorNow;
     if (old) { old.gain.gain.cancelScheduledValues(now); old.gain.gain.setValueAtTime(old.gain.gain.value, now); old.gain.gain.linearRampToValueAtTime(0, now + 0.6); old.src.stop(now + 0.7); }
     this.terrorNow = null;
-    if (band === null || key === null) return;
+    if (band === null || key === null || !b) return;
     const s = own ? { from: 0, to: b.duration } : TERROR_BANDS[band], src = ctx.createBufferSource();
     src.buffer = b; src.loop = true; src.loopStart = s.from; src.loopEnd = Math.min(s.to, b.duration);
     const gain = ctx.createGain(); gain.gain.value = 0; gain.gain.linearRampToValueAtTime(0.9, now + 0.6);

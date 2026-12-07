@@ -88,6 +88,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     };
     controls.yaw = session.view().me.yaw; controls.pitch = 0;
     void audio.init(); audio.resume();
+    if (session.roster.some((x) => x.side === 'pesadelo' && x.kind === 'zelador')) audio.warm();
     rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, wires, gun, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0, shade, fade: 0, power: null, foes: { tex, tl: [], hl: [], tw: null, hv: null, viewer: { x: 0, y: 0, z: 0 } } };
     Object.assign(window, { __net: session, __controls: controls }); // for checking by hand in the console, like __dbg
     return () => {
