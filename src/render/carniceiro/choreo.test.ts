@@ -10,9 +10,16 @@ describe('poseFor', () => {
   });
   it('perseguição deita à frente, ondula mais e rasteja', () => {
     const p = poseFor('patrol', false), c = poseFor('chase', true);
-    expect(c.lean).toBeGreaterThan(p.lean + 0.3); expect(c.wave).toBeGreaterThan(p.wave); expect(c.pulse).toBeGreaterThan(p.pulse);
+    expect(c.lean).toBeGreaterThan(p.lean + 0.15); expect(c.wave).toBeGreaterThan(p.wave); expect(c.pulse).toBeGreaterThan(p.pulse);
     expect(c.maos).toBe('rastejar'); expect(c.attention).toBe(1);
   });
+  it('calmo, ele fica alto, inclinado para a frente e de mãos caídas', () => {
+    for (const s of ['patrol', 'wait', 'search', 'toLocker'] as MState[]) {
+      const p = poseFor(s, false);
+      expect(p.rise, s).toBeGreaterThanOrEqual(0.2); expect(p.lean, s).toBeGreaterThanOrEqual(0.2); expect(p.lean, s).toBeLessThanOrEqual(0.45); expect(p.maos, s).toBe('pendurado');
+    }
+  });
+  it('perseguindo, ele continua erguido (não afunda na gosma)', () => { expect(poseFor('chase', true).rise).toBeGreaterThan(0); });
   it('patrulhando enquanto persegue usa a pose de perseguição', () => {
     expect(poseFor('search', true).maos).toBe('rastejar');
     expect(poseFor('windup', true).maos).toBe('aberto');

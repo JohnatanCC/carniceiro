@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import raw from '../../assets/modelos/carniceiro.bbmodel?raw';
-import { CEIL, type GameMap } from '../../sim/map';
+import { CEIL, H, type GameMap } from '../../sim/map';
 import type { GameEvent } from '../../sim/game';
 import type { MState } from '../../sim/monster';
 import type { Textures } from '../textures';
@@ -23,6 +23,8 @@ const OOZE = 0.3;
 const CRAWL_LEN = 2.2, CRAWL_IDLE = 0.15;
 /** where the bodies sit above the floor in the rest pose (the top of the goo column), in metres */
 const SEAT = 1.19;
+/** stooping under a lintel: metres of rise left, lean added, and the distances to the doorway where it starts and is whole */
+const DUCK_RISE = -0.02, DUCK_LEAN = 0.18, DUCK_FAR = 3.2, DUCK_NEAR = 1.5;
 /** how far from the dreamer he stands in the death scene, in metres */
 const DEATH_DIST = 0.95;
 
@@ -78,7 +80,7 @@ export class MonsterView {
   private yaw: Spring = { x: 0, v: 0 }; private speed: Spring = { x: 0, v: 0 }; private surge: Spring = { x: 0, v: 0 };
   private cycle = 0; private lx = NaN; private lz = NaN; private lastSpeed = 0; private accel = 0;
 
-  constructor(tex: Textures, private map: Pick<GameMap, 'lockers'>, private rnd: () => number = Math.random) {
+  constructor(tex: Textures, private map: Pick<GameMap, 'lockers'> & Partial<Pick<GameMap, 'doorways'>>, private rnd: () => number = Math.random) {
     const m = model(), t = textures(m);
     this.material = new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.glow, emissive: 0xffffff, emissiveIntensity: 1.4, roughness: 0.9, metalness: 0 });
     this.bb = buildBB(m, this.material);
@@ -126,6 +128,7 @@ export class MonsterView {
     } else { this.death = 0; this.golpesAgora = []; this.anchor = null; }
     this.pose = pose;
     pose = { ...pose }; // what is drawn: lean and surge go on this copy, never into the blend
+    if (!dying) { const d = this.duck(m); pose.rise = Math.min(pose.rise, pose.rise + (DUCK_RISE - pose.rise) * d); pose.lean += DUCK_LEAN * d; }
 
     const inLocker = !dying && m.state === 'exitLocker';
     g.visible = dying || target.visible; // hiding is never blended
@@ -186,6 +189,13 @@ export class MonsterView {
     this.smoke.update(dt, cam, inLocker ? (this.struggle > 0 ? 0.45 : 0.3) : 0.8, m.chasing || dying ? 2.2 : 1, undefined, 0.6);
   }
 
+  /** 0..1 how far he must stoop now: he stands taller than a doorway (2.3 m), so he dips under every lintel he nears. */
+  private duck(m: MonsterLike): number {
+    const doors = this.map.doorways; if (!doors) return 0;
+    const level = Math.round(m.y / H); let best = Infinity;
+    for (const d of doors) if (d.level === level) best = Math.min(best, Math.hypot(d.cx + 0.5 - m.x, d.cz + 0.5 - m.z));
+    return ease(Math.max(0, Math.min(1, (DUCK_FAR - best) / (DUCK_FAR - DUCK_NEAR))));
+  }
   /**
    * Turning, leaning and dragging: he turns with some weight, leans into his speed and banks into turns, and
    * surges forward each time the hands pull (the crawl cycle advances with the distance covered).

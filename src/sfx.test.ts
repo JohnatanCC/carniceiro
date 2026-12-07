@@ -1,0 +1,44 @@
+import { describe, it, expect } from 'vitest';
+import { SFX, gosma, tesoura, baque, golpe } from './sfx';
+
+const SR = 44100;
+const seeded = (s = 1) => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+const rms = (d: Float32Array, a = 0, b = d.length) => { let e = 0; for (let i = a; i < b; i++) e += d[i] * d[i]; return Math.sqrt(e / Math.max(1, b - a)); };
+/** energy of the sample-to-sample change over the energy: near 0 for a dull sound, up to 4 for a hissy one */
+const brilho = (d: Float32Array) => { let e = 0, h = 0; for (let i = 1; i < d.length; i++) { e += d[i] * d[i]; h += (d[i] - d[i - 1]) ** 2; } return h / e; };
+
+describe('sons sintetizados', () => {
+  it('todos: finitos, sem estourar, audíveis, começam e terminam em silêncio (sem estalo)', () => {
+    for (const [name, make] of Object.entries(SFX)) for (const sr of [44100, 48000]) {
+      const d = make(sr, seeded(7));
+      expect(d.length, name).toBeGreaterThan(sr * 0.15); expect(d.length, name).toBeLessThan(sr * 1.6);
+      let peak = 0; for (const v of d) { expect(Number.isFinite(v), name).toBe(true); peak = Math.max(peak, Math.abs(v)); }
+      expect(peak, name).toBeLessThanOrEqual(1); expect(peak, name).toBeGreaterThan(0.3); expect(rms(d), name).toBeGreaterThan(0.02);
+      expect(Math.abs(d[0]), name).toBeLessThan(0.02); expect(Math.abs(d[d.length - 1]), name).toBeLessThan(0.02);
+      expect(rms(d, d.length - Math.floor(sr * 0.02)), name).toBeLessThan(0.05);
+    }
+  });
+  it('a mesma semente dá o mesmo som; outra semente, outro', () => {
+    const a = gosma(SR, seeded(3)), b = gosma(SR, seeded(3)), c = gosma(SR, seeded(4));
+    expect([...a.subarray(0, 4000)]).toEqual([...b.subarray(0, 4000)]);
+    let diff = 0; for (let i = 0; i < Math.min(a.length, c.length); i++) diff += Math.abs(a[i] - c[i]);
+    expect(diff).toBeGreaterThan(10);
+  });
+  it('o passo gosmento é abafado e curto: bem mais surdo que a tesoura, menos de 0,6 s', () => {
+    const g = gosma(SR, seeded(1));
+    expect(g.length).toBeLessThan(SR * 0.6); expect(brilho(g)).toBeLessThan(0.08); expect(brilho(tesoura(SR, seeded(1)))).toBeGreaterThan(brilho(g) * 8);
+  });
+  it('o baque concentra a força no começo e é grave', () => {
+    const d = baque(SR, seeded(1)), cut = Math.floor(SR * 0.25);
+    expect(rms(d, 0, cut)).toBeGreaterThan(rms(d, cut) * 2); expect(brilho(d)).toBeLessThan(0.1);
+  });
+  it('a tesoura tem vários cortes separados por quase silêncio', () => {
+    const d = tesoura(SR, seeded(1)), win = Math.floor(SR * 0.01); let cortes = 0, alto = false;
+    for (let i = 0; i + win <= d.length; i += win) { const r = rms(d, i, i + win); if (!alto && r > 0.12) { alto = true; cortes++; } else if (alto && r < 0.03) alto = false; }
+    expect(cortes).toBeGreaterThanOrEqual(4);
+  });
+  it('o golpe é um ataque seco: o pico vem nos primeiros 40 ms', () => {
+    const d = golpe(SR, seeded(1)); let at = 0; for (let i = 1; i < d.length; i++) if (Math.abs(d[i]) > Math.abs(d[at])) at = i;
+    expect(at / SR).toBeLessThan(0.04);
+  });
+});

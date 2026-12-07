@@ -138,16 +138,19 @@ export class Rig {
   /** targets for one arm in a hands mode */
   private armPose(a: Arm, mode: MaosModo, time: number, cycle: number): ArmPose {
     const n = (f: number, s: number) => smoothNoise(time * f, a.seed + s), top = a.corpo === 'topo';
-    const hang: ArmPose = { sx: 0.08 + 0.05 * n(0.4, 1), sz: 0.03 * n(0.3, 2), ex: 0.12, hx: 0, curl: 0.25 + 0.15 * n(0.6, 3) };
+    // how far this body's chest tips forward: a limp arm hangs plumb and a raised one is raised in the world, so both undo it
+    const tip = top ? this.lean.x * 1.45 : this.reach.x + this.lean.x * 0.35;
+    const hang: ArmPose = { sx: tip + 0.03 + 0.04 * n(0.4, 1), sz: 0.03 * n(0.3, 2), ex: 0.07, hx: 0.06, curl: 0.4 + 0.12 * n(0.6, 3) };
     switch (mode) {
       case 'pendurado': return hang;
       case 'teto': return { ...hang, sx: 0.15 + 0.1 * n(0.3, 1), curl: 0.3 + 0.3 * Math.sin(time * 0.9 + a.seed) };
       case 'tatear': return { sx: 0.35 + 0.3 * n(0.4, 1), sz: 0.15 * n(0.35, 2), ex: 0.45 + 0.25 * n(0.5, 4), hx: -0.2, curl: 0.35 + 0.35 * Math.sin(time * 1.3 + a.seed) };
       case 'alcancar': return a.corpo === 'esq' || (top && a.k === 1) ? { sx: 1.15 + 0.15 * n(0.5, 1), sz: 0.05, ex: 0.25, hx: -0.2, curl: 0.1 + 0.3 * Math.sin(time * 1.7 + a.seed) } : hang;
       case 'rastejar': {
-        if (top) return { sx: 1.35 + 0.1 * Math.sin(cycle * 6.283 + a.k * 3), sz: 0, ex: 0.2, hx: -0.3, curl: 0.15 + 0.2 * n(1.5, 3) };
+        // the chase: every hand thrown up above its shoulder, clawing the air towards the dreamer, one side then the other
+        if (top) return { sx: tip + 2.25 + 0.22 * Math.sin(cycle * 6.283 + a.k * 3), sz: 0.12, ex: 0.35 + 0.15 * n(1.2, 4), hx: -0.35, curl: 0.3 + 0.35 * n(1.5, 3) };
         const ph = 6.283 * (cycle + (a.corpo === 'dir' ? 0.5 : 0) + a.k * 0.11), s = Math.sin(ph), c = Math.cos(ph);
-        return { sx: 0.95 + 0.65 * s, sz: 0.1, ex: 0.55 - 0.45 * c, hx: -0.3, curl: 0.2 + 0.5 * Math.max(0, -c) };
+        return { sx: tip + 2.2 + 0.6 * s, sz: 0.1, ex: 0.5 - 0.4 * c, hx: -0.3, curl: 0.2 + 0.5 * Math.max(0, -c) };
       }
       case 'aberto': return { sx: -0.5, sz: 0.85, ex: 0.25, hx: -0.4, curl: -0.15 };
       case 'caido': return { sx: 0.02, sz: 0, ex: 0.05, hx: 0.1, curl: 0.45 };

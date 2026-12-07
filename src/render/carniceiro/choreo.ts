@@ -22,24 +22,26 @@ export interface Pose {
 }
 const NUM = ['lean', 'spread', 'reach', 'rise', 'wave', 'coil', 'attention', 'jaw', 'snaps', 'tremor', 'pulse', 'convulse'] as const;
 
-const CALM: Pose = { visible: true, lean: 0.08, spread: 0, reach: 0, rise: 0, wave: 0.12, coil: 0, attention: 0.35, jaw: 0.05, snaps: 0.15, tremor: 0.5, pulse: 0.5, convulse: 0, maos: 'tatear' };
-const CHASE: Pose = { ...CALM, lean: 0.6, spread: 0.15, reach: 0.5, rise: -0.15, wave: 0.3, attention: 1, jaw: 0.35, snaps: 1.2, tremor: 0.3, pulse: 1.6, maos: 'rastejar' };
+// calm, he stands tall out of the goo, stooped forward, the arms hanging limp
+const CALM: Pose = { visible: true, lean: 0.28, spread: 0, reach: 0, rise: 0.45, wave: 0.12, coil: 0, attention: 0.35, jaw: 0.05, snaps: 0.15, tremor: 0.5, pulse: 0.5, convulse: 0, maos: 'pendurado' };
+// chasing, he stays up and throws the hands above the shoulders
+const CHASE: Pose = { ...CALM, lean: 0.46, spread: 0.15, reach: 0.4, rise: 0.36, wave: 0.3, attention: 1, jaw: 0.35, snaps: 1.2, tremor: 0.3, pulse: 1.6, maos: 'rastejar' };
 const TABLE: Record<MState, Pose> = {
-  patrol: { ...CALM, maos: 'pendurado' },
+  patrol: CALM,
   wait: CALM,
   search: CALM,
-  investigate: { ...CALM, lean: 0.3, reach: 0.25, attention: 0.7, maos: 'alcancar' },
+  investigate: { ...CALM, lean: 0.42, reach: 0.25, attention: 0.7, maos: 'alcancar' },
   chase: CHASE,
   // the lunge winds up: he rears back, the tail coils, arms and mouths open
-  windup: { ...CALM, lean: -0.35, spread: 0.7, reach: -0.4, rise: 0.2, wave: 0, coil: 0.8, attention: 1, jaw: 0.8, snaps: 2, tremor: 0, pulse: 2.2, convulse: 0.3, maos: 'aberto' },
+  windup: { ...CALM, lean: -0.35, spread: 0.7, reach: -0.4, rise: 0.5, wave: 0, coil: 0.8, attention: 1, jaw: 0.8, snaps: 2, tremor: 0, pulse: 2.2, convulse: 0.3, maos: 'aberto' },
   recover: { ...CALM, lean: 0.55, spread: -0.1, reach: 0.1, rise: -0.3, wave: 0.05, attention: 0.2, jaw: 0.2, snaps: 0.1, tremor: 0.2, maos: 'caido' },
   stunned: { ...CALM, lean: 0.2, spread: 0.3, rise: -0.2, wave: 0.35, coil: 0.3, attention: 0.2, jaw: 0.5, snaps: 5, tremor: 1, pulse: 2.4, convulse: 1, maos: 'debater' },
   breaking: { ...CALM, lean: 0.5, spread: 0.2, reach: 0.3, wave: 0.08, attention: 0.4, jaw: 0.4, snaps: 1.5, tremor: 0.2, pulse: 2, convulse: 0.2, maos: 'golpear' },
-  toLocker: { ...CALM, maos: 'pendurado' },   // he crawls the corridor to the locker
+  toLocker: CALM,   // he crawls the corridor to the locker
   inLocker: { ...CALM, visible: false },
   exitLocker: { ...CALM, lean: 0.5, reach: 0.9, rise: -0.5, wave: 0, coil: 1, attention: 1, jaw: 0.6, snaps: 1, maos: 'agarrar' },
-  ceiling: { ...CALM, lean: 0.15, spread: 0.25, wave: 0, coil: 1, attention: 1, jaw: 0.5, snaps: 0.6, pulse: 1.4, maos: 'teto' },
-  dropping: { ...CALM, lean: 0.1, spread: 0.8, reach: 0.2, wave: 0, coil: 1, attention: 1, jaw: 1, snaps: 4, tremor: 0, pulse: 2.2, convulse: 0.3, maos: 'aberto' },
+  ceiling: { ...CALM, lean: 0.15, rise: 0, spread: 0.25, wave: 0, coil: 1, attention: 1, jaw: 0.5, snaps: 0.6, pulse: 1.4, maos: 'teto' },
+  dropping: { ...CALM, lean: 0.1, rise: 0, spread: 0.8, reach: 0.2, wave: 0, coil: 1, attention: 1, jaw: 1, snaps: 4, tremor: 0, pulse: 2.2, convulse: 0.3, maos: 'aberto' },
 };
 
 /** Target pose for an AI state (calm states take the chase pose while he is chasing). */
