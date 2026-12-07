@@ -152,6 +152,7 @@ export class Game implements Arena {
     this.emit('shot', { x: p.x, y: p.y, z: p.z }); this.noise(p.x, p.z, p.y, SHOT_NOISE, 'shot');
     const hit = (x: number, z: number, y: number) => this.shotDamage(x, z, y);
     this.onShot?.(hit);
+    for (const at of this.wires.shoot(hit)) this.emit('fenceDown', at);   // the Zelador's fences come down under fire
     const m = this.monster, dm = hit(m.x, m.z, m.y);
     if (dm > 0 && Math.hypot(m.x - p.x, m.z - p.z) <= 8 && !['inLocker', 'exitLocker', 'ceiling', 'dropping'].includes(m.state)) m.stun(0.8);
   }

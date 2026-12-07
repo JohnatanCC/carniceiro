@@ -43,6 +43,27 @@ describe('O Zelador: a espada', () => {
     const { m, v } = settle('rajada', 0.6), p = tip(v, m);
     expect(p.z).toBeGreaterThan(0.2); expect(p.y).toBeLessThan(0.25); expect(p.y).toBeGreaterThan(-0.45);
   });
+  it('ao matar, o punho vai ao rosto do sonhador e a lâmina atravessa o peito dele, e o segue quando é erguido', () => {
+    const alvo = { rosto: { x: 3, y: 1.6, z: 5.45 }, peito: { x: 3, y: 1.25, z: 5.45 } }, V = () => new THREE.Vector3();
+    const run = (anim: ZAnim, secs = 1.5) => { const m: ZeladorLike = { ...mk(anim), alvo }, v = new ZeladorView(); for (let k = 0; k < secs * 60; k++) v.update(1 / 60, m); return v; };
+    const soco = run('mataSoco'), om = soco.bonePos('braco_esq', V()), punho = soco.bonePos('mao_esq', V()).sub(om), ir = V().copy(alvo.rosto).sub(om);
+    expect(punho.angleTo(ir)).toBeLessThan(0.12);
+    expect(soco.bonePos('mao_esq', V()).z).toBeGreaterThan(4.6);
+    // the blade's line, hand to point, passes through the chest, with the chest between the two
+    const fora = (v: ZeladorView, peito: { x: number; y: number; z: number }) => {
+      const a = v.bonePos('espada', V()), b = v.bonePos('espada_ponta', V()).sub(a), len = b.length(), c = V().copy(peito).sub(a), ao = c.dot(b) / len;
+      return { dist: c.sub(b.multiplyScalar(ao / len)).length(), ao, len };
+    };
+    const f = fora(run('mataFinca'), alvo.peito); expect(f.dist).toBeLessThan(0.08); expect(f.ao).toBeGreaterThan(0.2); expect(f.ao).toBeLessThan(f.len);
+    // raised: the chest is higher, and the blade is still in it
+    const m: ZeladorLike = { ...mk('mataErgue'), alvo: { rosto: { ...alvo.rosto }, peito: { ...alvo.peito } } }, v = new ZeladorView();
+    for (let k = 0; k < 120; k++) { m.alvo!.peito.y = 1.25 + 0.7 * Math.min(1, k / 60); v.update(1 / 60, m); }
+    const g = fora(v, m.alvo!.peito); expect(g.dist).toBeLessThan(0.08); expect(g.ao).toBeLessThan(g.len);
+    // armed, before the thrust: the blade is up, clear of the dreamer
+    const arma = run('mataArma'); expect(arma.bonePos('espada_ponta', V()).y).toBeGreaterThan(2.3);
+    // and without a target nothing breaks
+    const s = settle('mataFinca'); expect(Number.isFinite(tip(s.v, s.m).y)).toBe(true);
+  });
   it('some junto com o material ao descartar', () => { const { v } = settle('parado', 0.1); v.dispose(); });
 });
 

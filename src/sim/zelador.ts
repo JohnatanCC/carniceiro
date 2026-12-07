@@ -110,6 +110,21 @@ export class Wires {
     }
     this.bursts = this.bursts.filter((b) => b.n < BURST_RANGE);
   }
+  /**
+   * A shot: every standing fence it reaches (`hit` > 0 at some point of a cell of it) comes down whole. Returns a
+   * cell of each fence felled, for the sound.
+   */
+  shoot(hit: (x: number, z: number, y: number) => number): { x: number; y: number; z: number }[] {
+    const out: { x: number; y: number; z: number }[] = [];
+    for (const f of this.fences) {
+      if (f.t >= FENCE_LIFE - FENCE_SINK) continue;
+      const c = f.cells.find(([cx, cz]) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([ox, oz]) => hit(cx + 0.5 + ox, cz + 0.5 + oz, f.level * H) > 0));
+      if (!c) continue;
+      f.t = FENCE_LIFE - FENCE_SINK; out.push({ x: c[0] + 0.5, y: f.level * H, z: c[1] + 0.5 });
+      for (const [cx, cz] of f.cells) if (this.map.block[f.level][idx(cx, cz)] === B_WIRE) this.map.block[f.level][idx(cx, cz)] = B_NONE;
+    }
+    return out;
+  }
   /** The fence where a burst ended: across its path, up to FENCE_W cells centred on the last one, stopped by walls and furniture. */
   private fence(b: Burst, bodies: { x: number; y: number; z: number }[]) {
     const alongX = Math.abs(b.dx) >= Math.abs(b.dz), half = (FENCE_W - 1) / 2, cells: [number, number][] = [];

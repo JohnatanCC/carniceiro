@@ -181,6 +181,20 @@ describe('O Zelador: a rajada', () => {
     r.w.update(0.25, () => {}, []); expect(r.map.block[0][idx(cx, cz)]).toBe(B_NONE); expect(r.w.fences.length).toBe(1);
     applyFences(guest, r.w.pack()); expect(guest.block[0][idx(cx, cz)]).toBe(B_NONE);
   });
+  it('um tiro na parede a derruba inteira; um tiro para outro lado, não', () => {
+    const { mt, s, z } = setup();
+    run(mt, SIM_DT, { z: FIRE }); run(mt, BURST_RANGE * BURST_STEP + 0.1, { z: DOWN });
+    const f = mt.wires.fences[0], [cx, cz] = f.cells[f.cells.length - 1], n = f.cells.length;
+    Object.assign(z.body, { x: cx + 0.5, z: cz + 12 });   // the Zelador out of the way: it is the shot that fells it
+    Object.assign(s.body, { x: cx + 0.5, z: cz + 0.5 + 4, yaw: Math.PI }); const evs = (mt as unknown as { events: { type: string }[] }).events; evs.length = 0;
+    run(mt, SIM_DT, { s: { firePressed: true, fire: true } });   // facing away
+    expect(mt.wires.fences[0].t).toBeLessThan(FENCE_LIFE - FENCE_SINK); expect(evs.some((e) => e.type === 'fenceDown')).toBe(false);
+    s.body.yaw = 0; run(mt, 1.2, {}); run(mt, SIM_DT, { s: { firePressed: true, fire: true } });
+    expect(evs.some((e) => e.type === 'fenceDown')).toBe(true);
+    const body = { x: 0, y: 0, z: 0, yaw: 0, vault: null, moving: false, running: false, sneaking: false };
+    expect(f.cells.length).toBe(n); for (const [x, zz] of f.cells) expect(canStand(mt.map, body, x + 0.5, zz + 0.5)).toBe(true);
+    run(mt, FENCE_SINK + 0.1, {}); expect(mt.wires.fences.length).toBe(0);
+  });
   it('o golpe não atravessa a parede de arame', () => {
     const r = fenced(() => []), [cx, cz] = r.cells[0];
     expect(wireBetween(r.map, 0, cx + 0.5, cz - 0.4, cx + 0.5, cz + 1.4)).toBe(true);
