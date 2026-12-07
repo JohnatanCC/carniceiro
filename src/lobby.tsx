@@ -94,7 +94,7 @@ export function RoomScreen({ session, onLeave, ps2 = true }: { session: Session;
               <b className={'side ' + m.side}>{sideLabel(m.side)}{m.side === 'pesadelo' ? ` · ${PES_NAMES[m.kind ?? 'carniceiro'].toUpperCase()}` : ` · ${SON_NAMES[sonDe(r.members, m.id)].toUpperCase()}`}</b>
               <span className="name">{m.name}{m.id === r.host ? ' ♛' : ''}</span>
               <i className={m.ready ? 'ok on' : 'ok'}>✔</i>
-              {host && m.bot && <button className="chip" title="Trocar o pesadelo do bot" onClick={() => session.botKind(m.id)}>⇄</button>}
+              {host && m.bot && <button className="chip" title={m.side === 'pesadelo' ? 'Trocar o pesadelo do bot' : 'Trocar o sonhador do bot'} onClick={() => session.botKind(m.id)}>⇄</button>}
               {host && m.bot && <button className="chip" title="Tirar o bot" onClick={() => session.removeBot(m.id)}>✕</button>}
             </li>
           ))}
@@ -111,7 +111,7 @@ export function RoomScreen({ session, onLeave, ps2 = true }: { session: Session;
               </div>
               <div className="set"><span>FOGO AMIGO</span><button className={r.settings.friendlyFire ? 'chip on' : 'chip'} onClick={() => session.setSettings({ friendlyFire: !r.settings.friendlyFire })}>{r.settings.friendlyFire ? 'LIGADO' : 'DESLIGADO'}</button></div>
               <div className="set"><span>INIMIGOS DA ESCOLA</span><button className={r.settings.enemies ? 'chip on' : 'chip'} onClick={() => session.setSettings({ enemies: !r.settings.enemies })}>{r.settings.enemies ? 'LIGADO' : 'DESLIGADO'}</button></div>
-              <div className="set"><span>BOTS</span><button className="chip" title="Um pesadelo jogado pelo seu computador" onClick={() => session.addBot('pesadelo')}>+ PESADELO</button></div>
+              <div className="set"><span>BOTS</span><button className="chip" title="Um pesadelo jogado pelo seu computador" onClick={() => session.addBot('pesadelo')}>+ PESADELO</button><button className="chip" title="Um sonhador jogado pelo seu computador" onClick={() => session.addBot('sonhador')}>+ SONHADOR</button></div>
               <div className="set"><span>DIFICULDADE</span>{DIFICULDADES.map((d) => <button key={d} className={r.settings.dificuldade === d ? 'chip on' : 'chip'} title={d === 'pesadelo' ? DIF_NOTE : undefined} onClick={() => session.setSettings({ dificuldade: d })}>{DIF_NAMES[d]}</button>)}</div>
             </>
           ) : (

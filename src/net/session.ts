@@ -14,7 +14,7 @@ import { type Input, type GameEvent, noInput } from '../sim/game';
 import type { Side } from '../sim/side';
 import { Predictor } from './predict';
 import { Interp, type Pose } from './interp';
-import { BotPesadelo } from '../sim/bots';
+import { BotPesadelo, BotSonhador } from '../sim/bots';
 
 export type Phase = 'sala' | 'partida' | 'resultado' | 'fim';
 export interface View {
@@ -55,7 +55,7 @@ export class Session {
   /** host only */
   match: Match | null = null;
   /** the players the host's computer plays (host only) */
-  private bots: BotPesadelo[] = [];
+  private bots: (BotPesadelo | BotSonhador)[] = [];
   /** guest only */
   predictor: Predictor | null = null;
   readonly myId: string;
@@ -244,7 +244,7 @@ export class Session {
     this.size = settings.size; this.dificuldade = settings.dificuldade;
     this.match = new Match(this.seed, this.members, { keys: settings.keys, friendlyFire: settings.friendlyFire, enemies: settings.enemies, size: settings.size, dificuldade: settings.dificuldade });
     this.sceneEvents = []; this.netEvents = []; this.steps = 0; this.prev = null;
-    this.bots = this.members.filter((x) => x.bot && x.side === 'pesadelo').map((x) => new BotPesadelo(x.id, Math.random));
+    this.bots = this.members.filter((x) => x.bot).map((x) => (x.side === 'pesadelo' ? new BotPesadelo(x.id, Math.random) : new BotSonhador(x.id, Math.random)));
     this.map = this.match.map;
     this.phase = 'partida';
     this.t.lock?.();
