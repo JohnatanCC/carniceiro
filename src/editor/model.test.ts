@@ -33,7 +33,7 @@ describe('mapa novo', () => {
     expect(cell(m, 0, 0, 0)).toBe('#');
     expect(cell(m, 0, 12, 8)).toBe('D');
     expect(m.grid[0].join('')).not.toMatch(/[LcCkt*]/);
-    expect(m.ramps.length).toBe(3);
+    expect(m.ramps.length).toBe(4);   // noroeste, sudeste, a torre e a do sudoeste
   });
   it('cópia completa da escola é jogável', () => {
     const m = fromSchool('full');
@@ -303,6 +303,6 @@ describe('a escola no editor (projeto 3)', () => {
   });
   it('a borracha não desmancha a escada em espiral', () => {
     const m = fromLayout(ESCOLA, 'Escola');
-    expect(erase(m, 0, 40, 41).ramps.length).toBe(3);
+    expect(erase(m, 0, 40, 41).ramps.length).toBe(4);
   });
 });

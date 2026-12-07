@@ -3,15 +3,23 @@ import { Game, noInput, Input } from './game';
 import { H, idx, surface } from './map';
 import { TWISTED_HP, LAMINA_HP, FLEE_REST, REGEN, KO_TIME, CORNER_TIME, GIVE_UP, type Twisted } from './twisted';
 import { TSTATES, twistedList } from './match';
+import { ESCOLA_VELHA } from './escolaVelha';
 
 let SEED = 1, WHO = 0;
-const mk = () => { const g = new Game(SEED, { skillChecks: false, hands: false }); g.monster.update = () => {}; g.monster.hear = () => {}; return g; };
+/** the old school: a map that stays put while the school itself is redrawn (these test how they behave, not the map) */
+const mk = () => { const g = new Game(SEED, { skillChecks: false, hands: false, layout: ESCOLA_VELHA }); g.monster.update = () => {}; g.monster.hear = () => {}; return g; };
+/** the school itself, for where they sleep */
+const mkEscola = () => new Game(SEED, { skillChecks: false, hands: false });
 const step = (g: Game, secs: number, inp: Partial<Input> = {}) => { for (let t = 0; t < secs - 1e-9; t += 0.05) g.update(0.05, { ...noInput(), ...inp, yaw: inp.yaw ?? g.player.yaw }); };
 /** Puts the player d metres from e on open floor (same level), facing it; the other enemies are knocked out far away. */
-const near = (g: Game, e: Twisted, d: number) => {
+const near = (g: Game, e: Twisted, d: number, offDoor = false) => {
   for (const o of g.twisted.list) if (o !== e) { o.state = 'down'; o.t = -1e9; }
-  for (let a = 0; a < 16; a++) {
-    const ang = (a / 16) * Math.PI * 2, x = e.x + Math.sin(ang) * d, z = e.z + Math.cos(ang) * d;
+  // offDoor: from the side away from her room's doors, so the player does not stand in her way out
+  const lv = Math.round(e.y / H), zone = g.map.zones[g.map.zoneOf[lv][idx(Math.floor(e.x), Math.floor(e.z))]];
+  const toDoor = (a: number) => Math.min(99, ...(zone?.doors ?? []).map((q) => Math.hypot(e.x + Math.sin(a) * d - q.cx - 0.5, e.z + Math.cos(a) * d - q.cz - 0.5)));
+  const order = [...Array(16).keys()].map((a) => (a / 16) * Math.PI * 2).sort((p, q) => (offDoor ? toDoor(q) - toDoor(p) : 0));
+  for (const ang of order) {
+    const x = e.x + Math.sin(ang) * d, z = e.z + Math.cos(ang) * d;
     let ok = true; for (let k = 0; k <= 10; k++) { const f = k / 10; if (surface(g.map, e.x + (x - e.x) * f, e.z + (z - e.z) * f, e.y) === null) ok = false; }
     if (ok && g.nav.los({ x, y: e.y, z }, e)) { g.player.x = x; g.player.z = z; g.player.y = e.y; g.player.yaw = Math.atan2(x - e.x, z - e.z); return; }
   }
@@ -21,7 +29,7 @@ const dist = (g: Game, e: Twisted) => Math.hypot(g.player.x - e.x, g.player.z - 
 
 describe('Retorcido: onde dorme', () => {
   it('8 no total, 4 por andar, cada um numa sala diferente, longe das portas e do início', () => {
-    const g = mk(), l = g.twisted.list;
+    const g = mkEscola(), l = g.twisted.list;
     expect(l.length).toBe(8);
     for (const lv of [0, 1]) expect(l.filter((e) => Math.round(e.y / H) === lv).length).toBe(4);
     const rooms = l.map((e) => g.map.zoneOf[Math.round(e.y / H)][idx(Math.floor(e.x), Math.floor(e.z))]);
@@ -201,7 +209,7 @@ describe('Lâmina Mortal', () => {
     g.twisted.hurt(e, 24); expect(e.state).toBe('recoil');
   });
   it('com metade da vida ou menos, sai correndo para longe do jogador', () => {
-    const g = mk(), e = lam(g); near(g, e, 3); e.state = 'chase';
+    const g = mk(), e = lam(g); near(g, e, 3, true); e.state = 'chase';
     g.twisted.hurt(e, 24); g.twisted.hurt(e, 24);
     expect(e.hp).toBe(LAMINA_HP - 48); expect(e.state).toBe('flee'); expect(g.events.some((v) => v.type === 'twistedFlee')).toBe(true);
     const d0 = dist(g, e); step(g, 2, {});
@@ -209,7 +217,7 @@ describe('Lâmina Mortal', () => {
     expect(g.player.hp).toBe(4);
   });
   it('fugindo, outro tiro não a faz parar', () => {
-    const g = mk(), e = lam(g); near(g, e, 3); e.state = 'chase';
+    const g = mk(), e = lam(g); near(g, e, 3, true); e.state = 'chase';
     g.twisted.hurt(e, 48); step(g, 0.5, {}); g.twisted.hurt(e, 8);
     expect(e.state).toBe('flee'); const d0 = dist(g, e); step(g, 1, {}); expect(dist(g, e)).toBeGreaterThan(d0 + 1.5);
   });
