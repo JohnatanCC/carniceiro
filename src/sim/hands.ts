@@ -129,7 +129,7 @@ export class Hands {
       if (p && d < GRAB_R && p.moving && !p.sneaking && !p.vault && p.held <= 0 && g.playing()) {
         g.hold(p.id, p.running ? HOLD_RUN : HOLD);
         h.state = 'grab'; h.t = 0; h.goneFor = REGROW_TIME; h.moveAfter = true; h.who = p.id;
-        g.emit('handGrab', pos); g.noise(p.x, p.z, p.y, NOISE_R, 'hand');
+        g.emit('handGrab', { ...pos, kind: p.id }); g.noise(p.x, p.z, p.y, NOISE_R, 'hand');
       }
     }
   }

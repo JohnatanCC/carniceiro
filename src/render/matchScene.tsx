@@ -7,7 +7,11 @@ import type { AudioEngine } from '../audio';
 import { MAX_HP, noInput, type GameEvent, type Action } from '../sim/game';
 import { SON_HP, LOCKER_FOG } from '../sim/mrules';
 import { H } from '../sim/map';
-import type { PowerSnap } from '../sim/match';
+import { twistedList, handList, type PowerSnap } from '../sim/match';
+import type { Twisted } from '../sim/twisted';
+import type { Hand } from '../sim/hands';
+import { HandsView } from './hands';
+import { TwistedView } from './twisted';
 import { makeTextures } from './textures';
 import { buildWorld } from './world';
 import { Dynamic, type GameLike } from './objects';
@@ -32,6 +36,8 @@ interface Rig {
   marks: MatchMarks; gun: ShotgunView; nav: Nav; look: { yaw: number; pitch: number }; time: number;
   /** a black veil before the eyes: the locker view darkens the world, a teleport fades out and in */
   shade: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; fade: number; power: PowerSnap | null;
+  /** the school's enemies, drawn from the world's lists (made when the first list arrives) */
+  foes: { tex: ReturnType<typeof makeTextures>; tl: Twisted[]; hl: Hand[]; tw: TwistedView | null; hv: HandsView | null; viewer: { x: number; y: number; z: number } };
 }
 const _dir = new THREE.Vector3();
 
@@ -75,12 +81,15 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     };
     controls.yaw = session.view().me.yaw; controls.pitch = 0;
     void audio.init(); audio.resume();
-    rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, gun, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0, shade, fade: 0, power: null };
+    rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, gun, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0, shade, fade: 0, power: null, foes: { tex, tl: [], hl: [], tw: null, hv: null, viewer: { x: 0, y: 0, z: 0 } } };
     Object.assign(window, { __net: session, __controls: controls }); // for checking by hand in the console, like __dbg
     return () => {
       scene.remove(world.group, dyn.group, marks.group, camera, hemi, people); camera.remove(spot, spot.target, near, gun.group, shade); shade.geometry.dispose(); shade.material.dispose();
       for (const o of others.values()) { o.mv?.dispose(); o.tag.material.map?.dispose(); o.tag.material.dispose(); o.group.traverse((x) => { if (x instanceof THREE.Mesh && x.geometry === geo) (x.material as THREE.Material).dispose(); }); }
       geo.dispose(); world.dispose(); dyn.dispose(); marks.dispose(); gun.dispose(); Object.values(tex).forEach((t) => t.dispose());
+      const f = rig.current?.foes;
+      if (f?.tw) { scene.remove(f.tw.group); f.tw.dispose(); }
+      if (f?.hv) { scene.remove(f.hv.group); f.hv.dispose(); }
       audio.stopAllLoops(); audio.terror(null); rig.current = null;
     };
   }, [session, scene, camera, controls, audio]);
@@ -173,6 +182,16 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         case 'reloadStart': if (mineE(e)) audio.play('gun_open', null, 0.8); break;
         case 'reloaded': if (mineE(e)) audio.play('gun_close', null, 0.9); break;
         case 'dryFire': if (mineE(e)) audio.play('dry_fire', null, 0.8); break;
+        case 'handScratch': audio.play('hand_scratch', pos(e, 0.6), 0.7, rnd(0.85, 1.15)); break;
+        case 'handEmerge': audio.play('hand_scratch', pos(e, 0.6), 0.9, rnd(0.6, 0.75)); break;
+        case 'handGrab': if (mineE(e)) { audio.play('hand_grab', null, 1.2, rnd(0.9, 1.05)); r.cam.shake(0.7); } else audio.play('hand_grab', pos(e, 0.6), 1.0); break;
+        case 'handRetract': audio.play('hand_scratch', pos(e, 0.6), 0.8, 1.6); break;
+        case 'twistedWake': audio.play('scream2', pos(e, 0.8), 0.9, rnd(0.6, 0.7)); break;
+        case 'twistedRise': audio.play('growl', pos(e, 0.8), 0.9, 1.3); break;
+        case 'twistedLunge': audio.play('roar2', pos(e, 1.2), 0.9, rnd(1.35, 1.5)); break;
+        case 'twistedHurt': audio.play('roar1', pos(e, 1.2), 1.0, rnd(1.4, 1.6)); break;
+        case 'twistedDown': audio.play('scream3', pos(e, 0.5), 1.0, rnd(0.6, 0.7)); break;
+        case 'tstep': audio.play('mstep', pos(e, 0.2), 0.3, rnd(1.3, 1.5)); break;
         case 'teleportOut': audio.play('growl', mineE(e) ? null : pos(e, 1.8), 1.0); break;
         case 'lockerShake': audio.play('locker_shake', pos(e), 0.9); break;
         case 'lockStruggle': audio.play('lock_struggle', pos(e), 1.0); break;
@@ -190,6 +209,22 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     }
     if (act?.kind === 'heal' || act?.kind === 'revive') audio.loop('heal', 'heal', null, 0.5); else audio.stopLoop('heal', 0.15);
     r.marks.update(v, mySide, r.time);
+    // the school's enemies: the host's lists, eased toward each new snap (a guest gets them 20 times a second)
+    const fo = r.foes;
+    if (v.world) {
+      const tl = twistedList(v.world), hl = handList(v.world), k = 1 - Math.exp(-dt * 14);
+      if (!fo.tw && tl.length) { fo.tl = tl; fo.tw = new TwistedView(fo.tl, { grime: fo.tex.concrete, blood: fo.tex.blood }); scene.add(fo.tw.group); }
+      if (!fo.hv && hl.length) { fo.hl = hl; fo.hv = new HandsView({ hands: { list: fo.hl }, player: fo.viewer }, fo.tex.smoke); scene.add(fo.hv.group); }
+      tl.forEach((n, i) => {
+        const o = fo.tl[i]; if (!o) return;
+        const far = Math.hypot(n.x - o.x, n.z - o.z) > 3 || Math.abs(n.y - o.y) > 1;
+        const yaw = o.yaw + Math.atan2(Math.sin(n.yaw - o.yaw), Math.cos(n.yaw - o.yaw)) * (far ? 1 : k);
+        Object.assign(o, { x: far ? n.x : o.x + (n.x - o.x) * k, y: far ? n.y : o.y + (n.y - o.y) * k, z: far ? n.z : o.z + (n.z - o.z) * k, yaw, state: n.state, t: n.t, hp: n.hp });
+      });
+      hl.forEach((n, i) => { const o = fo.hl[i]; if (o) Object.assign(o, { spot: n.spot, state: n.state, t: n.t }); });
+    }
+    Object.assign(fo.viewer, { x: camera.position.x, y: camera.position.y - 1.5, z: camera.position.z });
+    fo.tw?.update(dt, fo.viewer); fo.hv?.update(dt);
     r.marks.lockers(viewing ? lockerMarks(session.map!.lockers, v.players, v.world, input.aim) : null, r.time);
     r.fade = r.power?.mode === 'teleporte' ? Math.min(1, r.fade + dt / 0.9) : Math.max(0, r.fade - dt / 0.5);
     r.shade.material.opacity = Math.max(viewing ? 0.6 : 0, r.fade);
@@ -217,7 +252,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     if (alive) {
       const vault = me.vault ? Math.min(1, me.vault.t / me.vault.dur) : null;
       const hp = s ? (s.hp / SON_HP) * MAX_HP : MAX_HP;
-      const c = r.cam.update(dt, { x: me.x, y: me.y, z: me.z, yaw: controls.yaw, pitch: controls.pitch, moving: me.moving, running: me.running, sneaking: me.sneaking, vault, held: false, dead: false, hp, maxHp: MAX_HP, tension: 0 });
+      const c = r.cam.update(dt, { x: me.x, y: me.y, z: me.z, yaw: controls.yaw, pitch: controls.pitch, moving: me.moving, running: me.running, sneaking: me.sneaking, vault, held: !!s?.held, dead: false, hp, maxHp: MAX_HP, tension: 0 });
       camera.rotation.order = 'YXZ';
       camera.rotation.set(controls.pitch + c.pitch, controls.yaw + c.yaw, c.roll);
       camera.position.set(c.x, c.y, c.z);
