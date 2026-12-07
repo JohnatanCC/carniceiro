@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './styles.css';
 import { loadTextures } from './render/textures';
+import { SON_KINDS, type SonKind } from './sim/sonhadores';
 
 const Vitrine = lazy(() => import('./vitrine'));
 const VitrineObjetos = lazy(() => import('./vitrineObjetos'));
@@ -10,8 +11,9 @@ const VitrineMao = lazy(() => import('./vitrineMao'));
 const VitrineRetorcido = lazy(() => import('./vitrineRetorcido'));
 const VitrineZelador = lazy(() => import('./vitrineZelador'));
 const VitrineTexturas = lazy(() => import('./vitrineTexturas'));
+const VitrineSonhador = lazy(() => import('./vitrineSonhador'));
 const showcase = new URLSearchParams(location.search).get('vitrine');
-const page = showcase === 'objetos' ? <VitrineObjetos /> : showcase === 'mao' ? <VitrineMao /> : showcase === 'retorcido' ? <VitrineRetorcido /> : showcase === 'zelador' ? <VitrineZelador /> : showcase === 'texturas' ? <VitrineTexturas /> : showcase !== null ? <Vitrine /> : null;
+const page = showcase === 'objetos' ? <VitrineObjetos /> : showcase === 'mao' ? <VitrineMao /> : showcase === 'retorcido' ? <VitrineRetorcido /> : showcase === 'zelador' ? <VitrineZelador /> : showcase === 'texturas' ? <VitrineTexturas /> : SON_KINDS.includes(showcase as SonKind) ? <VitrineSonhador quem={showcase as SonKind} /> : showcase !== null ? <Vitrine /> : null;
 
 // the texture PNGs load once, before anything that draws the school
 const root = createRoot(document.getElementById('root')!);

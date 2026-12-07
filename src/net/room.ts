@@ -1,3 +1,4 @@
+import { SON_KINDS, sonDe, type SonKind } from '../sim/sonhadores';
 import { MAX_PESADELOS, MAX_SONHADORES, type Side } from '../sim/side';
 import { PES_KINDS, type PesKind } from '../sim/zelador';
 
@@ -7,7 +8,7 @@ import { PES_KINDS, type PesKind } from '../sim/zelador';
  */
 export type MapSize = 'dinamico' | 'pequeno' | 'medio' | 'grande';
 export type Keys = 'dinamico' | number;
-export interface Member { id: string; name: string; side: Side; ready: boolean; /** which nightmare, when on that side (absent: the Carniceiro) */ kind?: PesKind }
+export interface Member { id: string; name: string; side: Side; ready: boolean; /** which nightmare, when on that side (absent: the Carniceiro) */ kind?: PesKind; /** which dreamer, when on that side (absent: by the seat: sonhadores.ts) */ son?: SonKind }
 export interface Settings {
   size: MapSize; keys: Keys; friendlyFire: boolean;
   /** the school's enemies (A Mão, the Retorcidos) in the match */
@@ -37,10 +38,14 @@ export function toggleSide(s: RoomState, id: string): RoomState | string {
   if (to === 'sonhador' && count(s, 'sonhador') >= MAX_SONHADORES) return 'Já há 4 sonhadores';
   return unready({ ...s, members: s.members.map((x) => (x.id === id ? { ...x, side: to } : x)) });
 }
-/** A nightmare picks the next kind of nightmare (a dreamer has none to pick). */
+/** A nightmare picks the next kind of nightmare; a dreamer, the next dreamer. */
 export function toggleKind(s: RoomState, id: string): RoomState {
   const m = s.members.find((x) => x.id === id);
-  if (!m || m.side !== 'pesadelo') return s;
+  if (!m) return s;
+  if (m.side === 'sonhador') {
+    const son = SON_KINDS[(SON_KINDS.indexOf(sonDe(s.members, id)) + 1) % SON_KINDS.length];
+    return unready({ ...s, members: s.members.map((x) => (x.id === id ? { ...x, son } : x)) });
+  }
   const kind = PES_KINDS[(PES_KINDS.indexOf(m.kind ?? 'carniceiro') + 1) % PES_KINDS.length];
   return unready({ ...s, members: s.members.map((x) => (x.id === id ? { ...x, kind } : x)) });
 }

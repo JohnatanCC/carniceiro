@@ -17,7 +17,9 @@ import {
   SHOT_STUN, SHOT_STUN_RANGE, SCRATCH_GAP, SCRATCH_LIFE, KEY_DEPOSIT, EXIT_WINDOW, ESCAPE_RANGE, WIN_KILLS,
   HIDE_TIME, EXPOSE_TIME, LOCK_TIME, TELEPORT_TIME, POWER_CD, STEALTH_TIME, LOCKER_EXIT, LOCK_DELAY, OPEN_TIME, KILL_TIME, KILL_HITS,
 } from './mrules';
-import { RADIUS, SP_RUN, VAULT_FAST, startVault } from './body';
+import { RADIUS, SP_RUN, startVault } from './body';
+import { type SonKind, sonDe, DENIS_SALTO, EMY_RECARGA, DOUGLAS_EXTRA, DOUGLAS_BUSCA } from './sonhadores';
+import { MEDKIT_CHARGES } from './rules';
 import { SEARCH_TIME } from './game';
 import { Hands } from './hands';
 import { TwistedPack, TKINDS, maxHp, type Twisted, type TState } from './twisted';
@@ -53,7 +55,7 @@ export interface MPlayer {
   son?: SonState; pes?: PesState;
 }
 /** What changes how a body moves this step. */
-export interface Mods { speedMul: number; frozen: boolean; side: Side; /** a lunge: straight ahead whatever the keys */ forward?: boolean }
+export interface Mods { speedMul: number; frozen: boolean; side: Side; /** a lunge: straight ahead whatever the keys */ forward?: boolean; /** how long a vault takes, against the usual (Denis: less) */ vaultMul?: number }
 const FREE: Mods = { speedMul: 1, frozen: false, side: 'sonhador' };
 export interface Dropped { id: number; x: number; y: number; z: number; n: number }
 export interface MatchOpts {
@@ -72,6 +74,7 @@ export interface Alert { x: number; y: number; z: number; t: number }
 export interface Scratch { x: number; y: number; z: number; yaw: number; t: number }
 /** a dreamer's state as everyone sees it */
 export interface SonSnap {
+  /** who: their model, their perk */ quem: SonKind; /** Emy: seconds until silent again */ quiet: number;
   hp: number; chances: number; life: SonState['life']; respawn: number; keys: number; medkit: number;
   loaded: number; reserve: number; reloading: number; action: MAction | null; skill: SonState['skill']; aura: boolean;
   corpse: SonState['corpse'];
@@ -87,7 +90,7 @@ const powerSnap = (w: Power): PowerSnap => ({ mode: w.mode, locker: w.locker, t:
 export interface SnapPlayer {
   id: string; side: Side; x: number; y: number; z: number; yaw: number; moving: boolean; running: boolean; sneaking: boolean; vault: Vault | null; ack: number;
   /** how the body moves now (the guest's prediction uses it) */
-  speedMul: number; frozen: boolean; forward: boolean;
+  speedMul: number; frozen: boolean; forward: boolean; /** Denis vaults faster (absent: 1) */ vaultMul?: number;
   son?: SonSnap; pes?: { /** which nightmare (absent: the Carniceiro) */ kind?: PesKind; attack: PesState['attack']; stun: number; breaking: boolean; power: PowerSnap; /** the Zelador's blade and charges */ wire?: WireState };
   /** the text for what this player looks at */
   prompt: string | null;
@@ -168,7 +171,7 @@ export function stepPlayer(m: GameMap, b: Body, i: Input, mods: Mods = FREE): vo
   // a dreamer vaults with E (fast when running); a nightmare with Space, slowly
   if (b.vault || !(pes ? i.skillPressed : i.interactPressed)) return;
   const w = windowAhead(m, b);
-  if (w) vaultWindow(m, b, w, pes ? false : i.run, pes ? PES_VAULT : undefined);
+  if (w) vaultWindow(m, b, w, pes ? false : i.run, pes ? PES_VAULT : undefined, mods.vaultMul ?? 1);
 }
 /** How this player's body moves this step. */
 export function modsOf(p: MPlayer): Mods {
@@ -179,7 +182,7 @@ export function modsOf(p: MPlayer): Mods {
     return { side: 'pesadelo', frozen: busy, speedMul: base * (lunge ? LUNGE_MUL : 1), forward: lunge };
   }
   const s = p.son!;
-  return { side: 'sonhador', frozen: s.life !== 'vivo' || !!s.hide || s.caught || s.held > 0, speedMul: (s.boost > 0 ? BOOST_MUL : 1) * (s.slow > 0 ? WIRE_SLOW : 1) };
+  return { side: 'sonhador', frozen: s.life !== 'vivo' || !!s.hide || s.caught || s.held > 0, speedMul: (s.boost > 0 ? BOOST_MUL : 1) * (s.slow > 0 ? WIRE_SLOW : 1), vaultMul: s.quem === 'denis' ? DENIS_SALTO : 1 };
 }
 
 const held = (i: Input): Input => ({ ...i, interactPressed: false, skillPressed: false, firePressed: false, reloadPressed: false });
@@ -231,7 +234,7 @@ export class Match implements Arena {
   /** the Zelador's wire: trail, bursts and fences */
   wires: Wires;
   onShot: Arena['onShot'] = null;
-  constructor(seed: number, members: { id: string; side: Side; /** which nightmare (the Carniceiro unless said) */ kind?: PesKind }[], opts: MatchOpts = {}) {
+  constructor(seed: number, members: { id: string; side: Side; /** which nightmare (the Carniceiro unless said) */ kind?: PesKind; /** which dreamer (by the seat when not said) */ son?: SonKind }[], opts: MatchOpts = {}) {
     this.size = opts.size ?? 'grande';
     this.map = buildMap(seed, opts.layout, { keys: opts.keys ?? 3, locks: true, secondExit: true, size: this.size });
     this.nav = new Nav(this.map); this.R = rng(seed * 31 + 7); this.wires = new Wires(this.map);
@@ -244,7 +247,11 @@ export class Match implements Arena {
         const body: Body = { x: s.x, y: s.y, z: s.z, yaw: this.map.spawn.yaw, vault: null, moving: false, running: false, sneaking: false };
         const none: Input = { ...noInput(), yaw: body.yaw };
         const p: MPlayer = { id: x.id, side, body, ack: 0, queue: [], qseq: 0, owed: 0, last: none, aux: { focus: null, walk: 0, glassCd: 0, wireCd: 0, pause: 0, skillTimer: 0 } };
-        if (side === 'sonhador') p.son = { hp: SON_HP, chances: CHANCES, life: 'vivo', respawn: 0, corpse: null, inv: { keys: 0, locks: 0, medkit: 0, gun: newGun() }, boost: 0, invuln: 0, action: null, skill: null, aura: false, hide: null, caught: false, held: 0, slow: 0 };
+        if (side === 'sonhador') {
+          const quem = sonDe(members, x.id), gun = newGun();
+          if (quem === 'douglas') gun.reserve += DOUGLAS_EXTRA;
+          p.son = { quem, quiet: 0, hp: SON_HP, chances: CHANCES, life: 'vivo', respawn: 0, corpse: null, inv: { keys: 0, locks: 0, medkit: quem === 'bianca' ? MEDKIT_CHARGES : 0, gun }, boost: 0, invuln: 0, action: null, skill: null, aura: false, hide: null, caught: false, held: 0, slow: 0 };
+        }
         else p.pes = { kind: x.kind ?? 'carniceiro', ...(x.kind === 'zelador' ? { wire: newWireState() } : {}), attack: 'pronto', t: 0, stun: 0, pause: 0, breaking: null, power: { mode: 'livre', locker: -1, t: 0, cooldown: 0, stealth: 0, victim: null } };
         this.players.set(x.id, p);
       });
@@ -587,15 +594,33 @@ export class Match implements Arena {
     s.inv.keys = 0;
   }
   private cancel(p: MPlayer) { if (p.son) { p.son.action = null; p.son.skill = null; } }
+  /** Emy's silence, spent on a noise it covers: true (and then 20 s until it is back) when it is there to spend. */
+  private silent(p: MPlayer): boolean {
+    const s = p.son; if (!s || s.quem !== 'emy' || s.quiet > 0) return false;
+    s.quiet = EMY_RECARGA; return true;
+  }
+  /** A dreamer's vault just started: heard (and, running, an alert) unless Emy's silence covers it. */
+  private vaulted(p: MPlayer) {
+    const b = p.body, loud = !!b.vault?.fast;
+    if (loud && this.silent(p)) { this.emit('vault', { x: b.x, y: b.y, z: b.z, kind: 'silencio' }); return; }
+    this.emit('vault', { x: b.x, y: b.y, z: b.z }); if (loud) this.alert(b.x, b.y, b.z);
+  }
+  /** A dreamer finished searching a container: its loot, a shell (Douglas: 1 to 3), and the sound. */
+  searched(id: string, cid: number) {
+    const p = this.players.get(id), s = p?.son, c = this.map.containers[cid]; if (!p || !s || !c) return;
+    const got = searchContainer(c, s.inv);
+    if (s.quem === 'douglas') s.inv.gun.reserve += this.R.int(DOUGLAS_BUSCA);
+    this.emit('pickup', { kind: got, id: c.id, x: p.body.x, y: p.body.y, z: p.body.z });
+  }
   /** After a living dreamer's body moved: glass underfoot, scratches when running, a fast vault just started. */
   private dreamerMoved(p: MPlayer, i: Input, moved: number, wasVault: boolean) {
     const b = p.body, a = p.aux;
     a.glassCd = Math.max(0, a.glassCd - SIM_DT); a.wireCd = Math.max(0, a.wireCd - SIM_DT);
-    if (!wasVault && b.vault && b.vault.dur === VAULT_FAST) { this.cancel(p); this.emit('vault', { x: b.x, y: b.y, z: b.z }); this.alert(b.x, b.y, b.z); }
-    else if (!wasVault && b.vault) { this.cancel(p); this.emit('vault', { x: b.x, y: b.y, z: b.z }); }
+    p.son!.quiet = Math.max(0, p.son!.quiet - SIM_DT);
+    if (!wasVault && b.vault) { this.cancel(p); this.vaulted(p); }
     if (!b.moving || b.vault) return;
     const cell = idx(Math.floor(b.x), Math.floor(b.z));
-    if (!i.sneak && a.glassCd <= 0 && this.map.glass[levelOf(b.y)][cell] && !this.map.ramp[cell]) { a.glassCd = 1.2; this.emit('glass', { x: b.x, y: b.y, z: b.z }); this.alert(b.x, b.y, b.z, 28); }
+    if (!i.sneak && a.glassCd <= 0 && this.map.glass[levelOf(b.y)][cell] && !this.map.ramp[cell]) { a.glassCd = 1.2; if (!this.silent(p)) { this.emit('glass', { x: b.x, y: b.y, z: b.z }); this.alert(b.x, b.y, b.z, 28); } }
     // the Zelador's wire: as the glass, but it also catches at the legs
     if (!i.sneak && a.wireCd <= 0 && this.wires.at(levelOf(b.y), Math.floor(b.x), Math.floor(b.z))) { a.wireCd = WIRE_GAP; p.son!.slow = WIRE_SLOW_TIME; this.emit('wire', { x: b.x, y: b.y, z: b.z, kind: p.id }); this.alert(b.x, b.y, b.z, WIRE_NOISE); }
     if (!b.running) return;
@@ -657,7 +682,7 @@ export class Match implements Arena {
         const pl = m.pallets[f.id as number];
         if (pl.state === 'up') { this.cancel(p); this.dropPallet(pl); const mid = this.palletMid(pl); this.alert(mid.x, mid.y, mid.z); return; }
         const t = palletVaultTarget(pl, b);
-        if (startVault(m, b, t.x, t.z, i.run)) { this.cancel(p); this.emit('vault', { x: b.x, y: b.y, z: b.z }); if (i.run) this.alert(b.x, b.y, b.z); }
+        if (startVault(m, b, t.x, t.z, i.run, undefined, modsOf(p).vaultMul)) { this.cancel(p); this.vaulted(p); }
         return;
       }
       if (f.type === 'container') { const c = m.containers[f.id as number]; if (c.searched && c.loot === 'medkit') { if (takeMedkit(c, s.inv)) this.emit('pickup', { kind: 'medkit', id: c.id }); return; } }
@@ -686,8 +711,7 @@ export class Match implements Arena {
     if (act.kind === 'search') {
       if (a.pause <= 0) act.progress += SIM_DT / SEARCH_TIME;
       if (act.progress >= 1) {
-        const c = m.containers[act.target as number], got = searchContainer(c, s.inv);
-        this.cancel(p); this.emit('pickup', { kind: got, id: c.id, x: b.x, y: b.y, z: b.z });
+        this.cancel(p); this.searched(p.id, act.target as number);
         return;
       }
     } else if (act.kind === 'lock') {
@@ -863,8 +887,8 @@ export class Match implements Arena {
     const b = p.body, mods = modsOf(p), s = p.son, g = s?.inv.gun;
     return {
       id: p.id, side: p.side, x: b.x, y: b.y, z: b.z, yaw: b.yaw, moving: b.moving, running: b.running, sneaking: b.sneaking, vault: b.vault && { ...b.vault }, ack: p.ack,
-      speedMul: mods.speedMul, frozen: mods.frozen, forward: !!mods.forward, prompt: this.promptOf(p.id),
-      ...(s && g ? { son: { hp: s.hp, chances: s.chances, life: s.life, respawn: s.respawn, keys: s.inv.keys, medkit: s.inv.medkit, loaded: g.loaded, reserve: g.reserve, reloading: g.reloading, action: s.action && { ...s.action }, skill: s.skill && { ...s.skill }, aura: s.aura, corpse: s.corpse && { ...s.corpse }, hide: s.hide && { mode: s.hide.mode, locker: s.hide.locker, exposed: s.hide.hidden >= EXPOSE_TIME }, caught: s.caught, held: r2(s.held) } } : {}),
+      speedMul: mods.speedMul, frozen: mods.frozen, forward: !!mods.forward, vaultMul: mods.vaultMul ?? 1, prompt: this.promptOf(p.id),
+      ...(s && g ? { son: { quem: s.quem, quiet: r2(s.quiet), hp: s.hp, chances: s.chances, life: s.life, respawn: s.respawn, keys: s.inv.keys, medkit: s.inv.medkit, loaded: g.loaded, reserve: g.reserve, reloading: g.reloading, action: s.action && { ...s.action }, skill: s.skill && { ...s.skill }, aura: s.aura, corpse: s.corpse && { ...s.corpse }, hide: s.hide && { mode: s.hide.mode, locker: s.hide.locker, exposed: s.hide.hidden >= EXPOSE_TIME }, caught: s.caught, held: r2(s.held) } } : {}),
       ...(p.pes ? { pes: { kind: p.pes.kind, ...(p.pes.wire ? { wire: { down: p.pes.wire.down, charges: p.pes.wire.charges, gap: r2(p.pes.wire.gap), recharge: r2(p.pes.wire.recharge) } } : {}), attack: p.pes.attack, stun: p.pes.stun, breaking: !!p.pes.breaking, power: powerSnap(p.pes.power) } } : {}),
     };
   }

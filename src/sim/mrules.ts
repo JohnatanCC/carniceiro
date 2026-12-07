@@ -1,3 +1,4 @@
+import type { SonKind } from './sonhadores';
 import type { Inventory, Skill } from './rules';
 import type { PesKind, WireState } from './zelador';
 
@@ -34,6 +35,10 @@ export type Life = 'vivo' | 'morto' | 'fugiu' | 'fora' | 'saiu';
 /** something a dreamer does holding a key: the target is a container id, a player id or a door index */
 export interface MAction { kind: 'search' | 'heal' | 'deposit' | 'revive' | 'lock'; target: string | number; progress: number }
 export interface SonState {
+  /** who this dreamer is (sonhadores.ts) */
+  quem: SonKind;
+  /** Emy: seconds until her vaults and the glass are silent again */
+  quiet: number;
   hp: number; chances: number; life: Life;
   /** seconds left to respawn while 'morto' */
   respawn: number;

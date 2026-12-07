@@ -47,6 +47,7 @@ export function Hud({ game }: { game: Game }) {
         <div><b>{p.keys}/{KEYS_NEEDED}</b> chaves</div>
         <div><b>{p.locks}</b> trancas</div>
         <div><b>{p.medkit > 0 ? `${p.medkit}/4` : '—'}</b> kit médico</div>
+        {game.sonhador === 'emy' && <div><b>{game.emyRecarga > 0 ? `${Math.ceil(game.emyRecarga)} s` : 'pronto'}</b> silêncio</div>}
       </div>
     </div>
   );

@@ -111,6 +111,7 @@ export function SonhadorHud({ session, skill }: { session: Session; skill: { cur
             <div><b>{s.medkit > 0 ? `${s.medkit}/${MEDKIT_CHARGES}` : '—'}</b></div>
           </div>
           <div className="slot"><span className="k">CHAVES</span><div><b>{s.keys}</b></div></div>
+          {s.quem === 'emy' && <div className={'slot' + (s.quiet > 0 ? ' empty' : '')}><span className="k">SILÊNCIO</span><div><b>{s.quiet > 0 ? `${Math.ceil(s.quiet)} s` : 'pronto'}</b></div></div>}
         </div>
       )}
     </div>

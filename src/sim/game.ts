@@ -10,6 +10,8 @@ import {
 } from './rules';
 import { Monster } from './monster';
 import { type Dificuldade, apagarLuzes, GOLPE, PESADELO_GOLPE } from './dificuldade';
+import { type SonKind, DENIS_SALTO, EMY_RECARGA, DOUGLAS_EXTRA, DOUGLAS_BUSCA } from './sonhadores';
+import { MEDKIT_CHARGES } from './rules';
 import { Hands } from './hands';
 import { TwistedPack } from './twisted';
 import type { Arena, Target } from './arena';
@@ -42,6 +44,8 @@ export interface GameOpts {
   layout?: LayoutDef;
   /** normal when absent; the Pesadelo: dificuldade.ts */
   dificuldade?: Dificuldade;
+  /** who the player is (Denis when absent): sonhadores.ts */
+  sonhador?: SonKind;
 }
 export { BARRELS, START_SHELLS, RELOAD_TIME, FIRE_GAP, SHOT_NOISE, SHOT_CONE, SHOT_RANGE, SHOT_NEAR, DMG_NEAR, DMG_FAR } from './rules';
 export { RADIUS };
@@ -53,6 +57,8 @@ export class Game implements Arena {
   /** which nightmare hunts; the Zelador's wire (none ever with the Carniceiro); seconds the player is still slowed by it */
   kind: PesKind; wires: Wires; slow = 0; private wireCd = 0;
   dificuldade: Dificuldade;
+  /** who the player is, and (Emy) the seconds until her vaults and the glass are silent again */
+  sonhador: SonKind; emyRecarga = 0;
   /** what a blow of the nightmare takes (bars): 2, or all 4 in the Pesadelo */
   get golpe() { return this.dificuldade === 'pesadelo' ? PESADELO_GOLPE : GOLPE; }
   map: GameMap; nav: Nav; R: Rng; player: Player; monster: Monster; hands: Hands; twisted: TwistedPack;
@@ -64,14 +70,16 @@ export class Game implements Arena {
   message: { text: string; t: number } | null = null;
   /** the flashlight in the last input (A Mão backs off from it) */
   private light = false;
-  private stepAcc = 0; private glassCd = 0; private skillTimer = 0; private actionPause = 0; private opts: Required<Omit<GameOpts, 'layout' | 'pesadelo' | 'dificuldade'>>;
+  private stepAcc = 0; private glassCd = 0; private skillTimer = 0; private actionPause = 0; private opts: Required<Omit<GameOpts, 'layout' | 'pesadelo' | 'dificuldade' | 'sonhador'>>;
 
   constructor(seed = 1, opts: GameOpts = {}) {
     this.opts = { skillChecks: opts.skillChecks ?? true, hands: opts.hands ?? true, twisted: opts.twisted ?? true };
     this.map = buildMap(seed, opts.layout); this.nav = new Nav(this.map); this.R = rng(seed * 7919 + 13);
-    this.kind = opts.pesadelo ?? 'carniceiro'; this.dificuldade = opts.dificuldade ?? 'normal'; if (this.dificuldade === 'pesadelo') apagarLuzes(this.map.lamps); this.wires = new Wires(this.map);
+    this.kind = opts.pesadelo ?? 'carniceiro'; this.dificuldade = opts.dificuldade ?? 'normal'; this.sonhador = opts.sonhador ?? 'denis'; if (this.dificuldade === 'pesadelo') apagarLuzes(this.map.lamps); this.wires = new Wires(this.map);
     const s = this.map.spawn;
     this.player = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, hp: MAX_HP, keys: 0, locks: 0, medkit: 0, action: null, vault: null, boost: 0, invuln: 0, moving: false, sneaking: false, running: false, held: 0 };
+    if (this.sonhador === 'bianca') this.player.medkit = MEDKIT_CHARGES;
+    if (this.sonhador === 'douglas') this.gun.reserve += DOUGLAS_EXTRA;
     this.monster = new Monster(this);
     this.hands = new Hands(this, rng(seed * 104729 + 71));
     if (!this.opts.hands) this.hands.list = [];
@@ -105,7 +113,7 @@ export class Game implements Arena {
 
   private updatePlayer(dt: number, input: Input) {
     const p = this.player;
-    p.boost = Math.max(0, p.boost - dt); p.invuln = Math.max(0, p.invuln - dt); this.glassCd = Math.max(0, this.glassCd - dt);
+    p.boost = Math.max(0, p.boost - dt); p.invuln = Math.max(0, p.invuln - dt); this.glassCd = Math.max(0, this.glassCd - dt); this.emyRecarga = Math.max(0, this.emyRecarga - dt);
     this.slow = Math.max(0, this.slow - dt); this.wireCd = Math.max(0, this.wireCd - dt);
     p.yaw = input.yaw;
     if (p.held > 0) {
@@ -125,7 +133,7 @@ export class Game implements Arena {
       }
       const lvl = levelOf(p.y);
       if (!input.sneak && this.glassCd <= 0 && this.map.glass[lvl][idx(Math.floor(p.x), Math.floor(p.z))] && !this.map.ramp[idx(Math.floor(p.x), Math.floor(p.z))]) {
-        this.glassCd = 1.2; this.emit('glass', { x: p.x, y: p.y, z: p.z }); this.noise(p.x, p.z, p.y, 28, 'glass');
+        this.glassCd = 1.2; if (!this.silent()) { this.emit('glass', { x: p.x, y: p.y, z: p.z }); this.noise(p.x, p.z, p.y, 28, 'glass'); }
       }
       // the Zelador's wire: as the glass, and it catches at the legs
       if (!input.sneak && this.wireCd <= 0 && this.wires.at(lvl, Math.floor(p.x), Math.floor(p.z))) {
@@ -231,6 +239,7 @@ export class Game implements Arena {
   private finishSearch(c: Container) {
     const p = this.player;
     const got = searchContainer(c, this.inventory());
+    if (this.sonhador === 'douglas') this.gun.reserve += this.R.int(DOUGLAS_BUSCA);   // 1 to 3 shells in all
     this.emit('shell');
     if (got === 'key') { this.emit('pickup', { kind: 'key' }); this.say(p.keys >= KEYS_NEEDED ? `Você achou a última chave (${p.keys}/${KEYS_NEEDED}). Corra para a saída do saguão!` : `Você achou uma chave (${p.keys}/${KEYS_NEEDED})`); this.monster.onKeyPicked(); }
     else if (got === 'lock') { this.emit('pickup', { kind: 'lock' }); this.say('Você achou uma tranca'); }
@@ -300,18 +309,21 @@ export class Game implements Arena {
     this.emit('palletDrop', { id: pl.id, x: mid[0] + 0.5, y: pl.level * H, z: mid[1] + 0.5 });
     this.noise(p.x, p.z, p.y, 18, 'pallet');
   }
-  private startVault(tx: number, tz: number, fast: boolean) { this.vaulted(bodyVault(this.map, this.player, tx, tz, fast), fast); }
+  private get vaultMul() { return this.sonhador === 'denis' ? DENIS_SALTO : 1; }
+  /** Emy's silence, spent on a noise it covers: true (then EMY_RECARGA s until it is back) when it is there to spend. */
+  private silent(): boolean { if (this.sonhador !== 'emy' || this.emyRecarga > 0) return false; this.emyRecarga = EMY_RECARGA; return true; }
+  private startVault(tx: number, tz: number, fast: boolean) { this.vaulted(bodyVault(this.map, this.player, tx, tz, fast, undefined, this.vaultMul), fast); }
   private vaulted(ok: boolean, fast: boolean) {
     const p = this.player;
     if (!ok) return;
     this.cancelAction(); this.emit('vault');
-    if (fast) this.noise(p.x, p.z, p.y, 10, 'vault');
+    if (fast && !this.silent()) this.noise(p.x, p.z, p.y, 10, 'vault');
   }
   private vaultPallet(pl: Pallet, fast: boolean) {
     const t = palletVaultTarget(pl, this.player);
     this.startVault(t.x, t.z, fast);
   }
-  private vaultWindow(w: WindowV, fast: boolean) { this.vaulted(bodyVaultWindow(this.map, this.player, w, fast), fast); }
+  private vaultWindow(w: WindowV, fast: boolean) { this.vaulted(bodyVaultWindow(this.map, this.player, w, fast, undefined, this.vaultMul), fast); }
   breakPallet(pl: Pallet) {
     breakPalletRule(this.map, pl);
     const mid = pl.cells[1] ?? pl.cells[0];
