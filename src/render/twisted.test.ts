@@ -5,7 +5,7 @@ import { breakAngle, ShotgunView } from './shotgun';
 import { RELOAD_TIME } from '../sim/game';
 import type { Twisted, TState } from '../sim/twisted';
 
-const mk = (state: TState): Twisted => ({ id: 0, x: 3, y: 0, z: 4, yaw: 0.5, hp: 40, state, t: 0, home: { x: 3, y: 0, z: 4 }, homeYaw: 0, path: [], repath: 0, lost: 0, dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0 });
+const mk = (state: TState): Twisted => ({ id: 0, x: 3, y: 0, z: 4, yaw: 0.5, hp: 40, state, t: 0, home: { x: 3, y: 0, z: 4 }, homeYaw: 0, path: [], repath: 0, lost: 0, dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0, target: null });
 
 describe('Retorcido: corpo', () => {
   it('dormindo e nocauteado ele fica deitado no chão; em pé ele é alto', () => {

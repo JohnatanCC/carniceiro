@@ -11,6 +11,7 @@ import {
 import { Monster } from './monster';
 import { Hands } from './hands';
 import { TwistedPack } from './twisted';
+import type { Arena, Target } from './arena';
 
 export interface Input { mx: number; mz: number; yaw: number; run: boolean; sneak: boolean; interact: boolean; interactPressed: boolean; heal: boolean; skillPressed: boolean; light: boolean; firePressed: boolean; reloadPressed: boolean;
   /** left button held now (the nightmare's lunge) */
@@ -42,7 +43,7 @@ export const MAX_HP = 4, KEYS_NEEDED = 3;
 export const SEARCH_TIME = 2.5, LOCK_TIME = 1.5, EXIT_TIME = 3, HEAL_TIME = 4;
 /** Largest corner overlap the player slides around instead of snagging (m). */
 
-export class Game {
+export class Game implements Arena {
   map: GameMap; nav: Nav; R: Rng; player: Player; monster: Monster; hands: Hands; twisted: TwistedPack;
   gun: Gun = { loaded: BARRELS, reserve: START_SHELLS - BARRELS, reloading: 0, cooldown: 0 };
   /** called on every shot with the damage function (0 = missed) so enemies can take hits; set by TwistedPack */
@@ -50,6 +51,8 @@ export class Game {
   time = 0; status: 'playing' | 'dead' | 'escaped' = 'playing'; events: GameEvent[] = [];
   focus: Focus | null = null; prompt: string | null = null; skill: Skill | null = null;
   message: { text: string; t: number } | null = null;
+  /** the flashlight in the last input (A Mão backs off from it) */
+  private light = false;
   private stepAcc = 0; private glassCd = 0; private skillTimer = 0; private actionPause = 0; private opts: Required<Omit<GameOpts, 'layout'>>;
 
   constructor(seed = 1, opts: GameOpts = {}) {
@@ -71,10 +74,11 @@ export class Game {
     if (this.status !== 'playing') return;
     this.time += dt;
     if (this.message && (this.message.t -= dt) <= 0) this.message = null;
+    this.light = input.light;
     this.updatePlayer(dt, input);
-    if (this.status === 'playing') this.hands.update(dt, input);
+    if (this.status === 'playing') this.hands.update(dt);
     if (this.status === 'playing') this.updateGun(dt, input);
-    if (this.status === 'playing') this.twisted.update(dt, input);
+    if (this.status === 'playing') this.twisted.update(dt);
     if (this.status === 'playing') this.monster.update(dt);
   }
 
@@ -107,6 +111,14 @@ export class Game {
     this.updateSkill(dt, input);
   }
   /** A Mão grabbed the player: no walking for `secs`, any action is dropped. */
+  // ---- the arena the school's enemies see: one target, the player ----
+  targets(): Target[] {
+    const p = this.player;
+    return [{ id: 'p', x: p.x, y: p.y, z: p.z, yaw: p.yaw, moving: p.moving, running: p.running, sneaking: p.sneaking, vault: p.vault, held: p.held, light: this.light, gun: this.gun }];
+  }
+  hold(_id: string, secs: number) { this.holdPlayer(secs); }
+  damage(_id: string, n: number, from?: { x: number; z: number }) { this.damagePlayer(n, from); }
+  playing() { return this.status === 'playing'; }
   holdPlayer(secs: number) { const p = this.player; this.cancelAction(); p.held = secs; p.moving = false; p.running = false; }
   private updateGun(dt: number, input: Input) {
     const gun = this.gun, p = this.player;

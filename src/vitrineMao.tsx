@@ -17,7 +17,7 @@ function Showcase({ state, light }: { state: HandState; light: boolean }) {
     hands: { list: [
       { level: 0, x: -0.8, z: 0.4, mount: 'floor' as const, nx: 0, nz: 1 },
       { level: 0, x: 1.0, z: -2.15, mount: 'wall' as const, nx: 0, nz: 1 },
-    ].map((spot, id): Hand => ({ id, spot, state: 'hidden', t: 0, lit: 0, scratch: 0, goneFor: 0, moveAfter: false })) },
+    ].map((spot, id): Hand => ({ id, spot, state: 'hidden', t: 0, lit: 0, scratch: 0, goneFor: 0, moveAfter: false, who: null })) },
   }), []);
   const hv = useMemo(() => new HandsView(fake, tex.smoke), [fake, tex]);
   const spot = useRef<THREE.SpotLight>(null!);
