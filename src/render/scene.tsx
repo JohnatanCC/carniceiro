@@ -65,7 +65,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
       switch (e.type) {
         case 'step': audio.play('step', null, e.kind === 'sneak' ? 0.1 : e.kind === 'run' ? 0.5 : 0.28, rnd(0.9, 1.12)); break;
         case 'glass': audio.play('glass', null, 0.9, rnd(0.9, 1.1)); break;
-        case 'mstep': audio.play('mstep', pos(e, 0.3), 0.6, rnd(0.85, 1.05)); r.cam.shake(near(e, 9) * 0.22); break;
+        case 'mstep': audio.play('gosma', pos(e, 0.2), 0.3, rnd(0.8, 1.1)); r.cam.shake(near(e, 9) * 0.12); break;   // no feet: flesh settling into the goo, kept low
         case 'lockerShake': audio.play('locker_shake', pos(e), 1.3); break;
         case 'lockStruggle': audio.play('lock_struggle', pos(e), 1.4); break;
         case 'lockerBurst': r.cam.shake(near(e, 10) * 0.5); audio.play('locker_burst', pos(e), 1.5); audio.play('scream2', pos(e), 1.1); break;

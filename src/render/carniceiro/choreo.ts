@@ -23,9 +23,9 @@ export interface Pose {
 const NUM = ['lean', 'spread', 'reach', 'rise', 'wave', 'coil', 'attention', 'jaw', 'snaps', 'tremor', 'pulse', 'convulse'] as const;
 
 // calm, he stands tall out of the goo, stooped forward, the arms hanging limp
-const CALM: Pose = { visible: true, lean: 0.32, spread: 0, reach: 0, rise: 0.45, wave: 0.12, coil: 0, attention: 0.35, jaw: 0.05, snaps: 0.15, tremor: 0.5, pulse: 0.5, convulse: 0, maos: 'pendurado' };
+const CALM: Pose = { visible: true, lean: 0.28, spread: 0, reach: 0, rise: 0.45, wave: 0.12, coil: 0, attention: 0.35, jaw: 0.05, snaps: 0.15, tremor: 0.5, pulse: 0.5, convulse: 0, maos: 'pendurado' };
 // chasing, he stays up and throws the hands above the shoulders
-const CHASE: Pose = { ...CALM, lean: 0.55, spread: 0.15, reach: 0.4, rise: 0.36, wave: 0.3, attention: 1, jaw: 0.35, snaps: 1.2, tremor: 0.3, pulse: 1.6, maos: 'rastejar' };
+const CHASE: Pose = { ...CALM, lean: 0.46, spread: 0.15, reach: 0.4, rise: 0.36, wave: 0.3, attention: 1, jaw: 0.35, snaps: 1.2, tremor: 0.3, pulse: 1.6, maos: 'rastejar' };
 const TABLE: Record<MState, Pose> = {
   patrol: CALM,
   wait: CALM,

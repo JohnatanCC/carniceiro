@@ -1,4 +1,5 @@
 import { TERROR_BANDS } from './terror';
+import { SFX, TAKES } from './sfx';
 const NAMES = ['ambiente', 'perseguicao', 'terror', 'drip', 'exit_open', 'glass', 'growl', 'heal', 'hit', 'jumpscare', 'key', 'lock_break', 'lock_place', 'lock_struggle',
   'locker_burst', 'locker_shake', 'mstep', 'pallet_break', 'pallet_drop', 'pickup', 'roar1', 'roar2', 'scream1', 'scream2', 'scream3', 'search', 'skill_fail',
   'skill_good', 'skill_warn', 'step', 'vault'];
@@ -42,10 +43,11 @@ export class AudioEngine {
     if (!this.buf.has('gun_open')) this.buf.set('gun_open', clickBuffer(ctx, [0, 0.05], 900));
     if (!this.buf.has('gun_close')) this.buf.set('gun_close', clickBuffer(ctx, [0, 0.03, 0.09], 600));
     if (!this.buf.has('dry_fire')) this.buf.set('dry_fire', clickBuffer(ctx, [0], 1400));
-    // nor does the Carniceiro's kill: the fall, the scissors, each stab
-    if (!this.buf.has('baque')) this.buf.set('baque', fallBuffer(ctx));
-    if (!this.buf.has('tesoura')) this.buf.set('tesoura', scissorsBuffer(ctx));
-    if (!this.buf.has('golpe')) this.buf.set('golpe', stabBuffer(ctx));
+    // nor do the Carniceiro's gooey step and his kill (the fall, the scissors, each stab): sfx.ts, a few takes of each
+    for (const [name, make] of Object.entries(SFX)) for (let k = 0; k < TAKES[name]; k++) {
+      const d = make(ctx.sampleRate), b = ctx.createBuffer(1, d.length, ctx.sampleRate);
+      b.getChannelData(0).set(d); this.buf.set(name + k, b);
+    }
     this.ready = true;
     this.startAmbient();
   }
@@ -75,7 +77,7 @@ export class AudioEngine {
     return p;
   }
   play(name: string, pos?: Pos | null, vol = 1, rate = 1) {
-    const ctx = this.ctx, b = this.buf.get(name);
+    const ctx = this.ctx, b = this.buf.get(name) ?? this.buf.get(name + Math.floor(Math.random() * (TAKES[name] ?? 0)));   // a built sound: any of its takes
     if (!ctx || !b || ctx.state !== 'running') return;
     const src = ctx.createBufferSource(); src.buffer = b; src.playbackRate.value = rate;
     const g = ctx.createGain(); g.gain.value = vol;
@@ -177,48 +179,6 @@ function clickBuffer(ctx: BaseAudioContext, at: number[], hz: number): AudioBuff
       const t = i / sr;
       d[s0 + i] += (Math.sin(2 * Math.PI * f * t) * 0.6 + (Math.random() * 2 - 1) * 0.5) * Math.exp(-t * 70) * 0.7;
     }
-  }
-  return b;
-}
-/** A body hitting the floor: a deep thud that drops in pitch, under a dull slap. */
-function fallBuffer(ctx: BaseAudioContext): AudioBuffer {
-  const sr = ctx.sampleRate, b = ctx.createBuffer(1, Math.floor(sr * 0.9), sr), d = b.getChannelData(0);
-  let lp = 0;
-  for (let i = 0; i < d.length; i++) {
-    const t = i / sr;
-    lp += ((Math.random() * 2 - 1) - lp) * 0.12;
-    const thud = Math.sin(2 * Math.PI * (38 + 45 * Math.exp(-t * 18)) * t) * Math.exp(-t * 7);
-    const slap = lp * 2.5 * Math.exp(-t * 22), second = t > 0.16 ? Math.sin(2 * Math.PI * 52 * (t - 0.16)) * Math.exp(-(t - 0.16) * 12) * 0.5 : 0;
-    d[i] = Math.tanh((thud + slap + second) * 1.5) * 0.9;
-  }
-  return b;
-}
-/** Scissors snipping: pairs of thin metal ticks (the blades meet) over a short scrape, faster towards the end. */
-function scissorsBuffer(ctx: BaseAudioContext): AudioBuffer {
-  const sr = ctx.sampleRate, b = ctx.createBuffer(1, Math.floor(sr * 0.95), sr), d = b.getChannelData(0);
-  let last = 0;
-  for (const a of [0.02, 0.2, 0.36, 0.5, 0.62, 0.72, 0.8]) {
-    const s0 = Math.floor(a * sr), f = 3200 + Math.random() * 1800, len = Math.floor(sr * 0.07);
-    for (let i = 0; i < len && s0 + i < d.length; i++) {
-      const t = i / sr, n = Math.random() * 2 - 1, hi = n - last; last = n;
-      const scrape = t < 0.035 ? hi * 0.25 * (t / 0.035) : 0;                                   // the blades slide…
-      const tick = t >= 0.035 ? (Math.sin(2 * Math.PI * f * t) + 0.5 * Math.sin(2 * Math.PI * f * 1.52 * t)) * Math.exp(-(t - 0.035) * 140) * 0.5 : 0;  // …and meet
-      d[s0 + i] += scrape + tick;
-    }
-  }
-  return b;
-}
-/** A stab: a sharp crack, a short wet thud and a squelch. */
-function stabBuffer(ctx: BaseAudioContext): AudioBuffer {
-  const sr = ctx.sampleRate, b = ctx.createBuffer(1, Math.floor(sr * 0.4), sr), d = b.getChannelData(0);
-  let lp = 0;
-  for (let i = 0; i < d.length; i++) {
-    const t = i / sr, n = Math.random() * 2 - 1;
-    lp += (n - lp) * 0.1;
-    const crack = t < 0.012 ? n * (1 - t / 0.012) : 0;
-    const thud = Math.sin(2 * Math.PI * (95 - 110 * t) * t) * Math.exp(-t * 20);
-    const squelch = lp * 2.4 * Math.exp(-t * 11) * (0.55 + 0.45 * Math.sin(t * 95));
-    d[i] = Math.max(-1, Math.min(1, crack * 0.8 + thud * 0.85 + squelch));
   }
   return b;
 }
