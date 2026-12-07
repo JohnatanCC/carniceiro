@@ -9,6 +9,13 @@ type Pos = [number, number, number];
 export const RETORCIDO_VOLUME = 0.45;
 /** everything the game plays goes through this gain (was 0.9: too loud) */
 export const MASTER_VOLUME = 0.55;
+/** how loud a nightmare's music plays (its gain): the chase section louder than the others */
+export const MUSICA_VOLUME = 0.9, CHASE_VOLUME = 1.45;
+/**
+ * The end of the chain, after the master gain: the harsh top taken down a little, a gentle compressor that evens the
+ * loud moments out, then a limiter, so sounds piling up (a scream over the chase over a blow) never clip.
+ */
+export const SAIDA = { agudos: { hz: 6500, db: -4 }, comp: { threshold: -20, knee: 18, ratio: 3.5, attack: 0.005, release: 0.3 }, limite: { threshold: -4, knee: 0, ratio: 20, attack: 0.001, release: 0.12 } };
 interface Loop { src: AudioBufferSourceNode; gain: GainNode; panner?: PannerNode }
 
 /** All sound: positional effects, proximity-driven ambience and the chase track. Missing files are skipped. */
@@ -31,7 +38,10 @@ export class AudioEngine {
       this.ctx = new AC();
     } catch { return; }
     const ctx = this.ctx;
-    this.master = ctx.createGain(); this.master.gain.value = MASTER_VOLUME; this.master.connect(ctx.destination);
+    this.master = ctx.createGain(); this.master.gain.value = MASTER_VOLUME;
+    const shelf = ctx.createBiquadFilter(); shelf.type = 'highshelf'; shelf.frequency.value = SAIDA.agudos.hz; shelf.gain.value = SAIDA.agudos.db;
+    const comp = (o: typeof SAIDA.comp) => { const c = ctx.createDynamicsCompressor(); c.threshold.value = o.threshold; c.knee.value = o.knee; c.ratio.value = o.ratio; c.attack.value = o.attack; c.release.value = o.release; return c; };
+    this.master.connect(shelf).connect(comp(SAIDA.comp)).connect(comp(SAIDA.limite)).connect(ctx.destination);
     await Promise.all(NAMES.map(async (n) => {
       try {
         const r = await fetch(`${import.meta.env.BASE_URL}audio/${n}.ogg`);
@@ -191,7 +201,7 @@ export class AudioEngine {
     if (band === null || key === null || !b) return;
     const s = own ? { from: 0, to: b.duration } : TERROR_BANDS[band], src = ctx.createBufferSource();
     src.buffer = b; src.loop = true; src.loopStart = s.from; src.loopEnd = Math.min(s.to, b.duration);
-    const gain = ctx.createGain(); gain.gain.value = 0; gain.gain.linearRampToValueAtTime(0.9, now + 0.6);
+    const gain = ctx.createGain(); gain.gain.value = 0; gain.gain.linearRampToValueAtTime(playing === 3 ? CHASE_VOLUME : MUSICA_VOLUME, now + 0.6);
     // his own sections are layers of one piece, all as long: the next one comes in where the last one was in the bar
     const at = own && old?.own === own && Math.abs(old.len - b.duration) < 1e-3 ? (((now - old.t0) % b.duration) + b.duration) % b.duration : s.from;
     src.connect(gain).connect(this.master); src.start(now, at);

@@ -209,9 +209,9 @@ export function carnMusica(band: number): Musica {
   return (sr, rnd: Rnd = Math.random) => {
     const b = clamp(Math.round(band), 0, 3), x = new Mix(sr, Math.round(DURACAO_CARNE * sr), rnd);
     arranjo(x, b);
-    if (b >= 2) sujo(x, b === 3 ? 2.2 : 1.4);
+    if (b >= 2) sujo(x, b === 3 ? 1.7 : 1.3);
     hall(x, b >= 3 ? 1.4 : 2.4);   // the chase drier: on top of you
-    return mestre(x, [0.3, 0.36, 0.42, 0.55][b]);
+    return mestre(x, [0.3, 0.36, 0.42, 0.48][b]);
   };
 }
 /** The name audio.terror plays it under (`own`): the built loops are `carnMusica0` … `carnMusica3`. */
