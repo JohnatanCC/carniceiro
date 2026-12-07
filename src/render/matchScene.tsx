@@ -18,6 +18,7 @@ import { nameSprite, standInColor, standInGeometry, STAND_IN_H } from './stand-i
 import { MatchMarks } from './matchMarks';
 import { pesAnim, spectateTarget } from './matchLook';
 import { MenuList } from '../menuList';
+import { SonhadorHud, PesadeloHud, ResultScreen, followSkill, type LocalSkill } from '../matchHud';
 
 const FOG = 0x101417;
 interface Props { session: Session; controls: Controls; audio: AudioEngine }
@@ -32,7 +33,7 @@ function matchGameLike(session: Session): GameLike {
   return { map: session.map!, monster: { x: -99, y: -99, z: -99, state: 'patrol', fog: false, lockerId: -1 }, player: { action: null } } as unknown as GameLike;
 }
 
-function Match({ session, controls, audio, pick }: Props & { pick: React.MutableRefObject<number> }) {
+function Match({ session, controls, audio, pick, skill }: Props & { pick: React.MutableRefObject<number>; skill: React.MutableRefObject<LocalSkill | null> }) {
   const { scene, camera, gl } = useThree();
   const rig = useRef<Rig | null>(null);
 
@@ -79,8 +80,13 @@ function Match({ session, controls, audio, pick }: Props & { pick: React.Mutable
     const r = rig.current; if (!r || (session.phase !== 'partida' && session.phase !== 'resultado')) return;
     const dt = Math.min(delta, 0.1), playing = session.phase === 'partida';
     // what the player holds now; the session's fixed steps (driven by the clock) take it
-    if (playing) session.localInput(controls.locked ? controls.read() : { ...noInput(), yaw: controls.yaw });
+    const input = controls.locked ? controls.read() : { ...noInput(), yaw: controls.yaw };
+    if (playing) session.localInput(input);
     const v = session.view(), me = v.me, mine = v.meState, myId = session.myId;
+    // a skill check the host started: this screen turns the needle and sends the answer with a next input
+    const fs = followSkill(skill.current, playing ? mine?.son?.skill ?? null : null, dt, input.skillPressed);
+    skill.current = fs.local;
+    if (fs.answer) session.answerSkill(fs.answer.id, fs.answer.ok);
     const mySide = session.members.find((x) => x.id === myId)?.side ?? 'sonhador';
     const state = new Map(v.players.map((p) => [p.id, p]));
     r.time += dt;
@@ -195,7 +201,7 @@ function Match({ session, controls, audio, pick }: Props & { pick: React.Mutable
 /** The match on screen: first person on this player's (predicted) body, the others where the host says they are. */
 export function MatchScene({ session, controls, audio, onLeave }: Props & { onLeave: () => void }) {
   const [locked, setLocked] = useState(controls.locked);
-  const pick = useRef(0);
+  const pick = useRef(0), skill = useRef<LocalSkill | null>(null);
   useEffect(() => { const id = setInterval(() => setLocked(controls.locked), 150); return () => clearInterval(id); }, [controls]);
   // the tab losing focus with a key down must not leave this player walking for everyone
   useEffect(() => {
@@ -215,11 +221,11 @@ export function MatchScene({ session, controls, audio, onLeave }: Props & { onLe
     <>
       <Canvas camera={{ fov: 72, near: 0.08, far: 70 }} dpr={[1, 1.5]} gl={{ antialias: true, powerPreference: 'high-performance' }}
         onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.15; }}>
-        <Match session={session} controls={controls} audio={audio} pick={pick} />
+        <Match session={session} controls={controls} audio={audio} pick={pick} skill={skill} />
       </Canvas>
-      {locked || session.phase === 'resultado' ? (
-        <div className="hud"><div className="cross" /><div className="mp-tag">{me?.side === 'pesadelo' ? 'PESADELO' : 'SONHADOR'} · {me?.name}</div></div>
-      ) : (
+      {session.phase === 'resultado' ? <ResultScreen session={session} />
+        : locked ? (me?.side === 'pesadelo' ? <PesadeloHud session={session} /> : <SonhadorHud session={session} skill={skill} />)
+        : (
         <div className="ps2-screen dim">
           <header className="ps2-title small"><h1>PARTIDA</h1><p>{me?.side === 'pesadelo' ? 'Você é um pesadelo.' : 'Você é um sonhador.'} Os outros continuam andando.</p></header>
           <MenuList items={[{ label: 'JOGAR', act: () => controls.requestLock() }, { label: 'SAIR DA PARTIDA', act: onLeave }]} />

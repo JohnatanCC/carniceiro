@@ -39,3 +39,32 @@
 .mp-btn.ready.on { color: #e7f5d8; border-color: #6f9a52; background: rgba(50, 80, 36, 0.6); }
 .lobby-count { position: absolute; left: 0; right: 0; top: 42vh; text-align: center; font-size: clamp(28px, 4vw, 48px); letter-spacing: 0.16em; color: #f3ece0; animation: fadein 0.4s ease-out; }
 .mp-tag { position: absolute; left: 28px; top: 22px; font-size: 12px; letter-spacing: 0.28em; color: #a39c8c; }
+
+/* ---- the match's HUDs ---- */
+.mh-team { position: absolute; left: 22px; top: 20px; margin: 0; padding: 0; list-style: none; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: #a39c8c; }
+.mh-team.low { top: auto; bottom: 24px; }
+.mh-team li { display: flex; align-items: center; gap: 8px; height: 24px; }
+.mh-team li.me .name { color: #e6e1d2; }
+.mh-team .ico { width: 14px; text-align: center; color: #cfc8b6; }
+.mh-team li.morto .ico, .mh-team li.morto .cd { color: #d0453a; }
+.mh-team li.fugiu .ico { color: #9fcf86; }
+.mh-team li.fora, .mh-team li.saiu { opacity: 0.4; }
+.mh-team .hp, .mh-team .ch { display: flex; gap: 3px; }
+.mh-team .hp i { width: 12px; height: 6px; background: #2a2522; border: 1px solid #4a423c; }
+.mh-team .hp i.on { background: #b9b2a0; }
+.mh-team .ch i { width: 6px; height: 6px; border-radius: 50%; background: #2a2522; border: 1px solid #4a423c; }
+.mh-team .ch i.on { background: #c9a23a; }
+.mh-top { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); text-align: center; font-size: 13px; letter-spacing: 0.2em; color: #cfc8b6; }
+.mh-top .open { margin-top: 4px; color: #9fcf86; font-size: 15px; }
+.mh-top .spk { margin-top: 4px; color: #d0453a; font-size: 15px; }
+.mh-slots { position: absolute; right: 26px; bottom: 24px; display: flex; gap: 12px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: #a39c8c; }
+.mh-slots .slot { min-width: 96px; padding: 8px 10px; border: 1px solid #3a3430; background: rgba(10, 9, 8, 0.45); text-align: right; line-height: 1.7; }
+.mh-slots .slot.empty { opacity: 0.45; }
+.mh-slots .k { display: block; font-size: 10px; color: #7a7366; }
+.mh-slots b { color: #e6e1d2; font-size: 16px; margin-right: 4px; }
+.mh-slots .shells { display: flex; justify-content: flex-end; gap: 5px; }
+.mh-slots .shells i { width: 9px; height: 20px; border-radius: 2px 2px 1px 1px; background: #2a2522; border: 1px solid #4a423c; }
+.mh-slots .shells i.on { background: #8a1f1a; border-color: #b8362c; }
+.mh-result { list-style: none; margin: 10px auto; padding: 0; min-width: 260px; font-size: 15px; letter-spacing: 0.14em; text-transform: uppercase; }
+.mh-result li { display: flex; justify-content: space-between; gap: 30px; padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.mh-result b.fugiu { color: #9fcf86; } .mh-result b.caiu { color: #d0453a; } .mh-result b.saiu { color: #8a8476; }
