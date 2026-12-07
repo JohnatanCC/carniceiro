@@ -39,3 +39,20 @@ describe('Predictor', () => {
     expect(pr.body).toEqual(before);
   });
 });
+
+describe('Predictor mods', () => {
+  it('prediction uses the speed and freeze the host reports', () => {
+    const mt = new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g', side: 'pesadelo' }]);
+    const at = lane(mt.map), hb = mt.players.get('h')!.body;
+    hb.x = at.x; hb.z = at.z; hb.y = 0; hb.yaw = 0;
+    const pr = new Predictor(buildMap(7), { ...hb });
+    pr.reconcile({ ...me(mt), ack: 1, frozen: true });
+    const z0 = pr.body.z;
+    pr.input(2, { ...noInput(), mz: 1 });
+    expect(pr.body.z).toBe(z0);
+    pr.reconcile({ ...me(mt), ack: 2, frozen: false, speedMul: 1.5 });
+    const z1 = pr.body.z;
+    pr.input(3, { ...noInput(), mz: 1 });
+    expect(z1 - pr.body.z).toBeCloseTo(4.6 * 1.5 / 60, 4);
+  });
+});

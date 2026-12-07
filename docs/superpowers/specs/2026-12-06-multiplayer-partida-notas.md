@@ -74,6 +74,13 @@ Data: 2026-12-06. Notas para o documento do projeto 2. Nada aqui é feito no pro
   - 1:28–fim → perseguição.
 - Só o sonhador ouve; troca de faixa com fade curto.
 
+## Pesadelo: furtividade e velocidade (decidido, 2026-12-07)
+
+- Velocidade fixa: a mesma andando ou perseguindo (núcleo).
+- Sem sons de passos do pesadelo (núcleo).
+- Dentro de um armário o raio de terror não toca (2.2).
+- Ao sair de um armário fica 6 s indetectável, sem raio de terror (2.2).
+
 ## HUD do pesadelo (decidida)
 
 - Canto inferior esquerdo: os sonhadores, cada um com vida (4 barras), chances, contagem se morto, "fugiu" ou "fora".

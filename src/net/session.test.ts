@@ -6,6 +6,9 @@ import { WRONG_VERSION } from './protocol';
 import { noInput, type Input } from '../sim/game';
 import { SIM_DT } from '../sim/match';
 import { lane } from '../sim/testLane';
+import { idx, B_PALLET } from '../sim/map';
+import { canStand } from '../sim/body';
+import { RESULT_TIME } from '../sim/mrules';
 
 /** lets every queued message through (setImmediate runs after all microtasks) */
 const { setImmediate } = globalThis as unknown as { setImmediate: (f: () => void) => void };
@@ -63,13 +66,13 @@ describe('Session', () => {
     expect(g1.view().me.z).toBeCloseTo(hz, 3);
   });
   it('a guest dropping leaves the others views and the match goes on', async () => {
-    const { hub, h, g1 } = await inMatch();
-    hub.drop('g2');
-    await play([h, g1], 0.3);
-    expect(h.view().others.has('g2')).toBe(false);
-    expect(g1.view().others.has('g2')).toBe(false);
-    expect(h.phase).toBe('partida'); expect(g1.phase).toBe('partida');
-    expect(h.room?.members.map((m) => m.id)).toEqual(['h', 'g1']);
+    const { hub, h, g2 } = await inMatch();
+    hub.drop('g1');
+    await play([h, g2], 0.3);
+    expect(h.view().others.has('g1')).toBe(false);
+    expect(g2.view().others.has('g1')).toBe(false);
+    expect(h.phase).toBe('partida'); expect(g2.phase).toBe('partida');
+    expect(h.room?.members.map((m) => m.id)).toEqual(['h', 'g2']);
   });
   it('the host dropping ends it for the guests', async () => {
     const { hub, g1, g2 } = await inMatch();
@@ -128,5 +131,58 @@ describe('Session', () => {
     g.onChange(() => told++);
     await settle();
     expect(told).toBe(1);
+  });
+});
+
+describe('Session: a partida em rede', () => {
+  it("guest map follows the host's pallets", async () => {
+    const { h, g1, ss } = await inMatch();
+    const pl = h.match!.map.pallets.find((x) => x.level === 0)!;
+    h.match!.dropPallet(pl);
+    await play(ss, 0.2);
+    const gp = g1.map!.pallets[pl.id];
+    expect(gp.state).toBe('down');
+    for (const [cx, cz] of gp.cells) expect(g1.map!.block[0][idx(cx, cz)]).toBe(B_PALLET);
+    // the guest's own prediction walks on that same map
+    const b = { ...g1.predictor!.body, y: 0 };
+    expect(canStand(g1.map!, b, gp.cells[0][0] + 0.5, gp.cells[0][1] + 0.5)).toBe(false);
+  });
+  it('events reach the guest once, in order', async () => {
+    const { h, g1, ss } = await inMatch();
+    g1.takeEvents(); h.takeEvents();
+    h.match!.emit('um'); h.match!.emit('dois');
+    await play(ss, 0.2);
+    const mine = (s: Session) => s.takeEvents().map((e) => e.type).filter((t) => t === 'um' || t === 'dois');
+    expect(mine(g1)).toEqual(['um', 'dois']);
+    expect(mine(h)).toEqual(['um', 'dois']);
+    await play(ss, 0.2);
+    expect(mine(g1)).toEqual([]);
+  });
+  it('after the result both sides show it, then return to the room with nobody ready', async () => {
+    const { h, g1, g2 } = await inMatch();
+    let reopened = 0; (h as unknown as { t: { unlock?: () => void } }).t.unlock = () => reopened++;
+    g2.leave();
+    await play([h, g1], 0.3);
+    // who left stays in the match's roster, by name, for the HUD and the result
+    for (const s of [h, g1]) expect(s.roster.map((m) => m.name)).toEqual(['Ana', 'Bia', 'Caio']);
+    for (const s of [h, g1]) { expect(s.phase).toBe('resultado'); expect(s.view().world?.result?.dreamers.map((d) => d.outcome)).toEqual(['fugiu', 'fugiu']); }
+    await play([h, g1], RESULT_TIME + 0.3);
+    for (const s of [h, g1]) { expect(s.phase).toBe('sala'); expect(s.room?.members.every((m) => !m.ready)).toBe(true); }
+    expect(h.match).toBeNull();
+    expect(reopened).toBe(1);
+  });
+  it('a hello with version 1 is refused', async () => {
+    const hub = new LocalHub();
+    Session.host(hub.create(), 'K7Q2', 'Ana');
+    const g = Session.guest(hub.join(), 'Bia', 1);
+    await settle(); await settle();
+    expect(g.error).toBe(WRONG_VERSION);
+  });
+  it('the own state (life, keys) comes from the host', async () => {
+    const { h, g1, ss } = await inMatch();
+    h.match!.players.get('g1')!.son!.inv.keys = 2;
+    await play(ss, 0.2);
+    expect(g1.view().meState?.son?.keys).toBe(2);
+    expect(h.view().players.find((p) => p.id === 'g1')?.son?.keys).toBe(2);
   });
 });

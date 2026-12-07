@@ -197,5 +197,6 @@ export const ESCOLA: LayoutDef = {
   spawn: { x: 31.5, z: 57.5, yaw: 0 },
   monsterSpawn: { level: 1, x: 27.5, z: 17.5 },
   exit: { x: 31.5, z: 62.5, cx: 31, cz: 63 },
+  exit2: { x: 31.5, z: 1.5, cx: 31, cz: 0 },
   infirmaryMedkit: [0, 47, 52],
 };

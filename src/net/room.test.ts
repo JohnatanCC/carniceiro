@@ -11,7 +11,7 @@ describe('room rules', () => {
   it('a new room: the host is a dreamer, not ready, settings dynamic', () => {
     const s = newRoom('K7Q2', 'h', 'Ana');
     expect(s.members).toEqual([{ id: 'h', name: 'Ana', side: 'sonhador', ready: false }]);
-    expect(s.settings).toEqual({ size: 'dinamico', keys: 'dinamico' });
+    expect(s.settings).toEqual({ size: 'dinamico', keys: 'dinamico', friendlyFire: true });
     expect(s.countdown).toBeNull();
   });
   it('the 5th to join is a nightmare; the 7th is turned away', () => {
@@ -36,8 +36,8 @@ describe('room rules', () => {
     expect(setSettings(s, 'g1', { size: 'grande' })).toBe('Só quem criou a sala muda isso');
     expect(setSettings(s, 'h', { keys: 0 })).toBe('Chaves: de 1 a 12');
     expect(setSettings(s, 'h', { keys: 13 })).toBe('Chaves: de 1 a 12');
-    const t = ok(setSettings(s, 'h', { size: 'grande', keys: 5 }));
-    expect(t.settings).toEqual({ size: 'grande', keys: 5 });
+    const t = ok(setSettings(s, 'h', { size: 'grande', keys: 5, friendlyFire: true }));
+    expect(t.settings).toEqual({ size: 'grande', keys: 5, friendlyFire: true });
     expect(t.members.every((m) => !m.ready)).toBe(true);
   });
   it('valid: 1–2 nightmares and 1–4 dreamers', () => {
@@ -67,10 +67,19 @@ describe('room rules', () => {
     expect(s.members.map((m) => m.id)).toEqual(['h', 'g1']);
   });
   it('dynamic size and keys follow the dreamers', () => {
-    const d = { size: 'dinamico', keys: 'dinamico' } as const;
+    const d = { size: 'dinamico', keys: 'dinamico', friendlyFire: true } as const;
     expect([1, 2, 3, 4].map((n) => resolveSize(d, n))).toEqual(['pequeno', 'medio', 'medio', 'grande']);
-    expect(resolveSize({ size: 'pequeno', keys: 3 }, 4)).toBe('pequeno');
+    expect(resolveSize({ size: 'pequeno', keys: 3, friendlyFire: true }, 4)).toBe('pequeno');
     expect([1, 2, 3, 4].map((n) => resolveKeys(d, n))).toEqual([3, 4, 5, 6]);
-    expect(resolveKeys({ size: 'grande', keys: 9 }, 2)).toBe(9);
+    expect(resolveKeys({ size: 'grande', keys: 9, friendlyFire: true }, 2)).toBe(9);
+  });
+});
+
+describe('fogo amigo', () => {
+  it('friendly fire defaults on and only the host changes it', () => {
+    const s = room(1);
+    expect(s.settings.friendlyFire).toBe(true);
+    expect(setSettings(s, 'g1', { friendlyFire: false })).toBe('Só quem criou a sala muda isso');
+    expect(ok(setSettings(s, 'h', { friendlyFire: false })).settings.friendlyFire).toBe(false);
   });
 });

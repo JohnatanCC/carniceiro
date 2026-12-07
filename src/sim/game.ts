@@ -1,17 +1,26 @@
-import { GameMap, buildMap, surface, levelOf, idx, H, B_NONE, B_PALLET, Container, Locker, Pallet, WindowV } from './map';
+import { GameMap, buildMap, surface, levelOf, idx, H, Container, Locker, Pallet, WindowV } from './map';
 import { type Body, type Vault, RADIUS, stepBody, startVault as bodyVault, vaultWindow as bodyVaultWindow } from './body';
 import { Nav } from './nav';
 import type { LayoutDef } from './layout';
 import { rng, Rng } from './rng';
+import {
+  type Gun, type Skill, BARRELS, START_SHELLS, SHOT_NOISE, newSkill, stepSkill, stepGun, fireGun, shotDamageAt,
+  searchContainer, takeMedkit as takeMedkitRule, dropPallet as dropPalletRule, breakPallet as breakPalletRule,
+  pushOffPallet, underPallet, palletVaultTarget, mapCandidates, palletCandidates, pickFocus, type Cand,
+} from './rules';
 import { Monster } from './monster';
 import { Hands } from './hands';
 import { TwistedPack } from './twisted';
 
-export interface Input { mx: number; mz: number; yaw: number; run: boolean; sneak: boolean; interact: boolean; interactPressed: boolean; heal: boolean; skillPressed: boolean; light: boolean; firePressed: boolean; reloadPressed: boolean }
-export const noInput = (): Input => ({ mx: 0, mz: 0, yaw: 0, run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false, firePressed: false, reloadPressed: false });
+export interface Input { mx: number; mz: number; yaw: number; run: boolean; sneak: boolean; interact: boolean; interactPressed: boolean; heal: boolean; skillPressed: boolean; light: boolean; firePressed: boolean; reloadPressed: boolean;
+  /** left button held now (the nightmare's lunge) */
+  fire: boolean;
+  /** answer to a skill check the client ran itself (multiplayer): which check (0 = none) and whether it was hit */
+  skillId: number; skillOk: boolean }
+export const noInput = (): Input => ({ mx: 0, mz: 0, yaw: 0, run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false, firePressed: false, reloadPressed: false, fire: false, skillId: 0, skillOk: false });
 export interface GameEvent { type: string; x?: number; y?: number; z?: number; id?: number; kind?: string }
 export interface Action { kind: 'search' | 'heal' | 'lock' | 'exit'; progress: number; target: number }
-export interface Skill { phase: 'warn' | 'run'; t: number; angle: number; zone: number; len: number }
+export type { Skill, Gun };
 export interface Focus { type: 'container' | 'locker' | 'pallet' | 'window' | 'exit'; id: number; x: number; z: number }
 export type { Vault };
 export interface Player extends Body {
@@ -25,11 +34,7 @@ export interface GameOpts {
   /** a map made in the editor (the school when absent) */
   layout?: LayoutDef;
 }
-/** Double-barrelled shotgun: shells in the barrels, spare shells, seconds left of a reload, seconds before it can fire again. */
-export interface Gun { loaded: number; reserve: number; reloading: number; cooldown: number }
-export const BARRELS = 2, START_SHELLS = 12, RELOAD_TIME = 1, FIRE_GAP = 0.25, SHOT_NOISE = 35;
-/** cone half-angle (rad) and range (m) of a shot; damage up close and at the far end */
-export const SHOT_CONE = 0.12, SHOT_RANGE = 15, SHOT_NEAR = 4, DMG_NEAR = 24, DMG_FAR = 8;
+export { BARRELS, START_SHELLS, RELOAD_TIME, FIRE_GAP, SHOT_NOISE, SHOT_CONE, SHOT_RANGE, SHOT_NEAR, DMG_NEAR, DMG_FAR } from './rules';
 export { RADIUS };
 export const MAX_HP = 4, KEYS_NEEDED = 3;
 export const SEARCH_TIME = 2.5, LOCK_TIME = 1.5, EXIT_TIME = 3, HEAL_TIME = 4;
@@ -103,62 +108,33 @@ export class Game {
   holdPlayer(secs: number) { const p = this.player; this.cancelAction(); p.held = secs; p.moving = false; p.running = false; }
   private updateGun(dt: number, input: Input) {
     const gun = this.gun, p = this.player;
-    gun.cooldown = Math.max(0, gun.cooldown - dt);
-    if (gun.reloading > 0) {
-      gun.reloading -= dt;
-      if (gun.reloading <= 0) { gun.reloading = 0; const n = Math.min(BARRELS - gun.loaded, gun.reserve); gun.loaded += n; gun.reserve -= n; this.emit('reloaded'); }
-      return;
-    }
-    if (input.reloadPressed) { this.startReload(); return; }
-    if (!input.firePressed || p.vault || gun.cooldown > 0) return;
-    if (gun.loaded <= 0) { if (gun.reserve > 0) this.startReload(); else this.emit('dryFire'); return; }
-    gun.loaded--; gun.cooldown = FIRE_GAP;
+    const r = stepGun(gun, dt, input.reloadPressed);
+    if (r === 'reloaded') this.emit('reloaded'); else if (r === 'reloadStart') this.emit('reloadStart');
+    if (r) return;
+    if (!input.firePressed || p.vault) return;
+    const f = fireGun(gun);
+    if (f === 'reload') this.emit('reloadStart'); else if (f === 'dry') this.emit('dryFire');
+    if (f !== 'shot') return;
     this.emit('shot', { x: p.x, y: p.y, z: p.z }); this.noise(p.x, p.z, p.y, SHOT_NOISE, 'shot');
     const hit = (x: number, z: number, y: number) => this.shotDamage(x, z, y);
     this.onShot?.(hit);
     const m = this.monster, dm = hit(m.x, m.z, m.y);
     if (dm > 0 && Math.hypot(m.x - p.x, m.z - p.z) <= 8 && !['inLocker', 'exitLocker', 'ceiling', 'dropping'].includes(m.state)) m.stun(0.8);
   }
-  private startReload() {
-    const gun = this.gun;
-    if (gun.loaded >= BARRELS || gun.reserve <= 0 || gun.reloading > 0) return;
-    gun.reloading = RELOAD_TIME; this.emit('reloadStart');
-  }
   /** Damage a shot fired now does to a target at (x,z,y): 0 outside the cone, out of range or behind a wall. */
   shotDamage(x: number, z: number, y: number): number {
-    const p = this.player, dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
-    if (d > SHOT_RANGE || Math.abs(y - p.y) > 1.3) return 0;
-    if (d > 1e-3) { const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), cos = (dx * fx + dz * fz) / d; if (cos < (d > 0.6 ? Math.cos(SHOT_CONE + Math.atan2(0.35, d)) : 0.2)) return 0; }
-    if (!this.nav.los({ x: p.x, y: p.y, z: p.z }, { x, y, z })) return 0;
-    return d <= SHOT_NEAR ? DMG_NEAR : DMG_NEAR + ((DMG_FAR - DMG_NEAR) * (d - SHOT_NEAR)) / (SHOT_RANGE - SHOT_NEAR);
+    return shotDamageAt(this.nav, this.player, x, z, y);
   }
   private cancelAction() { this.player.action = null; this.skill = null; this.skillTimer = 0; }
 
   private computeFocus() {
-    const p = this.player, m = this.map, lvl = levelOf(p.y), fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
-    let best: Focus | null = null, bs = Infinity;
-    const consider = (type: Focus['type'], id: number, x: number, z: number, range: number) => {
-      const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
-      if (d > range) return;
-      const dot = d > 1e-3 ? (dx * fx + dz * fz) / d : 1;
-      if (dot < 0.45 && d > 0.8) return;
-      const s = d - dot * 0.6;
-      if (s < bs) { bs = s; best = { type, id, x, z }; }
-    };
-    if (Math.abs(p.y - lvl * H) < 0.3) {
-      for (const c of m.containers) if (c.level === lvl && (!c.searched || c.loot === 'medkit')) consider('container', c.id, c.cx + 0.5, c.cz + 0.5, 1.7);
-      for (const l of m.lockers) if (l.level === lvl) consider('locker', l.id, l.cx + 0.5, l.cz + 0.5, 1.7);
-      for (const w of m.windows) if (w.level === lvl) consider('window', w.id, w.cx + 0.5, w.cz + 0.5, 1.6);
-      for (const pl of m.pallets) if (pl.level === lvl && pl.state !== 'broken') {
-        let bx = 0, bz = 0, bd = Infinity;
-        for (const [cx, cz] of pl.cells) { const d = Math.hypot(cx + 0.5 - p.x, cz + 0.5 - p.z); if (d < bd) { bd = d; bx = cx + 0.5; bz = cz + 0.5; } }
-        consider('pallet', pl.id, bx, bz, 1.6);
-      }
-      // the exit door is in the wall cell (cx, cz); (x, z) is the floor cell in front of it
-      if (lvl === 0) consider('exit', 0, m.exit.x + (m.exit.cx + 0.5 - m.exit.x) * 0.4, m.exit.z + (m.exit.cz + 0.5 - m.exit.z) * 0.4, 1.8);
-    }
-    this.focus = best;
-    this.prompt = this.promptFor(best);
+    const p = this.player, m = this.map, lvl = levelOf(p.y);
+    const cands: Cand[] = [...mapCandidates(m, p), ...palletCandidates(m, p)];
+    // the exit door is in the wall cell (cx, cz); (x, z) is the floor cell in front of it
+    if (lvl === 0) cands.push({ type: 'exit', id: 0, x: m.exit.x + (m.exit.cx + 0.5 - m.exit.x) * 0.4, z: m.exit.z + (m.exit.cz + 0.5 - m.exit.z) * 0.4, range: 1.8 });
+    const best = pickFocus(p, cands);
+    this.focus = best && { type: best.type as Focus['type'], id: best.id as number, x: best.x, z: best.z };
+    this.prompt = this.promptFor(this.focus);
   }
   private promptFor(f: Focus | null): string | null {
     const p = this.player, m = this.map;
@@ -213,17 +189,28 @@ export class Game {
   }
   private finishSearch(c: Container) {
     const p = this.player;
-    c.searched = true;
-    this.gun.reserve++; this.emit('shell');
-    if (c.loot === 'key') { c.loot = null; p.keys++; this.emit('pickup', { kind: 'key' }); this.say(p.keys >= KEYS_NEEDED ? `Você achou a última chave (${p.keys}/${KEYS_NEEDED}). Corra para a saída do saguão!` : `Você achou uma chave (${p.keys}/${KEYS_NEEDED})`); this.monster.onKeyPicked(); }
-    else if (c.loot === 'lock') { c.loot = null; p.locks++; this.emit('pickup', { kind: 'lock' }); this.say('Você achou uma tranca'); }
-    else if (c.loot === 'medkit') this.takeMedkit(c);
+    const got = searchContainer(c, this.inventory());
+    this.emit('shell');
+    if (got === 'key') { this.emit('pickup', { kind: 'key' }); this.say(p.keys >= KEYS_NEEDED ? `Você achou a última chave (${p.keys}/${KEYS_NEEDED}). Corra para a saída do saguão!` : `Você achou uma chave (${p.keys}/${KEYS_NEEDED})`); this.monster.onKeyPicked(); }
+    else if (got === 'lock') { this.emit('pickup', { kind: 'lock' }); this.say('Você achou uma tranca'); }
+    else if (got === 'medkit') this.saidMedkit(true);
+    else if (got === 'full-medkit') this.saidMedkit(false);
     else { this.emit('pickup', { kind: 'empty' }); this.say('Vazio'); }
   }
-  private takeMedkit(c: Container) {
-    const p = this.player;
-    if (p.medkit >= 4) { this.say('Você já carrega um kit médico cheio'); return; }
-    c.loot = null; p.medkit = 4; this.emit('pickup', { kind: 'medkit' }); this.say('Você pegou um kit médico (4 cargas)');
+  private takeMedkit(c: Container) { this.saidMedkit(takeMedkitRule(c, this.inventory())); }
+  private saidMedkit(took: boolean) {
+    if (!took) { this.say('Você já carrega um kit médico cheio'); return; }
+    this.emit('pickup', { kind: 'medkit' }); this.say('Você pegou um kit médico (4 cargas)');
+  }
+  /** The player's keys, locks, medkit and gun, as the shared rules see them (writes go back to the player and the gun). */
+  private inventory() {
+    const p = this.player, gun = this.gun;
+    return {
+      get keys() { return p.keys; }, set keys(v: number) { p.keys = v; },
+      get locks() { return p.locks; }, set locks(v: number) { p.locks = v; },
+      get medkit() { return p.medkit; }, set medkit(v: number) { p.medkit = v; },
+      gun,
+    };
   }
   private finishLock(l: Locker) {
     const p = this.player;
@@ -236,18 +223,15 @@ export class Game {
     if (!a || (a.kind !== 'search' && a.kind !== 'heal')) { this.skill = null; return; }
     const s = this.skill;
     if (s) {
-      s.t += dt;
-      if (s.phase === 'warn') { if (s.t >= 0.6) { s.phase = 'run'; s.t = 0; } return; }
-      s.angle = s.t / 1.1;
-      if (input.skillPressed) this.resolveSkill(s.angle >= s.zone && s.angle <= s.zone + s.len);
-      else if (s.angle >= 1) this.resolveSkill(false);
+      const r = stepSkill(s, dt, input.skillPressed);
+      if (r) this.resolveSkill(r === 'good');
       return;
     }
     if (!this.opts.skillChecks || this.actionPause > 0) return;
     this.skillTimer += dt;
     if (this.skillTimer >= 1) {
       this.skillTimer = 0;
-      if (this.R.next() < (a.kind === 'heal' ? 0.3 : 0.22)) { this.skill = { phase: 'warn', t: 0, angle: 0, zone: this.R.range(0.35, 0.82), len: 0.13 }; this.emit('skillWarn'); }
+      if (this.R.next() < (a.kind === 'heal' ? 0.3 : 0.22)) { this.skill = newSkill(this.R); this.emit('skillWarn'); }
     }
   }
   /** Public so tests can force an outcome. */
@@ -261,22 +245,16 @@ export class Game {
 
   private dropPallet(pl: Pallet) {
     const p = this.player, m = this.map;
-    pl.state = 'down';
-    for (const [cx, cz] of pl.cells) m.block[pl.level][idx(cx, cz)] = B_PALLET;
+    dropPalletRule(m, pl);
     const [c0x, c0z] = pl.cells[0];
     const push = (e: { x: number; z: number }, margin: number) => {
       if (pl.alongX) { if (Math.floor(e.z) === c0z) e.z = e.z < c0z + 0.5 ? c0z - margin : c0z + 1 + margin; }
       else if (Math.floor(e.x) === c0x) e.x = e.x < c0x + 0.5 ? c0x - margin : c0x + 1 + margin;
     };
     // the player's body (not only its centre) overlapping the fallen barricade is pushed to the nearer side
-    const xs = pl.cells.map(([cx]) => cx), zs = pl.cells.map(([, cz]) => cz);
-    const x0 = Math.min(...xs), x1 = Math.max(...xs) + 1, z0 = Math.min(...zs), z1 = Math.max(...zs) + 1;
-    if (p.x > x0 - RADIUS && p.x < x1 + RADIUS && p.z > z0 - RADIUS && p.z < z1 + RADIUS) {
-      if (pl.alongX) p.z = p.z < c0z + 0.5 ? c0z - RADIUS - 0.02 : c0z + 1 + RADIUS + 0.02;
-      else p.x = p.x < c0x + 0.5 ? c0x - RADIUS - 0.02 : c0x + 1 + RADIUS + 0.02;
-    }
+    pushOffPallet(pl, p, RADIUS);
     const mo = this.monster;
-    if (levelOf(mo.y) === pl.level && pl.cells.some(([cx, cz]) => Math.hypot(cx + 0.5 - mo.x, cz + 0.5 - mo.z) < 1.2)) { push(mo, 0.5); mo.stun(2); }
+    if (underPallet(pl, mo)) { push(mo, 0.5); mo.stun(2); }
     const mid = pl.cells[1] ?? pl.cells[0];
     this.emit('palletDrop', { id: pl.id, x: mid[0] + 0.5, y: pl.level * H, z: mid[1] + 0.5 });
     this.noise(p.x, p.z, p.y, 18, 'pallet');
@@ -289,14 +267,12 @@ export class Game {
     if (fast) this.noise(p.x, p.z, p.y, 10, 'vault');
   }
   private vaultPallet(pl: Pallet, fast: boolean) {
-    const p = this.player, [c0x, c0z] = pl.cells[0];
-    if (pl.alongX) this.startVault(p.x, p.z < c0z + 0.5 ? c0z + 1.5 : c0z - 0.5, fast);
-    else this.startVault(p.x < c0x + 0.5 ? c0x + 1.5 : c0x - 0.5, p.z, fast);
+    const t = palletVaultTarget(pl, this.player);
+    this.startVault(t.x, t.z, fast);
   }
   private vaultWindow(w: WindowV, fast: boolean) { this.vaulted(bodyVaultWindow(this.map, this.player, w, fast), fast); }
   breakPallet(pl: Pallet) {
-    pl.state = 'broken';
-    for (const [cx, cz] of pl.cells) if (this.map.block[pl.level][idx(cx, cz)] === B_PALLET) this.map.block[pl.level][idx(cx, cz)] = B_NONE;
+    breakPalletRule(this.map, pl);
     const mid = pl.cells[1] ?? pl.cells[0];
     this.emit('palletBreak', { id: pl.id, x: mid[0] + 0.5, y: pl.level * H, z: mid[1] + 0.5 });
   }

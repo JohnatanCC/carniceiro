@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { H, idx, isOpen, B_NONE, B_RUBBLE, surface, assignLoot, GameMap } from './map';
+import { H, idx, isOpen, B_NONE, B_RUBBLE, surface, assignLoot, GameMap, buildMap, FLOOR } from './map';
 import { parseLayout } from './layout';
 import { ESCOLA } from './layoutData';
 import { Nav, P3 } from './nav';
@@ -113,5 +113,41 @@ describe('escola nova', () => {
       expect(m.containers.some((c) => c.zone === inf.id && c.loot === 'medkit')).toBe(true);
       expect(m.containers.filter((c) => c.loot === 'medkit').length).toBe(3);
     }
+  });
+});
+
+const lootSig = (m: GameMap) => m.containers.map((c) => (c.loot === 'key' ? 'k' : c.loot === 'medkit' ? 'm' : c.loot === 'lock' ? 'l' : '-')).join('');
+describe('mapa da partida', () => {
+  it('buildMap without options is unchanged', () => {
+    const before: Record<number, string> = {
+      2: '--l-l-kl-ll-l--mll-kl-l-m-l--------m--l---k',
+      3: '-ml-llkll----llm----l---k-l-------l---k-llm',
+      4: '--llm-l-k-lk--lml----ll------lm--l----kl--l',
+      5: '--lk-l--k--l---m-llll--m--l----l--lk--l--ml',
+    };
+    for (const [s, sig] of Object.entries(before)) expect(lootSig(buildMap(Number(s)))).toBe(sig);
+    expect(buildMap(2).exit2).toBeUndefined();
+  });
+  it('match maps have exactly n keys, 3 medkits and no locks', () => {
+    for (let n = 1; n <= 12; n++) for (const s of [1, 7]) {
+      const sig = lootSig(buildMap(s, undefined, { keys: n, locks: false, secondExit: true }));
+      expect([...sig].filter((c) => c === 'k')).toHaveLength(n);
+      expect([...sig].filter((c) => c === 'm')).toHaveLength(3);
+      expect(sig).not.toContain('l');
+    }
+    // keys go to different rooms while there are rooms enough, and never the lobby or reception
+    const m = buildMap(3, undefined, { keys: 6, locks: false }), keyZones = m.containers.filter((c) => c.loot === 'key').map((c) => m.zones[c.zone]);
+    expect(new Set(keyZones.map((z) => z.id)).size).toBe(6);
+    for (const z of keyZones) expect(['lobby', 'reception']).not.toContain(z.type);
+    expect(new Set(keyZones.map((z) => z.level)).size).toBe(2);
+  });
+  it("the school's second exit is on the ground floor, reachable and far from the first", () => {
+    const m = buildMap(1, undefined, { secondExit: true }), e = m.exit2!;
+    expect(e).toBeDefined();
+    expect(m.cells[0][idx(Math.floor(e.x), Math.floor(e.z))]).toBe(FLOOR);
+    expect(m.cells[0][idx(e.cx, e.cz)]).not.toBe(FLOOR);
+    expect(Math.hypot(e.x - m.exit.x, e.z - m.exit.z)).toBeGreaterThanOrEqual(30);
+    const nav = new Nav(m);
+    expect(nav.findPath({ x: m.spawn.x, y: 0, z: m.spawn.z }, { x: e.x, y: 0, z: e.z })).not.toBeNull();
   });
 });

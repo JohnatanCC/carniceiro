@@ -13,11 +13,11 @@ const lerpAngle = (a: number, b: number, k: number) => { let d = (b - a) % (2 * 
  * at the pace the host made them; past the newest snap a player holds still.
  */
 export class Interp {
-  private snaps: Snap[] = [];
+  private snaps: Pick<Snap, 't' | 'players'>[] = [];
   private offset: number | null = null;
   private offs: { at: number; off: number }[] = [];
   constructor(private delay = 0.1) {}
-  push(s: Snap, at: number): void {
+  push(s: Pick<Snap, 't' | 'players'>, at: number): void {
     const last = this.snaps[this.snaps.length - 1];
     if (last && s.t <= last.t) return;
     this.offs.push({ at, off: at - s.t });

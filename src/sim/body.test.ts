@@ -66,3 +66,12 @@ describe('body movement', () => {
     expect(ba).toEqual(bc);
   });
 });
+
+describe('vault duration', () => {
+  it('vaultWindow with a duration takes that long', () => {
+    const m = buildMap(7), w = m.windows.find((x) => x.level === 0)!;
+    const b = w.passX ? body(w.cx - 0.5, w.cz + 0.5, -Math.PI / 2) : body(w.cx + 0.5, w.cz - 0.5, Math.PI);
+    expect(vaultWindow(m, b, w, false, 1.7)).toBe(true);
+    expect(b.vault!.dur).toBe(1.7);
+  });
+});

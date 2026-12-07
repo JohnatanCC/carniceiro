@@ -4,16 +4,24 @@ import {
   newRoom, addMember, removeMember, toggleSide, setReady, setSettings, tick, resolveSize, resolveKeys,
   type RoomState, type Settings, type Member,
 } from './room';
-import { Match, SIM_DT, type Snap } from '../sim/match';
+import { Match, SIM_DT, applyWorld, modsOf, type Snap, type SnapPlayer, type WorldState } from '../sim/match';
+import { RESULT_TIME } from '../sim/mrules';
 import type { GameMap } from '../sim/map';
 import type { Body } from '../sim/body';
-import type { Input } from '../sim/game';
+import { type Input, type GameEvent, noInput } from '../sim/game';
 import type { Side } from '../sim/side';
 import { Predictor } from './predict';
 import { Interp, type Pose } from './interp';
 
-export type Phase = 'sala' | 'partida' | 'fim';
-export interface View { me: Body; others: Map<string, Pose & { side: Side }> }
+export type Phase = 'sala' | 'partida' | 'resultado' | 'fim';
+export interface View {
+  me: Body; others: Map<string, Pose & { side: Side }>;
+  /** this player's state as the host has it (null before the first snap) */
+  meState: SnapPlayer | null;
+  /** everyone's state as the host has it (positions are the raw ones: draw from `others`) */
+  players: SnapPlayer[];
+  world: WorldState | null;
+}
 
 /** a fixed step a hair short still counts, so frames of exactly SIM_DT never drift a step behind */
 const EPS = 1e-9;
@@ -34,6 +42,8 @@ export class Session {
   errorSeq = 0;
   seed: number | null = null;
   members: Member[] = [];
+  /** everyone the match started with (who left stays here, by name, for the HUD and the result) */
+  roster: Member[] = [];
   map: GameMap | null = null;
   /** host only */
   match: Match | null = null;
@@ -52,6 +62,15 @@ export class Session {
   /** the own body before the last fixed step, to draw it between steps */
   private prev: { x: number; y: number; z: number } | null = null;
   private changes = 0;
+  /** events for this screen (sounds, messages) not taken yet */
+  private sceneEvents: GameEvent[] = [];
+  /** host: events not sent to the guests yet */
+  private netEvents: GameEvent[] = [];
+  /** guest: the last snap from the host */
+  private last: Snap | null = null;
+  private resultAt = 0;
+  /** a skill check answer for the next input */
+  private answer: { id: number; ok: boolean } | null = null;
 
   private constructor(private t: Transport, readonly isHost: boolean, private name: string) { this.myId = t.id; }
 
@@ -89,6 +108,10 @@ export class Session {
     this.cur = { ...i };
     if (prev) for (const k of PRESSES) this.cur[k] = this.cur[k] || prev[k];
   }
+  /** The answer to a skill check this screen ran; it goes with the next input. */
+  answerSkill(id: number, ok: boolean) { this.answer = { id, ok }; }
+  /** The events since the last call, oldest first (each once). */
+  takeEvents(): GameEvent[] { const e = this.sceneEvents; this.sceneEvents = []; return e; }
   /** Stop the held movement (the tab lost focus with a key down): stand still, keep the look. */
   release() { this.cur = { ...this.take(), mx: 0, mz: 0, run: false, sneak: false, interact: false }; }
   /** Leave the room (a guest), or close it for everyone (the host). */
@@ -106,6 +129,7 @@ export class Session {
       if (r.start) this.startMatch();
       else if (this.countdownShown() !== this.shown) this.publishRoom();
     }
+    if (this.isHost && this.phase === 'resultado' && this.clock - this.resultAt >= RESULT_TIME) { this.backToRoom(); return; }
     if (this.phase !== 'partida') return;
     this.acc += dt;
     while (this.acc >= SIM_DT - EPS) {
@@ -117,7 +141,10 @@ export class Session {
         const mt = this.match!;
         mt.push(this.myId, this.seq, [i]);
         mt.step();
-        if (++this.steps % SNAP_EVERY === 0) this.t.broadcast({ t: 'snap', snap: mt.snap() } satisfies ToGuest);
+        const ev = mt.drainEvents();
+        this.sceneEvents.push(...ev); this.netEvents.push(...ev);
+        if (++this.steps % SNAP_EVERY === 0 || mt.result) { this.t.broadcast({ t: 'snap', snap: mt.snap(this.netEvents) } satisfies ToGuest); this.netEvents = []; }
+        if (mt.result) { this.phase = 'resultado'; this.resultAt = this.clock; this.changed(); return; }
       } else {
         this.predictor!.input(this.seq, i);
         this.batch.push(i);
@@ -130,15 +157,13 @@ export class Session {
     const others = new Map<string, Pose & { side: Side }>();
     const sideOf = (id: string): Side => this.members.find((m) => m.id === id)?.side ?? 'sonhador';
     if (this.isHost) {
-      const mt = this.match!;
-      for (const p of mt.players.values()) if (p.id !== this.myId) {
-        const b = p.body;
-        others.set(p.id, { x: b.x, y: b.y, z: b.z, yaw: b.yaw, moving: b.moving, running: b.running, sneaking: b.sneaking, side: p.side });
-      }
-      return { me: this.between(mt.players.get(this.myId)!.body), others };
+      const mt = this.match!, snap = mt.snap();
+      for (const p of snap.players) if (p.id !== this.myId) others.set(p.id, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, moving: p.moving, running: p.running, sneaking: p.sneaking, side: p.side });
+      return { me: this.between(mt.players.get(this.myId)!.body), others, meState: snap.players.find((p) => p.id === this.myId) ?? null, players: snap.players, world: snap.world };
     }
     for (const [id, pose] of this.interp.sample(this.clock)) if (id !== this.myId) others.set(id, { ...pose, side: sideOf(id) });
-    return { me: this.between(this.predictor!.body), others };
+    const l = this.last;
+    return { me: this.between(this.predictor!.body), others, meState: l?.players.find((p) => p.id === this.myId) ?? null, players: l?.players ?? [], world: l?.world ?? null };
   }
 
   private ownBody() { return this.isHost ? this.match?.players.get(this.myId)?.body ?? null : this.predictor?.body ?? null; }
@@ -164,7 +189,7 @@ export class Session {
       }
       case 'side': return this.applyFor(from, toggleSide(room, from));
       case 'ready': return this.applyFor(from, setReady(room, from, !!m.on));
-      case 'settings': { const p: Partial<Settings> = {}; if (m.size !== undefined) p.size = m.size; if (m.keys !== undefined) p.keys = m.keys; return this.applyFor(from, setSettings(room, from, p)); }
+      case 'settings': { const p: Partial<Settings> = {}; if (m.size !== undefined) p.size = m.size; if (m.keys !== undefined) p.keys = m.keys; if (m.friendlyFire !== undefined) p.friendlyFire = !!m.friendlyFire; return this.applyFor(from, setSettings(room, from, p)); }
       case 'input': if (this.match && Array.isArray(m.inputs)) this.match.push(from, m.seq, m.inputs as Input[]); return;
       case 'leave': return this.dropGuest(from);
     }
@@ -194,15 +219,30 @@ export class Session {
   }
   private startMatch() {
     const room = this.room!, d = room.members.filter((x) => x.side === 'sonhador').length;
-    const settings = { size: resolveSize(room.settings, d), keys: resolveKeys(room.settings, d) };
+    const settings = { size: resolveSize(room.settings, d), keys: resolveKeys(room.settings, d), friendlyFire: room.settings.friendlyFire };
     this.seed = Math.floor(Math.random() * 2 ** 31);
-    this.members = room.members.map((x) => ({ ...x }));
-    this.match = new Match(this.seed, this.members);
+    this.members = room.members.map((x) => ({ ...x })); this.roster = this.members.map((x) => ({ ...x }));
+    this.match = new Match(this.seed, this.members, { keys: settings.keys, friendlyFire: settings.friendlyFire });
+    this.sceneEvents = []; this.netEvents = []; this.steps = 0; this.prev = null;
     this.map = this.match.map;
     this.phase = 'partida';
     this.t.lock?.();
     this.t.broadcast({ t: 'start', seed: this.seed, settings, members: this.members } satisfies ToGuest);
     this.changed();
+  }
+
+  /** After the result: the same room, nobody ready, ready for another match. */
+  private backToRoom() {
+    this.room = { ...this.room!, members: this.room!.members.map((x) => ({ ...x, ready: false })), countdown: null };
+    this.clearMatch();
+    this.t.unlock?.();
+    this.t.broadcast({ t: 'lobby', state: this.room } satisfies ToGuest);
+    this.publishRoom();
+  }
+  private clearMatch() {
+    this.match = null; this.predictor = null; this.map = null; this.last = null; this.prev = null;
+    this.phase = 'sala'; this.acc = 0; this.batch = []; this.answer = null; this.cur = null;
+    this.interp = new Interp();
   }
 
   // ---- guest ----
@@ -211,28 +251,36 @@ export class Session {
     switch (m.t) {
       case 'room':
         this.room = m.state;
-        if (this.phase === 'partida') this.members = this.members.filter((x) => m.state.members.some((y) => y.id === x.id));
+        if (this.phase === 'partida' || this.phase === 'resultado') this.members = this.members.filter((x) => m.state.members.some((y) => y.id === x.id));
         this.error = null; this.changed(); return;
       case 'erro':
         this.refuse(m.msg);
         if (!this.room) { this.phase = 'fim'; this.t.close(); }
         this.changed(); return;
       case 'start': {
-        this.seed = m.seed; this.members = m.members;
-        // the same seed and members give the same map and spawns the host has
-        const local = new Match(m.seed, m.members);
+        this.seed = m.seed; this.members = m.members; this.roster = m.members.map((x) => ({ ...x }));
+        // the same seed, members and settings give the same map and spawns the host has
+        const local = new Match(m.seed, m.members, { keys: m.settings.keys, friendlyFire: m.settings.friendlyFire });
+        const mine = local.players.get(this.myId)!;
         this.map = local.map;
-        this.predictor = new Predictor(local.map, { ...local.players.get(this.myId)!.body });
+        this.predictor = new Predictor(local.map, { ...mine.body }, modsOf(mine));
+        this.sceneEvents = []; this.last = null;
         this.phase = 'partida'; this.acc = 0; this.changed(); return;
       }
       case 'snap': {
         if (this.phase !== 'partida') return;
         const s = m.snap as Snap;
+        this.last = s;
+        applyWorld(this.map!, s.world);
+        this.sceneEvents.push(...s.events);
         this.interp.push(s, this.clock);
         const mine = s.players.find((p) => p.id === this.myId);
         if (mine) this.predictor!.reconcile(mine);
+        if (s.world.result) { this.phase = 'resultado'; this.changed(); }
         return;
       }
+      case 'lobby':
+        this.room = m.state; this.clearMatch(); this.changed(); return;
     }
   }
   private end(why: string) {
@@ -240,7 +288,8 @@ export class Session {
     this.phase = 'fim'; this.error = why; this.changed();
   }
   private take(): Input {
-    const i = this.cur ?? { mx: 0, mz: 0, yaw: this.view0Yaw(), run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false, firePressed: false, reloadPressed: false };
+    const i = { ...(this.cur ?? { ...noInput(), yaw: this.view0Yaw() }) };
+    if (this.answer) { i.skillId = this.answer.id; i.skillOk = this.answer.ok; this.answer = null; }
     if (this.cur) { this.cur = { ...this.cur }; for (const k of PRESSES) this.cur[k] = false; }
     return i;
   }

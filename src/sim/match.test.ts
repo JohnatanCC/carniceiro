@@ -1,7 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { canStand } from './body';
-import { noInput, type Input } from './game';
-import { Match, SIM_DT, MAX_QUEUE, spawnPoints } from './match';
+import { canStand, SP_RUN } from './body';
+import { SON_HP, CHANCES, RESPAWN_TIME, REVIVE_MUL, PES_SPEED, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HOLD_LUNGE, LUNGE_MAX, LUNGE_MUL, PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, ALERT_TIME, SHOT_STUN, SCRATCH_GAP, SCRATCH_LIFE, KEY_DEPOSIT, EXIT_WINDOW } from './mrules';
+import { newSkill, BARRELS, START_SHELLS } from './rules';
+import { rng } from './rng';
+import { W, idx, FLOOR, B_NONE } from './map';
+import { noInput, SEARCH_TIME, type Input } from './game';
+import { Match, SIM_DT, MAX_QUEUE, SKILL_TIMEOUT, spawnPoints, modsOf, scratchList } from './match';
 import { lane } from './testLane';
 const fwd = (): Input => ({ ...noInput(), mz: 1 });
 const trio = () => new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }]);
@@ -91,5 +95,350 @@ describe('Match', () => {
     mt.step();
     expect(b.vault).not.toBeNull();
     expect(mt.snap().players.find((p) => p.id === 'h')!.vault).not.toBeNull();
+  });
+});
+
+/** one input per step for `id`, as the network would bring them */
+const drive = (mt: Match, id: string, i: Partial<Input>, steps: number) => {
+  for (let k = 0; k < steps; k++) { const p = mt.players.get(id)!; mt.push(id, p.qseq + 1, [{ ...noInput(), yaw: p.body.yaw, ...i }]); mt.step(); }
+};
+const son = (mt: Match, id: string) => mt.players.get(id)!.son!;
+const kill = (mt: Match, id: string) => { for (let k = 0; k < SON_HP; k++) { son(mt, id).invuln = 0; mt.hurt(id, 1); } };
+
+describe('Match: vida e morte do sonhador', () => {
+  it('four hits kill; with chances left the body stays and the dreamer respawns after 30 s far from the nightmare', () => {
+    const mt = trio(), b = put(mt, 'h', lane(mt.map)), at = { x: b.x, z: b.z };
+    mt.hurt('h', 1);
+    expect(son(mt, 'h').hp).toBe(SON_HP - 1); expect(son(mt, 'h').boost).toBeGreaterThan(0);
+    mt.hurt('h', 1); // still invulnerable
+    expect(son(mt, 'h').hp).toBe(SON_HP - 1);
+    kill(mt, 'h');
+    const s = son(mt, 'h');
+    expect(s.life).toBe('morto'); expect(s.chances).toBe(CHANCES - 1);
+    expect(s.corpse).toMatchObject({ x: at.x, z: at.z });
+    drive(mt, 'h', {}, Math.round((RESPAWN_TIME - 0.5) / SIM_DT));
+    expect(s.life).toBe('morto');
+    drive(mt, 'h', {}, Math.round(1 / SIM_DT));
+    expect(s.life).toBe('vivo'); expect(s.hp).toBe(SON_HP); expect(s.corpse).toBeNull();
+    const pes = mt.players.get('g2')!.body;
+    expect(Math.hypot(b.x - pes.x, b.z - pes.z)).toBeGreaterThan(25);
+    expect(canStand(mt.map, b, b.x, b.z)).toBe(true);
+  });
+  it('a teammate holding E on the body makes the respawn 4x faster and brings them back beside it', () => {
+    const mt = trio(), b = put(mt, 'h', lane(mt.map)), at = { x: b.x, z: b.z };
+    put(mt, 'g1', { x: at.x, z: at.z - 1 }).yaw = Math.PI; // looking at the body
+    kill(mt, 'h');
+    drive(mt, 'g1', { interact: true }, Math.round((RESPAWN_TIME / REVIVE_MUL + 0.2) / SIM_DT));
+    expect(son(mt, 'h').life).toBe('vivo');
+    expect(Math.hypot(b.x - at.x, b.z - at.z)).toBeLessThan(1);
+    expect(son(mt, 'g1').action?.kind).not.toBe('revive');
+  });
+  it('the last death (no chances left) is final and drops the keys carried', () => {
+    const mt = trio(), b = put(mt, 'h', lane(mt.map));
+    son(mt, 'h').chances = 0; son(mt, 'h').inv.keys = 2;
+    kill(mt, 'h');
+    expect(son(mt, 'h').life).toBe('fora'); expect(son(mt, 'h').inv.keys).toBe(0);
+    expect(mt.dropped).toHaveLength(1);
+    expect(mt.dropped[0]).toMatchObject({ n: 2, x: b.x, z: b.z });
+    expect(mt.kills).toBe(1);
+    drive(mt, 'h', {}, Math.round((RESPAWN_TIME + 1) / SIM_DT));
+    expect(son(mt, 'h').life).toBe('fora');
+  });
+  it('dying cancels the actions of the dead and of whoever was healing them', () => {
+    const mt = trio(), b = put(mt, 'h', lane(mt.map));
+    son(mt, 'g1').action = { kind: 'heal', target: 'h', progress: 0.5 };
+    son(mt, 'h').action = { kind: 'search', target: 3, progress: 0.5 };
+    b.vault = { fx: b.x, fz: b.z, tx: b.x, tz: b.z - 1, t: 0, dur: 1 };
+    kill(mt, 'h');
+    expect(son(mt, 'h').action).toBeNull(); expect(son(mt, 'g1').action).toBeNull(); expect(b.vault).toBeNull();
+  });
+  it('a dead dreamer does not move and cannot be hit', () => {
+    const mt = trio(), b = put(mt, 'h', lane(mt.map));
+    kill(mt, 'h');
+    const z0 = b.z, left = son(mt, 'h').respawn;
+    drive(mt, 'h', { mz: 1 }, 30);
+    expect(b.z).toBe(z0);
+    mt.hurt('h', 1);
+    expect(son(mt, 'h').life).toBe('morto'); expect(son(mt, 'h').chances).toBe(CHANCES - 1);
+    expect(son(mt, 'h').respawn).toBeCloseTo(left - 30 * SIM_DT, 5);
+  });
+  it('the nightmare runs 15% faster than a running dreamer, sneaking or not', () => {
+    const mt = trio(), b = put(mt, 'g2', lane(mt.map)), z0 = b.z;
+    drive(mt, 'g2', { mz: 1, sneak: true }, 60);
+    expect(z0 - b.z).toBeCloseTo(SP_RUN * PES_SPEED, 1);
+  });
+});
+
+const pes = (mt: Match) => mt.players.get('g2')!.pes!;
+/** a nightmare at `at`, a dreamer `d` m ahead of it (toward -z) */
+const face = (mt: Match, d: number) => { const at = lane(mt.map), n = put(mt, 'g2', at); n.yaw = 0; const h = put(mt, 'h', { x: at.x, z: at.z - d }); return { n, h }; };
+/** a floor cell with a one-cell wall to the north and floor beyond it, both standable */
+const acrossWall = (m: Match['map']) => {
+  for (let cz = 3; cz < W - 1; cz++) for (let cx = 1; cx < W - 1; cx++) {
+    if (m.cells[0][idx(cx, cz)] !== FLOOR || m.cells[0][idx(cx, cz - 1)] === FLOOR || m.ramp[idx(cx, cz - 1)] || m.cells[0][idx(cx, cz - 2)] !== FLOOR) continue;
+    const a = { x: cx + 0.5, y: 0, z: cz + 0.35, yaw: 0, vault: null, moving: false, running: false, sneaking: false }, b = { ...a, z: cz - 1 - 0.35 };
+    if (canStand(m, a, a.x, a.z) && canStand(m, b, b.x, b.z) && m.block[0][idx(cx, cz)] === B_NONE && m.block[0][idx(cx, cz - 2)] === B_NONE) return { a, b };
+  }
+  throw new Error('no wall');
+};
+
+describe('Match: o pesadelo', () => {
+  it('a click hits a dreamer in front within 1.8 m and takes one bar; then a 2.7 s pause', () => {
+    const mt = trio(); face(mt, 1.2);
+    drive(mt, 'g2', { fire: true }, 2); drive(mt, 'g2', {}, 1);
+    expect(son(mt, 'h').hp).toBe(SON_HP - 1);
+    drive(mt, 'g2', {}, Math.round((SWING_TIME + PAUSE_HIT - 0.2) / SIM_DT));
+    expect(pes(mt).attack).toBe('pausa');
+    drive(mt, 'g2', {}, Math.round(0.4 / SIM_DT));
+    expect(pes(mt).attack).toBe('pronto');
+  });
+  it('a miss pauses 1.5 s', () => {
+    const mt = trio(); face(mt, 3);
+    drive(mt, 'g2', { fire: true }, 2); drive(mt, 'g2', {}, 1);
+    expect(son(mt, 'h').hp).toBe(SON_HP);
+    drive(mt, 'g2', {}, Math.round((SWING_TIME + PAUSE_MISS + 0.2) / SIM_DT));
+    expect(pes(mt).attack).toBe('pronto');
+  });
+  it('holding the button lunges at 1.5x for at most 0.6 s and swings at the end', () => {
+    const mt = trio(), { n } = face(mt, 5.4), z0 = n.z;
+    drive(mt, 'g2', { fire: true }, Math.round((HOLD_LUNGE + LUNGE_MAX + 0.3) / SIM_DT));
+    expect(z0 - n.z).toBeCloseTo(SP_RUN * PES_SPEED * LUNGE_MUL * LUNGE_MAX, 0);
+    expect(['golpe', 'pausa']).toContain(pes(mt).attack);
+    expect(son(mt, 'h').hp).toBe(SON_HP - 1);
+  });
+  it('a lunge into a wall ends in a missed swing', () => {
+    const mt = trio(), { a } = acrossWall(mt.map), n = put(mt, 'g2', { x: a.x, z: a.z + 0.6 }); n.yaw = 0;
+    put(mt, 'h', lane(mt.map));
+    drive(mt, 'g2', { fire: true }, Math.round((HOLD_LUNGE + 0.25) / SIM_DT));
+    expect(['golpe', 'pausa']).toContain(pes(mt).attack);
+    drive(mt, 'g2', { fire: true }, Math.round((SWING_TIME + PAUSE_MISS + 0.1) / SIM_DT));
+    expect(pes(mt).attack).not.toBe('pausa');
+  });
+  it('no hit through a wall', () => {
+    const mt = trio(), { a, b } = acrossWall(mt.map), n = put(mt, 'g2', a); n.yaw = 0; put(mt, 'h', b);
+    drive(mt, 'g2', { fire: true }, 2); drive(mt, 'g2', {}, 1);
+    expect(son(mt, 'h').hp).toBe(SON_HP);
+  });
+  it('space at a fallen pallet breaks it; at a window vaults it in 1.7 s', () => {
+    const mt = trio(), pl = mt.map.pallets.find((x) => x.level === 0)!, [cx, cz] = pl.cells[pl.cells.length > 1 ? 1 : 0];
+    mt.dropPallet(pl);
+    const spots = pl.alongX ? [{ x: cx + 0.5, z: cz + 1.5, yaw: 0 }, { x: cx + 0.5, z: cz - 0.5, yaw: Math.PI }] : [{ x: cx + 1.5, z: cz + 0.5, yaw: Math.PI / 2 }, { x: cx - 0.5, z: cz + 0.5, yaw: -Math.PI / 2 }];
+    const s = spots.find((q) => canStand(mt.map, { ...mt.players.get('g2')!.body, y: 0 }, q.x, q.z))!;
+    const n = put(mt, 'g2', s); n.yaw = s.yaw;
+    drive(mt, 'g2', { skillPressed: true }, 1);
+    drive(mt, 'g2', { mz: 1 }, Math.round((PES_BREAK - 0.2) / SIM_DT));
+    expect(pl.state).toBe('down');
+    expect(Math.hypot(n.x - s.x, n.z - s.z)).toBeLessThan(0.01); // still while breaking
+    drive(mt, 'g2', {}, Math.round(0.4 / SIM_DT));
+    expect(pl.state).toBe('broken');
+
+    const w = mt.map.windows.find((x) => x.level === 0)!, m = put(mt, 'g2', w.passX ? { x: w.cx - 0.5, z: w.cz + 0.5 } : { x: w.cx + 0.5, z: w.cz - 0.5 });
+    m.yaw = w.passX ? -Math.PI / 2 : Math.PI;
+    drive(mt, 'g2', { interactPressed: true }, 1);
+    expect(m.vault).toBeNull(); // E does nothing for the nightmare
+    drive(mt, 'g2', { skillPressed: true }, 1);
+    expect(m.vault?.dur).toBe(PES_VAULT);
+  });
+  it('a pallet dropped on the nightmare stuns it for 2 s', () => {
+    const mt = trio(), pl = mt.map.pallets.find((x) => x.level === 0)!, [cx, cz] = pl.cells[0];
+    const n = put(mt, 'g2', { x: cx + 0.5, z: cz + 0.5 });
+    mt.dropPallet(pl);
+    expect(pes(mt).stun).toBeCloseTo(PALLET_STUN);
+    expect(canStand(mt.map, n, n.x, n.z)).toBe(true);
+    const x0 = n.x, z0 = n.z;
+    drive(mt, 'g2', { mz: 1 }, Math.round((PALLET_STUN - 0.2) / SIM_DT));
+    expect(Math.hypot(n.x - x0, n.z - z0)).toBeLessThan(0.01);
+    drive(mt, 'g2', { mz: 1 }, Math.round(0.5 / SIM_DT));
+    expect(pes(mt).stun).toBe(0); expect(modsOf(mt.players.get('g2')!).frozen).toBe(false);
+  });
+});
+
+/** `id` standing in front of container `c`, looking at it */
+const atContainer = (mt: Match, id: string, c: Match['map']['containers'][number]) => {
+  const b = mt.players.get(id)!.body;
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const x = c.cx + 0.5 + dx * 0.95, z = c.cz + 0.5 + dz * 0.95;
+    if (c.level === 0 && canStand(mt.map, { ...b, y: 0 }, x, z)) { put(mt, id, { x, z }); b.yaw = Math.atan2(dx, dz); return b; }
+  }
+  return null;
+};
+const quiet = () => new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }], { skillChecks: false });
+
+describe('Match: o sonhador', () => {
+  it('searching a drawer with E gives its key to the searcher only', () => {
+    const mt = quiet(), c = mt.map.containers.find((x) => x.loot === 'key' && atContainer(mt, 'h', x))!;
+    put(mt, 'g2', lane(mt.map));
+    drive(mt, 'h', { interact: true }, Math.round((SEARCH_TIME + 0.2) / SIM_DT));
+    expect(c.searched).toBe(true);
+    expect(son(mt, 'h').inv.keys).toBe(1); expect(son(mt, 'g1').inv.keys).toBe(0);
+    expect(son(mt, 'h').inv.gun.reserve).toBe(START_SHELLS - BARRELS + 1);
+  });
+  it("healing a teammate takes 4 s per bar with a kit (using the healer's charge) and 8 s without", () => {
+    const mt = quiet(), at = lane(mt.map);
+    put(mt, 'h', { x: at.x, z: at.z - 1 }); const g = put(mt, 'g1', at); g.yaw = 0;
+    son(mt, 'h').hp = 2; son(mt, 'g1').inv.medkit = 4;
+    drive(mt, 'g1', { interact: true }, Math.round((HEAL_KIT + 0.1) / SIM_DT));
+    expect(son(mt, 'h').hp).toBe(3); expect(son(mt, 'g1').inv.medkit).toBe(3);
+    son(mt, 'g1').inv.medkit = 0;
+    drive(mt, 'g1', { interact: true }, Math.round((HEAL_KIT + 0.1) / SIM_DT));
+    expect(son(mt, 'h').hp).toBe(3);
+    drive(mt, 'g1', { interact: true }, Math.round((HEAL_HAND - HEAL_KIT) / SIM_DT));
+    expect(son(mt, 'h').hp).toBe(4);
+  });
+  it('self-heal needs a kit', () => {
+    const mt = quiet(); put(mt, 'h', lane(mt.map));
+    son(mt, 'h').hp = 2;
+    drive(mt, 'h', { heal: true }, Math.round((HEAL_KIT + 0.5) / SIM_DT));
+    expect(son(mt, 'h').hp).toBe(2);
+    son(mt, 'h').inv.medkit = 4;
+    drive(mt, 'h', { heal: true }, Math.round((HEAL_KIT + 0.1) / SIM_DT));
+    expect(son(mt, 'h').hp).toBe(3); expect(son(mt, 'h').inv.medkit).toBe(3);
+  });
+  it('a skill answer for the current check counts; a stale id is ignored; silence is a fail', () => {
+    const mt = quiet(), c = mt.map.containers.find((x) => x.loot !== 'key' && atContainer(mt, 'h', x))!;
+    drive(mt, 'h', { interact: true }, 60);
+    const s = son(mt, 'h'), p0 = s.action!.progress;
+    expect(s.action?.kind).toBe('search'); expect(c.searched).toBe(false);
+    s.skill = { ...newSkill(rng(1)), id: 8 };
+    drive(mt, 'h', { interact: true, skillId: 7, skillOk: true }, 1);
+    expect(s.skill?.id).toBe(8);
+    drive(mt, 'h', { interact: true, skillId: 8, skillOk: true }, 1);
+    expect(s.skill).toBeNull(); expect(s.action!.progress).toBeGreaterThan(p0 + 0.05);
+    const p1 = s.action!.progress;
+    s.skill = { ...newSkill(rng(1)), id: 9, t: SKILL_TIMEOUT - 0.1 };
+    drive(mt, 'h', { interact: true }, Math.round(0.2 / SIM_DT));
+    expect(s.skill).toBeNull(); expect(s.action!.progress).toBeLessThan(p1);
+    expect(mt.alerts).toHaveLength(1);
+  });
+  it('a failed check, a fast vault and a dropped pallet raise alerts; a shot does not', () => {
+    const mt = quiet(), w = mt.map.windows.find((x) => x.level === 0)!;
+    const b = put(mt, 'h', w.passX ? { x: w.cx - 0.5, z: w.cz + 0.5 } : { x: w.cx + 0.5, z: w.cz - 0.5 }); b.yaw = w.passX ? -Math.PI / 2 : Math.PI;
+    drive(mt, 'h', { run: true, interactPressed: true }, 1);
+    expect(b.vault).not.toBeNull(); expect(mt.alerts).toHaveLength(1);
+    drive(mt, 'h', {}, Math.round((ALERT_TIME + 0.1) / SIM_DT));
+    expect(mt.alerts).toHaveLength(0);
+    const pl = mt.map.pallets.find((x) => x.level === 0)!, [cx, cz] = pl.cells[pl.cells.length > 1 ? 1 : 0];
+    const spots = pl.alongX ? [{ x: cx + 0.5, z: cz + 1.4, yaw: 0 }, { x: cx + 0.5, z: cz - 0.4, yaw: Math.PI }] : [{ x: cx + 1.4, z: cz + 0.5, yaw: Math.PI / 2 }, { x: cx - 0.4, z: cz + 0.5, yaw: -Math.PI / 2 }];
+    const s = spots.find((q) => canStand(mt.map, { ...b, y: 0 }, q.x, q.z))!;
+    put(mt, 'h', s).yaw = s.yaw;
+    drive(mt, 'h', { interactPressed: true }, 1);
+    expect(pl.state).toBe('down'); expect(mt.alerts).toHaveLength(1);
+    mt.drainEvents();
+    drive(mt, 'h', { firePressed: true }, 1);
+    expect(mt.drainEvents().some((e) => e.type === 'shot')).toBe(true);
+    expect(mt.alerts).toHaveLength(1);
+  });
+  it('friendly fire takes one bar when on and nothing when off', () => {
+    for (const ff of [true, false]) {
+      const mt = new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }], { skillChecks: false, friendlyFire: ff });
+      const at = lane(mt.map), h = put(mt, 'h', at); h.yaw = 0; put(mt, 'g1', { x: at.x, z: at.z - 3 });
+      drive(mt, 'h', { firePressed: true }, 1);
+      expect(son(mt, 'g1').hp).toBe(ff ? SON_HP - 1 : SON_HP);
+    }
+  });
+  it('a shot within 8 m stuns the nightmare', () => {
+    const mt = quiet(), at = lane(mt.map), h = put(mt, 'h', at); h.yaw = 0; put(mt, 'g2', { x: at.x, z: at.z - 5 });
+    drive(mt, 'h', { firePressed: true }, 1);
+    expect(mt.players.get('g2')!.pes!.stun).toBeGreaterThan(SHOT_STUN - 0.05);
+  });
+  it('dropped keys are picked up with E', () => {
+    const mt = quiet(), at = lane(mt.map), h = put(mt, 'h', at); h.yaw = 0;
+    mt.dropped.push({ id: 1, x: at.x, y: 0, z: at.z - 1, n: 2 });
+    drive(mt, 'h', { interactPressed: true }, 1);
+    expect(son(mt, 'h').inv.keys).toBe(2); expect(mt.dropped).toHaveLength(0);
+  });
+  it('running leaves a scratch every 0.8 m that is gone after 6 s; walking leaves none', () => {
+    const mt = quiet(); put(mt, 'h', lane(mt.map));
+    drive(mt, 'h', { mz: 1 }, 60);
+    expect(mt.scratches).toHaveLength(0);
+    drive(mt, 'h', { mz: 1, run: true }, 60);
+    expect(mt.scratches.length).toBeGreaterThanOrEqual(Math.floor(SP_RUN / SCRATCH_GAP) - 1);
+    expect(mt.scratches.length).toBeLessThanOrEqual(Math.ceil(SP_RUN / SCRATCH_GAP) + 1);
+    drive(mt, 'h', {}, Math.round((SCRATCH_LIFE + 0.1) / SIM_DT));
+    expect(mt.scratches).toHaveLength(0);
+  });
+});
+
+/** `id` in front of door k (0 = exit, 1 = exit2), looking at it */
+const atDoor = (mt: Match, id: string, k: 0 | 1) => {
+  const e = k ? mt.map.exit2! : mt.map.exit, b = put(mt, id, { x: e.x, z: e.z });
+  b.yaw = Math.atan2(-(e.cx + 0.5 - e.x), -(e.cz + 0.5 - e.z));
+  return b;
+};
+const crowd = (n: number, opts = {}) => new Match(7, [...Array.from({ length: n }, (_, k) => ({ id: `s${k}`, side: 'sonhador' as const })), { id: 'n', side: 'pesadelo' as const }], { skillChecks: false, ...opts });
+const finalKill = (mt: Match, id: string) => { son(mt, id).chances = 0; kill(mt, id); };
+
+describe('Match: portas e fim', () => {
+  it('keys from any dreamer at either door add to one counter; the last key opens both and starts 3 minutes', () => {
+    const mt = new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }], { skillChecks: false, keys: 2 });
+    expect(mt.doors).toMatchObject({ keys: 0, need: 2, open: false, timer: null, spikes: false });
+    son(mt, 'h').inv.keys = 1; son(mt, 'g1').inv.keys = 1;
+    atDoor(mt, 'h', 0); atDoor(mt, 'g1', 1);
+    drive(mt, 'h', { interact: true }, Math.round((KEY_DEPOSIT + 0.1) / SIM_DT));
+    expect(mt.doors.keys).toBe(1); expect(son(mt, 'h').inv.keys).toBe(0); expect(mt.doors.open).toBe(false);
+    drive(mt, 'g1', { interact: true }, Math.round((KEY_DEPOSIT + 0.1) / SIM_DT));
+    expect(mt.doors.keys).toBe(2); expect(mt.doors.open).toBe(true);
+    expect(mt.doors.timer).toBeGreaterThan(EXIT_WINDOW - 0.2);
+  });
+  it('a dreamer at an open door escapes', () => {
+    const mt = quiet(); put(mt, 'g1', lane(mt.map)); atDoor(mt, 'h', 1);
+    mt.doors.open = true; mt.doors.timer = EXIT_WINDOW;
+    drive(mt, 'h', {}, 1);
+    expect(son(mt, 'h').life).toBe('fugiu'); expect(son(mt, 'g1').life).toBe('vivo');
+  });
+  it('when the timer ends the doors shut with spikes, the ones inside get aura and any death is final', () => {
+    const mt = quiet(); put(mt, 'h', lane(mt.map)); put(mt, 'g1', lane(mt.map));
+    kill(mt, 'g1');
+    mt.doors.open = true; mt.doors.timer = 0.05;
+    drive(mt, 'h', {}, 6);
+    expect(mt.doors).toMatchObject({ open: false, spikes: true });
+    expect(son(mt, 'h').aura).toBe(true); expect(son(mt, 'g1').aura).toBe(true);
+    kill(mt, 'h');
+    expect(son(mt, 'h').life).toBe('fora');
+    drive(mt, 'g1', {}, Math.round((RESPAWN_TIME + 0.5) / SIM_DT));
+    expect(son(mt, 'g1').life).toBe('vivo'); expect(son(mt, 'g1').aura).toBe(true);
+  });
+  it('the match ends when no dreamer is left inside; the nightmare wins with 3 kills', () => {
+    const mt = crowd(4);
+    for (const id of ['s0', 's1', 's2']) finalKill(mt, id);
+    mt.step();
+    expect(mt.result).toBeNull();
+    mt.doors.open = true; mt.doors.timer = EXIT_WINDOW; atDoor(mt, 's3', 0); mt.step();
+    expect(mt.result).toMatchObject({ nightmareWins: true, kills: 3 });
+    expect(mt.result!.dreamers).toEqual([{ id: 's0', outcome: 'caiu' }, { id: 's1', outcome: 'caiu' }, { id: 's2', outcome: 'caiu' }, { id: 's3', outcome: 'fugiu' }]);
+    const t = mt.time; mt.step(); expect(mt.time).toBe(t); // nothing moves after the end
+
+    const two = crowd(2);
+    finalKill(two, 's0'); two.doors.open = true; atDoor(two, 's1', 0); two.step();
+    expect(two.result?.nightmareWins).toBe(false);
+    const both = crowd(2);
+    finalKill(both, 's0'); finalKill(both, 's1'); both.step();
+    expect(both.result?.nightmareWins).toBe(true);
+  });
+  it('a dreamer who leaves drops their keys and is listed as gone', () => {
+    const mt = quiet(), b = put(mt, 'h', lane(mt.map));
+    son(mt, 'h').inv.keys = 2;
+    mt.remove('h'); mt.step();
+    expect(mt.dropped).toEqual([expect.objectContaining({ n: 2, x: b.x, z: b.z })]);
+    expect(son(mt, 'h').life).toBe('saiu');
+    expect(mt.result).toBeNull();
+    expect(mt.snap().players.map((p) => p.id)).not.toContain('h');
+    mt.remove('g1'); mt.step();
+    expect(mt.result?.dreamers).toEqual([{ id: 'h', outcome: 'saiu' }, { id: 'g1', outcome: 'saiu' }]);
+    // who left counts for neither side: no kills, no win for the nightmare
+    expect(mt.result?.nightmareWins).toBe(false);
+  });
+  it('a snap stays small with many scratch marks (one data channel message)', () => {
+    const mt = quiet();
+    for (let k = 0; k < 128; k++) mt.scratches.push({ x: 10.123456 + k * 0.37, y: 0, z: 20.987654, yaw: 1.23456789 * k, t: (k % 60) / 10 + 0.0123 });
+    expect(JSON.stringify(mt.snap()).length).toBeLessThan(6000);
+    const back = scratchList(mt.world());
+    expect(back).toHaveLength(128);
+    expect(back[5].x).toBeCloseTo(10.123456 + 5 * 0.37, 1); expect(back[5].t).toBeCloseTo(0.5123, 1);
+  });
+  it('if the last nightmare leaves, the dreamers inside escape', () => {
+    const mt = quiet(); kill(mt, 'g1');
+    mt.remove('g2'); mt.step();
+    expect(mt.result).toMatchObject({ nightmareWins: false, dreamers: [{ id: 'h', outcome: 'fugiu' }, { id: 'g1', outcome: 'fugiu' }] });
   });
 });

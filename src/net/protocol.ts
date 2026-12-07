@@ -3,7 +3,7 @@ import type { Member, RoomState, Settings } from './room';
 
 /** What the browsers of a room say to each other. Guests speak to the host (C→H); the host answers (H→C). */
 export type { Side };
-export const PROTOCOL_V = 1;
+export const PROTOCOL_V = 2;
 export const WRONG_VERSION = 'Versão diferente do jogo';
 
 /** guest → host */
@@ -11,14 +11,16 @@ export type ToHost =
   | { t: 'hello'; v: number; name: string }
   | { t: 'side' }
   | { t: 'ready'; on: boolean }
-  | { t: 'settings'; size?: Settings['size']; keys?: Settings['keys'] }
+  | { t: 'settings'; size?: Settings['size']; keys?: Settings['keys']; friendlyFire?: boolean }
   | { t: 'input'; seq: number; inputs: unknown[] }
   | { t: 'leave' };
 
 /** host → guests */
 export type ToGuest =
   | { t: 'room'; state: RoomState }
-  | { t: 'start'; seed: number; settings: { size: Exclude<Settings['size'], 'dinamico'>; keys: number }; members: Member[] }
+  | { t: 'start'; seed: number; settings: { size: Exclude<Settings['size'], 'dinamico'>; keys: number; friendlyFire: boolean }; members: Member[] }
+  /** the match is over and its result shown: everyone back to the room */
+  | { t: 'lobby'; state: RoomState }
   | { t: 'snap'; snap: unknown }
   | { t: 'erro'; msg: string };
 

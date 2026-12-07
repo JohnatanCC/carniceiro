@@ -3,7 +3,7 @@
  * handshake (offer, answer, ICE candidates) between the host and whoever joins. It never sees the game itself.
  * Pure: the WebSocket glue is in server/sinal.ts.
  */
-export type SigIn = { t: 'create' } | { t: 'join'; code: string } | { t: 'signal'; to: string; data: unknown } | { t: 'start' };
+export type SigIn = { t: 'create' } | { t: 'join'; code: string } | { t: 'signal'; to: string; data: unknown } | { t: 'start' } | { t: 'reopen' };
 export type SigOut =
   | { t: 'created'; code: string; id: string }
   | { t: 'joined'; code: string; id: string; host: string }
@@ -56,6 +56,11 @@ export class SignalRooms {
       case 'start': {
         const room = this.roomOf.get(conn);
         if (room && room.host === conn) room.started = true;
+        return;
+      }
+      case 'reopen': {
+        const room = this.roomOf.get(conn);
+        if (room && room.host === conn) room.started = false;
         return;
       }
     }

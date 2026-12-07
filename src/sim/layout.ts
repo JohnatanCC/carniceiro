@@ -20,6 +20,8 @@ export interface LayoutDef {
   spawn: { x: number; z: number; yaw: number };
   monsterSpawn: { level: number; x: number; z: number };
   exit: { x: number; z: number; cx: number; cz: number };
+  /** a second exit, used only by multiplayer matches */
+  exit2?: { x: number; z: number; cx: number; cz: number };
   /** container that always holds a medkit (the school's infirmary) */
   infirmaryMedkit?: [level: number, cx: number, cz: number];
   /** per-cell finish, one char per cell like `floors` (' ' or '.' = default): wall finish on solid cells, floor finish on open ones */

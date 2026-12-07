@@ -27,6 +27,7 @@
   `RESULT_TIME = 12`; `SCRATCH_LIFE = 6`; `SCRATCH_GAP = 0.8`.
 - Sonhador começa com a espingarda como no modo de 1 jogador (`BARRELS` carregados, `START_SHELLS - BARRELS` de reserva); toda busca dá 1 cartucho; o mapa da partida tem `keys` chaves, 3 kits médicos e nenhuma tranca.
 - Fogo amigo é opção da sala (`friendlyFire`, padrão `true`, só o anfitrião muda).
+- Pesadelo: velocidade fixa (`PES_SPEED` sempre, ignorando correr/agachar; só a investida muda); nenhum som de passos do pesadelo. Raio de terror desligado no armário e 6 s indetectável ao sair ficam para a 2.2 (`terrorBand` já recebe `hidden`).
 - Pesadelo vence com `min(WIN_KILLS, nº de sonhadores na partida)` eliminados; vitória do sonhador é individual (fugiu = venceu); com 2 pesadelos a vitória é dos dois; quem saiu da partida aparece como "saiu" e não conta.
 - Comandos: testes `npx vitest run`; tipos `npx tsc --noEmit -p .`.
 
@@ -302,7 +303,7 @@
 
 **Interfaces:**
 - `TERROR_BANDS = [{ max: 32, from: 0, to: 29 }, { max: 16, from: 29, to: 59 }, { max: 8, from: 59, to: 88 }, { chase: true, from: 88, to: Infinity }]`.
-- `terrorBand(dist: number, chase: boolean): 0 | 1 | 2 | 3 | null` — `null` além de 32 m; `3` em perseguição.
+- `terrorBand(dist: number, chase: boolean, hidden = false): 0 | 1 | 2 | 3 | null` — `null` além de 32 m ou com `hidden`; `3` em perseguição.
 - `isChase(pes: SnapPlayer, me: Body, seen: boolean): boolean` — pesadelo correndo (`running` ou investida), a ≤ 12 m e `seen` (linha de visão: `shotDamageAt` > 0 ou equivalente).
 - `AudioEngine.terror(band | null)`: um laço por faixa (`loopStart/loopEnd` no mesmo buffer, `to = Infinity` → `duration`), troca com fade de 0,6 s; `null` silencia. Só o sonhador vivo ouve (distância ao pesadelo mais perto).
 

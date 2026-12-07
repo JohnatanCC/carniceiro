@@ -41,6 +41,10 @@ describe('SignalRooms', () => {
     r2.message('h', { t: 'start' });
     r2.message('g', { t: 'join', code: code2 });
     expect(l2('g')).toEqual({ t: 'erro', msg: 'A partida já começou' });
+    // back in the room after the match: the code lets people in again
+    r2.message('h', { t: 'reopen' });
+    r2.message('g', { t: 'join', code: code2 });
+    expect(l2('g')).toMatchObject({ t: 'joined', code: code2 });
   });
   it('signal is relayed only inside the same room', () => {
     const { rooms, out, open, create, last } = setup();
