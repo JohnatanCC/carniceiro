@@ -7,6 +7,8 @@ import { rng } from './sim/rng';
  * tape drag, saturation, a closing filter and a tremble.
  */
 export const MUSIC_SECONDS = 60;
+/** how loud the menu music plays (was 0.6: too loud) */
+export const MUSIC_VOLUME = 0.36;
 const BEAT = 60 / 64, BAR = BEAT * 4, PHRASE = BAR * 2;
 const TAU = Math.PI * 2;
 const sstep = (a: number, b: number, x: number) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
@@ -156,7 +158,7 @@ export class MenuMusic {
       src.start(); this.src = src;
     }
     const ctx = this.ctx; void ctx.resume();
-    const g = this.out.gain; g.cancelScheduledValues(ctx.currentTime); g.setValueAtTime(g.value, ctx.currentTime); g.linearRampToValueAtTime(0.6, ctx.currentTime + 2.5);
+    const g = this.out.gain; g.cancelScheduledValues(ctx.currentTime); g.setValueAtTime(g.value, ctx.currentTime); g.linearRampToValueAtTime(MUSIC_VOLUME, ctx.currentTime + 2.5);
     this.playing = true;
   }
 

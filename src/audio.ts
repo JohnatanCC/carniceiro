@@ -3,6 +3,8 @@ const NAMES = ['ambiente', 'perseguicao', 'terror', 'drip', 'exit_open', 'glass'
   'locker_burst', 'locker_shake', 'mstep', 'pallet_break', 'pallet_drop', 'pickup', 'roar1', 'roar2', 'scream1', 'scream2', 'scream3', 'search', 'skill_fail',
   'skill_good', 'skill_warn', 'step', 'vault'];
 type Pos = [number, number, number];
+/** everything the game plays goes through this gain (was 0.9: too loud) */
+export const MASTER_VOLUME = 0.55;
 interface Loop { src: AudioBufferSourceNode; gain: GainNode; panner?: PannerNode }
 
 /** All sound: positional effects, proximity-driven ambience and the chase track. Missing files are skipped. */
@@ -24,7 +26,7 @@ export class AudioEngine {
       this.ctx = new AC();
     } catch { return; }
     const ctx = this.ctx;
-    this.master = ctx.createGain(); this.master.gain.value = 0.9; this.master.connect(ctx.destination);
+    this.master = ctx.createGain(); this.master.gain.value = MASTER_VOLUME; this.master.connect(ctx.destination);
     await Promise.all(NAMES.map(async (n) => {
       try {
         const r = await fetch(`${import.meta.env.BASE_URL}audio/${n}.ogg`);
