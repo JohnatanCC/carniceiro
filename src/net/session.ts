@@ -1,7 +1,7 @@
 import type { Transport } from './transport';
 import { PROTOCOL_V, checkHello, type ToGuest, type ToHost } from './protocol';
 import {
-  newRoom, addMember, removeMember, toggleSide, setReady, setSettings, tick, resolveSize, resolveKeys,
+  newRoom, addMember, removeMember, toggleSide, toggleKind, setReady, setSettings, tick, resolveSize, resolveKeys,
   type RoomState, type Settings, type Member,
 } from './room';
 import { Match, SIM_DT, applyWorld, modsOf, type Snap, type SnapPlayer, type WorldState } from '../sim/match';
@@ -103,6 +103,8 @@ export class Session {
 
   // ---- actions ----
   toggleSide() { if (this.isHost) this.apply(toggleSide(this.room!, this.myId)); else this.toHost({ t: 'side' }); }
+  /** the next kind of nightmare, for a member on that side */
+  toggleKind() { if (this.isHost) this.apply(toggleKind(this.room!, this.myId)); else this.toHost({ t: 'kind' }); }
   setReady(on: boolean) { if (this.isHost) this.apply(setReady(this.room!, this.myId, on)); else this.toHost({ t: 'ready', on }); }
   setSettings(p: Partial<Settings>) { if (this.isHost) this.apply(setSettings(this.room!, this.myId, p)); else this.toHost({ t: 'settings', ...p }); }
   /** The input held now; each fixed step takes it, and a press counts for one step only. */
@@ -191,6 +193,7 @@ export class Session {
         this.room = r; this.publishRoom(); return;
       }
       case 'side': return this.applyFor(from, toggleSide(room, from));
+      case 'kind': return this.applyFor(from, toggleKind(room, from));
       case 'ready': return this.applyFor(from, setReady(room, from, !!m.on));
       case 'settings': { const p: Partial<Settings> = {}; if (m.size !== undefined) p.size = m.size; if (m.keys !== undefined) p.keys = m.keys; if (m.friendlyFire !== undefined) p.friendlyFire = !!m.friendlyFire; if (m.enemies !== undefined) p.enemies = !!m.enemies; return this.applyFor(from, setSettings(room, from, p)); }
       case 'input': if (this.match && Array.isArray(m.inputs)) this.match.push(from, m.seq, m.inputs as Input[]); return;
