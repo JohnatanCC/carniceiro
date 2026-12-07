@@ -5,7 +5,7 @@ import { WALL_FINISHES, FLOOR_FINISHES, wallFinish, floorFinish, type Finish } f
 import {
   type EditMap, type Cell, type Region, History, fromMiddle, cell, rectCells, lineCells, roomOutline, drawRoom, drawWall, eraseWalls, paintWalls,
   paintFloor, fillRegion, removeFloor, place, canPlace, erase, setSpawn, setExit, setMonster, exitFront, detectRegions, setRegionMeta,
-  validate, rampAt, rampCells, setLampPower, inLot, ROOM_TYPES, KIND_NAMES, type Problem, aimDecal, placeDecal, eraseDecal, decalAt, setWear,
+  validate, rampAt, rampCells, setLampPower, inLot, ROOM_TYPES, KIND_NAMES, type Problem, aimDecal, placeDecal, eraseDecal, decalAt, decalIndex, setWear,
 } from './model';
 import { DECALS, decalById, decalKey } from '../render/textureSet';
 import { TEXTURE_URLS } from '../render/textures';
@@ -55,10 +55,13 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
   const dragRef = useRef<typeof drag>(null);
   const setDrag = (d: typeof drag) => { dragRef.current = d; setDragState(d); };
   const [selected, setSelected] = useState<Cell | null>(null);
-  // wear decals: the one chosen to stick on clicks, and the hand-placed one selected on the map (index into map.decals)
+  // wear decals: the one chosen to stick on clicks, and the place of the hand-placed one selected on the map
+  // (kept by place, not list index: undo, redo and edits reorder the list; another floor hides it)
   const [decalId, setDecalId] = useState<string | null>(null);
-  const [decalSel, setDecalSel] = useState(-1);
+  const [decalPick, setDecalPick] = useState<DecalDef | null>(null);
+  const decalSel = decalPick && decalPick.level === level ? decalIndex(map, decalPick) : -1;
   const selDecal: DecalDef | null = map.decals[decalSel] ?? null;
+  const setDecalSel = (k: number, m = map) => setDecalPick(m.decals[k] ?? null);
   const [regionSel, setRegionSel] = useState<number | null>(null);
   const [filter, setFilter] = useState('');
   const [open, setOpen] = useState<Record<number, boolean>>({});
@@ -134,7 +137,7 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
     if (kind === 'down') {
       if (tool === 'decal') {
         const d = decalId ? aimDecal(map, level, c[0], c[1], e.fx, e.fz, decalId) : null, next = d ? placeDecal(map, d) : map;
-        if (next === map) say(decalHint(decalId)); else { commit(next); setDecalSel(next.decals.length - 1); }
+        if (next === map) say(decalHint(decalId)); else { commit(next); setDecalSel(next.decals.length - 1, next); }
         return;
       }
       if (tool === 'select') { setSelected(inLot(map, c[0], c[1]) ? c : null); setRegionSel(null); setDecalSel(tab === 'decoracao' ? decalAt(map, level, c[0], c[1]) : -1); return; }
@@ -158,7 +161,7 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
     if (!selDecal) return;
     const rest = { ...map, decals: map.decals.filter((_, i) => i !== decalSel) }, next = placeDecal(rest, { ...selDecal, ...patch });
     if (next === rest) { say('Girado assim não cabe aqui.'); return; }
-    commit(next); setDecalSel(next.decals.length - 1);
+    commit(next); setDecalSel(next.decals.length - 1, next);
   };
   const turnDecal = () => { if (selDecal && (selDecal.face === 'chao' || selDecal.face === 'teto')) editDecal({ rot: ((selDecal.rot + 1) % 4) as DecalDef['rot'] }); };
   const delDecal = () => { if (selDecal) { commit({ ...map, decals: map.decals.filter((_, i) => i !== decalSel) }); setDecalSel(-1); } };
@@ -199,7 +202,7 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
     setTab(t); setSub('Todos'); setItem(null); setDrag(null); setDecalId(null); setDecalSel(-1);
     setTool(t === 'paredes' ? 'room' : t === 'pisos' ? 'bucket' : 'select');
   };
-  const chooseItem = (it: Item) => { setDecalId(null); if (item === it.ch) { setItem(null); setTool('select'); return; } setItem(it.ch); setTool('place'); setSelected(null); };
+  const chooseItem = (it: Item) => { setDecalId(null); setDecalSel(-1); if (item === it.ch) { setItem(null); setTool('select'); return; } setItem(it.ch); setTool('place'); setSelected(null); };
   const chooseDecal = (id: string) => { setItem(null); setSelected(null); setDecalSel(-1); if (decalId === id) { setDecalId(null); setTool('select'); return; } setDecalId(id); setTool('decal'); };
   const tryTest = () => {
     if (errors.length) { say('Ainda há problemas: veja a lista à direita.'); return; }

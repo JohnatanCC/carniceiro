@@ -43,4 +43,14 @@ describe('world with the pixel-art textures', () => {
     expect(walls.some((k) => k.startsWith('surf:ladrilho_'))).toBe(false);
     expect(isWallMat('decal:racha_p')).toBe(true); expect(isWallMat('decal:mancha_1')).toBe(false); expect(isWallMat('surf:forro_a:ffffff')).toBe(false);
   });
+  it('a window sill in a half wall is dado, not plaster', () => {
+    const rows = ['###W####', '#......#', '#......#', '#......#', '########'];
+    const w = buildWorld(parseLayout(def({ floors: [pad(rows), pad([])] }), []), tex, { light: flat, exit: false });
+    const sill = Object.keys(w.mats).filter((k) => k.startsWith('surf:barrado_')).flatMap((k) => meshesOf(w.group, w.mats[k])).some((m) => {
+      const p = m.geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i++) if (Math.abs(p.getZ(i)) < 1e-6 && Math.abs(p.getX(i) - 3) < 1e-6 && Math.abs(p.getY(i) - 0.95) < 1e-6) return true;
+      return false;
+    });
+    expect(sill).toBe(true);
+  });
 });

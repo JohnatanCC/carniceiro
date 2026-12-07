@@ -267,6 +267,9 @@ export function decalAt(m: EditMap, level: number, x: number, z: number, face?: 
   }
   return -1;
 }
+/** Index of the decal at the same place (level, cell, face) as `d`, or -1: a selection that survives undo and reordering. */
+export const decalIndex = (m: EditMap, d: Pick<DecalDef, 'level' | 'x' | 'z' | 'face'>): number =>
+  m.decals.findIndex((o) => o.level === d.level && o.x === d.x && o.z === d.z && o.face === d.face);
 export function eraseDecal(m: EditMap, level: number, x: number, z: number, face?: Face): EditMap {
   const k = decalAt(m, level, x, z, face);
   return k < 0 ? m : { ...m, decals: m.decals.filter((_, i) => i !== k) };

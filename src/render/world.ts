@@ -87,7 +87,7 @@ export function buildWorld(map: GameMap, tex: Textures, opts: WorldOpts = {}): W
     // door lintels
     for (const { cx, cz } of map.doorways.filter((d) => d.level === level)) surfB(plain, 'a').box(cx + 0.5, y0 + (2.3 + H) / 2, cz + 0.5, 1, H - 2.3, 1, 0, 0.5);
     for (const w of map.windows) if (w.level === level) {
-      surfB(plain, 'a').box(w.cx + 0.5, y0 + 0.475, w.cz + 0.5, 1, 0.95, 1, 0, 0.5);
+      surfB(plain.lower ?? plain, 'a').box(w.cx + 0.5, y0 + 0.475, w.cz + 0.5, 1, 0.95, 1, 0, 0.5);
       surfB(plain, 'a').box(w.cx + 0.5, y0 + (2.15 + H) / 2, w.cz + 0.5, 1, H - 2.15, 1, 0, 0.5);
       B.wood.box(w.cx + 0.5, y0 + 0.98, w.cz + 0.5, w.passX ? 1.04 : 1, 0.06, w.passX ? 1 : 1.04);
     }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fromMiddle, aimDecal, placeDecal, eraseDecal, decalAt, setWear,
+import { fromMiddle, decalIndex, aimDecal, placeDecal, eraseDecal, decalAt, setWear,
   blankMap, fromSchool, cell, drawWall, drawRoom, eraseWalls, paintWalls, paintFloor, fillRegion, removeFloor,
   place, erase, setSpawn, setExit, setMonster, detectRegions, setRegionMeta, toLayout, validate, rectCells, lineCells, History,
 } from './model';
@@ -230,5 +230,12 @@ describe('adesivos de desgaste', () => {
     expect(aimDecal(room(), 0, 6, 6, 0.5, 0.5, 'mancha_1')).toMatchObject({ x: 6, z: 6, face: 'chao', rot: 0, flip: false, scale: 1 });
     expect(aimDecal(room(), 0, 6, 6, 0.5, 0.5, 'goteira')).toMatchObject({ x: 6, z: 6, face: 'teto' });
     expect(aimDecal(room(), 0, 11, 8, 0.5, 0.5, 'mancha_2')).toMatchObject({ x: 10, z: 7, face: 'chao' });
+  });
+  it('a seleção segue o adesivo pelo lugar, não pela posição na lista (desfazer, trocar de andar)', () => {
+    const a = D({ x: 4, z: 3, face: 'n', id: 'racha_p' }), b = D({ x: 6, z: 6, face: 'chao', id: 'mancha_1' });
+    const m = placeDecal(placeDecal(room(), a), b), swapped = { ...m, decals: [m.decals[1], m.decals[0]] };
+    expect(decalIndex(m, a)).toBe(0); expect(decalIndex(swapped, a)).toBe(1);
+    expect(decalIndex(m, { ...a, level: 1 })).toBe(-1);
+    expect(decalIndex(eraseDecal(m, 0, 4, 3), a)).toBe(-1);
   });
 });
