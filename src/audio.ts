@@ -7,6 +7,15 @@ const NAMES = ['ambiente', 'drip', 'exit_open', 'glass', 'growl', 'heal', 'hit',
 type Pos = [number, number, number];
 /** the Retorcidos and the Lâmina (every sound named ret… or lam…): they were too loud against the rest */
 export const RETORCIDO_VOLUME = 0.45;
+/**
+ * Sounds that came out harsh, softened: played quieter (`vol` times) and through a low-pass at `corte` Hz that takes
+ * the scrape off the top. The Carniceiro's screams and roars, and his teleport (the growl as he goes, the locker
+ * bursting open as he comes out).
+ */
+export const SUAVES: Record<string, { vol: number; corte: number }> = {
+  roar1: { vol: 0.55, corte: 3200 }, roar2: { vol: 0.55, corte: 3200 }, scream1: { vol: 0.5, corte: 3000 }, scream3: { vol: 0.5, corte: 3000 },
+  growl: { vol: 0.55, corte: 2600 }, locker_burst: { vol: 0.6, corte: 3800 },
+};
 /** everything the game plays goes through this gain (was 0.9: too loud) */
 export const MASTER_VOLUME = 0.55;
 /** how loud a nightmare's music plays (its gain): the chase section louder than the others */
@@ -146,8 +155,15 @@ export class AudioEngine {
     if (!ctx || !b || ctx.state !== 'running') return;
     const src = ctx.createBufferSource(); src.buffer = b; src.playbackRate.value = rate;
     const g = ctx.createGain(); g.gain.value = vol * (/^(ret|lam)[A-Z]/.test(name) ? RETORCIDO_VOLUME : 1);
-    if (pos) src.connect(g).connect(this.panner(pos, far)).connect(this.master); else src.connect(g).connect(this.master);
+    const head = this.suave(name, src, g);
+    if (pos) head.connect(g).connect(this.panner(pos, far)).connect(this.master); else head.connect(g).connect(this.master);
     src.start();
+  }
+  /** a harsh sound (SUAVES): its source through the low-pass, and its gain turned down; others as they are */
+  private suave(name: string, src: AudioBufferSourceNode, g?: GainNode): AudioNode {
+    const s = SUAVES[name]; if (!s || !this.ctx) return src;
+    const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = s.corte; f.Q.value = 0.5;
+    if (g) g.gain.value *= s.vol; return src.connect(f);
   }
   loop(key: string, name: string, pos: Pos | null, vol = 1) {
     const ctx = this.ctx;
@@ -155,9 +171,10 @@ export class AudioEngine {
     const b = this.built(name);
     if (!b) return;
     const src = ctx.createBufferSource(); src.buffer = b; src.loop = true;
-    const gain = ctx.createGain(); gain.gain.value = 0; gain.gain.linearRampToValueAtTime(vol, ctx.currentTime + 0.4);
+    const gain = ctx.createGain(); gain.gain.value = 0; gain.gain.linearRampToValueAtTime(vol * (SUAVES[name]?.vol ?? 1), ctx.currentTime + 0.4);
+    const head = this.suave(name, src);   // its quieter level goes in the ramp above
     let panner: PannerNode | undefined;
-    if (pos) { panner = this.panner(pos); src.connect(gain).connect(panner).connect(this.master); } else src.connect(gain).connect(this.master);
+    if (pos) { panner = this.panner(pos); head.connect(gain).connect(panner).connect(this.master); } else head.connect(gain).connect(this.master);
     src.start(); this.loops.set(key, { src, gain, panner });
   }
   stopLoop(key: string, fade = 0.4) {
