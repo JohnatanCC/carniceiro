@@ -167,6 +167,20 @@ describe('Session: a partida em rede', () => {
     await play([h], 4);
     expect(Math.hypot(p.body.x - x0, p.body.z - z0)).toBeGreaterThan(1);
   });
+  it('the host hunts a dreamer bot: the bot walks off on its own', async () => {
+    const hub = new LocalHub();
+    const h = Session.host(hub.create(), 'B0T2', 'Ana');
+    await settle();
+    h.toggleSide(); h.addBot('sonhador');
+    const bot = h.room!.members.find((m) => m.bot)!;
+    expect(bot.side).toBe('sonhador');
+    h.setReady(true);
+    await play([h], 3.2);
+    expect(h.phase).toBe('partida');
+    const p = h.match!.players.get(bot.id)!, x0 = p.body.x, z0 = p.body.z;
+    await play([h], 4);
+    expect(Math.hypot(p.body.x - x0, p.body.z - z0)).toBeGreaterThan(1);
+  });
   it('only the host adds or removes bots', async () => {
     const { h, g1 } = await room3();
     g1.addBot('pesadelo'); await settle(); await settle();
