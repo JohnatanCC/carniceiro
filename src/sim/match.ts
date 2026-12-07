@@ -4,11 +4,14 @@ import { type Input, type GameEvent, noInput } from './game';
 import type { Side } from './side';
 import { Nav } from './nav';
 import { rng, type Rng } from './rng';
-import { newGun } from './rules';
+import { newGun, dropPallet as dropPalletRule, breakPallet, pushOffPallet, underPallet } from './rules';
+import type { Pallet } from './map';
 import {
   type SonState, type PesState, type MAction, PES_SPEED, LUNGE_MUL, BOOST_MUL, BOOST_TIME, INVULN_TIME, SON_HP, CHANCES,
-  RESPAWN_TIME, REVIVE_MUL, HEAL_RANGE,
+  RESPAWN_TIME, REVIVE_MUL, HEAL_RANGE, HOLD_LUNGE, LUNGE_MAX, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HIT_RANGE, HIT_CONE,
+  PES_VAULT, PES_BREAK, PALLET_STUN,
 } from './mrules';
+import { RADIUS, SP_RUN } from './body';
 
 /**
  * A multiplayer match, as the host runs it: every player's body on the same map, moved one fixed step at a time
@@ -34,7 +37,7 @@ export interface MPlayer {
   son?: SonState; pes?: PesState;
 }
 /** What changes how a body moves this step. */
-export interface Mods { speedMul: number; frozen: boolean; side: Side }
+export interface Mods { speedMul: number; frozen: boolean; side: Side; /** a lunge: straight ahead whatever the keys */ forward?: boolean }
 const FREE: Mods = { speedMul: 1, frozen: false, side: 'sonhador' };
 export interface Dropped { id: number; x: number; y: number; z: number; n: number }
 export interface MatchOpts { keys?: number; friendlyFire?: boolean }
@@ -46,16 +49,21 @@ export interface Snap { t: number; players: SnapPlayer[] }
  * turns; a nightmare moves at its one fixed speed whatever the run/sneak keys say.
  */
 export function stepPlayer(m: GameMap, b: Body, i: Input, mods: Mods = FREE): void {
-  if (mods.frozen) { b.yaw = i.yaw; b.moving = false; b.running = false; return; }
-  const inp = mods.side === 'pesadelo' ? { ...i, sneak: false, run: true } : i;
+  if (mods.frozen) { if (!b.vault) b.yaw = i.yaw; b.moving = false; b.running = false; if (b.vault) stepBody(m, b, i, SIM_DT); return; }
+  const pes = mods.side === 'pesadelo';
+  const inp = pes ? { ...i, sneak: false, run: true, ...(mods.forward ? { mx: 0, mz: 1 } : {}) } : i;
   stepBody(m, b, inp, SIM_DT, mods.speedMul);
-  if (!b.vault && i.interactPressed) { const w = windowAhead(m, b); if (w) vaultWindow(m, b, w, i.run); }
+  // a dreamer vaults with E (fast when running); a nightmare with Space, slowly
+  if (b.vault || !(pes ? i.skillPressed : i.interactPressed)) return;
+  const w = windowAhead(m, b);
+  if (w) vaultWindow(m, b, w, pes ? false : i.run, pes ? PES_VAULT : undefined);
 }
 /** How this player's body moves this step. */
 export function modsOf(p: MPlayer): Mods {
   if (p.pes) {
-    const busy = p.pes.attack === 'golpe' || p.pes.attack === 'pausa' || p.pes.stun > 0;
-    return { side: 'pesadelo', frozen: busy, speedMul: PES_SPEED * (p.pes.attack === 'investida' ? LUNGE_MUL : 1) };
+    const busy = p.pes.attack === 'golpe' || p.pes.attack === 'pausa' || p.pes.stun > 0 || !!p.pes.breaking;
+    const lunge = p.pes.attack === 'investida';
+    return { side: 'pesadelo', frozen: busy, speedMul: PES_SPEED * (lunge ? LUNGE_MUL : 1), forward: lunge };
   }
   const s = p.son!;
   return { side: 'sonhador', frozen: s.life !== 'vivo', speedMul: s.boost > 0 ? BOOST_MUL : 1 };
@@ -109,7 +117,7 @@ export class Match {
         const none: Input = { ...noInput(), yaw: body.yaw };
         const p: MPlayer = { id: x.id, side, body, ack: 0, queue: [], qseq: 0, owed: 0, last: none };
         if (side === 'sonhador') p.son = { hp: SON_HP, chances: CHANCES, life: 'vivo', respawn: 0, corpse: null, inv: { keys: 0, locks: 0, medkit: 0, gun: newGun() }, boost: 0, invuln: 0, action: null, skill: null, aura: false };
-        else p.pes = { attack: 'pronto', t: 0, stun: 0 };
+        else p.pes = { attack: 'pronto', t: 0, stun: 0, pause: 0, breaking: null };
         this.players.set(x.id, p);
       });
     };
@@ -139,13 +147,84 @@ export class Match {
       const i = { ...(next ?? held(p.last)), ...carry };
       p.ack = p.qseq - p.queue.length;
       p.last = i;
-      stepPlayer(this.map, p.body, i, modsOf(p));
+      if (p.pes) this.nightmareActs(p, i);
+      const ox = p.body.x, oz = p.body.z, mods = modsOf(p);
+      stepPlayer(this.map, p.body, i, mods);
+      // a lunge that runs into something ends there
+      if (p.pes?.attack === 'investida' && !p.body.vault && Math.hypot(p.body.x - ox, p.body.z - oz) < 0.3 * SP_RUN * mods.speedMul * SIM_DT) this.swing(p);
     }
     for (const p of this.players.values()) if (p.son?.life === 'vivo') this.dreamerActs(p, p.last);
     for (const p of this.players.values()) if (p.son) this.dreamerTimers(p);
     this.time += SIM_DT;
   }
   emit(type: string, e: Omit<GameEvent, 'type'> = {}) { this.events.push({ type, ...e }); if (this.events.length > 400) this.events.splice(0, 200); }
+
+  // ---- nightmares ----
+  /** The nightmare's attack (click: swing; hold: lunge, then swing), breaking a barricade with Space, a stun wearing off. */
+  private nightmareActs(p: MPlayer, i: Input) {
+    const s = p.pes!, b = p.body;
+    if (s.stun > 0) { s.stun = Math.max(0, s.stun - SIM_DT); s.attack = 'pronto'; s.t = 0; s.breaking = null; return; }
+    if (s.breaking) {
+      s.breaking.t += SIM_DT;
+      const pl = this.map.pallets[s.breaking.id];
+      if (pl.state !== 'down') s.breaking = null;
+      else if (s.breaking.t >= PES_BREAK) { breakPallet(this.map, pl); s.breaking = null; this.emit('palletBreak', { id: pl.id, ...this.palletMid(pl) }); }
+      return;
+    }
+    s.t += SIM_DT;
+    switch (s.attack) {
+      case 'pronto':
+        if (i.skillPressed && !b.vault) { const pl = this.palletAhead(b); if (pl) { s.breaking = { id: pl.id, t: 0 }; this.emit('palletHit', { id: pl.id, x: b.x, y: b.y, z: b.z }); return; } }
+        if (i.fire && !b.vault) { s.attack = 'segurando'; s.t = 0; }
+        break;
+      case 'segurando':
+        if (!i.fire) this.swing(p);
+        else if (s.t >= HOLD_LUNGE) { s.attack = 'investida'; s.t = 0; this.emit('lunge', { x: b.x, y: b.y, z: b.z, kind: p.id }); }
+        break;
+      case 'investida': if (!i.fire || s.t >= LUNGE_MAX) this.swing(p); break;
+      case 'golpe': if (s.t >= SWING_TIME) { s.attack = 'pausa'; s.t = 0; } break;
+      case 'pausa': if (s.t >= s.pause) { s.attack = 'pronto'; s.t = 0; } break;
+    }
+  }
+  /** The swing: the nearest living dreamer in reach, in front and in sight takes a bar. */
+  private swing(p: MPlayer) {
+    const s = p.pes!, b = p.body, fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw);
+    s.attack = 'golpe'; s.t = 0;
+    let hit: MPlayer | null = null, bd = HIT_RANGE;
+    for (const q of this.players.values()) {
+      if (q.son?.life !== 'vivo' || Math.abs(q.body.y - b.y) > 1) continue;
+      const dx = q.body.x - b.x, dz = q.body.z - b.z, d = Math.hypot(dx, dz);
+      if (d > bd || (d > 0.5 && (dx * fx + dz * fz) / d < Math.cos(HIT_CONE))) continue;
+      if (!this.nav.los({ x: b.x, y: b.y + 1, z: b.z }, { x: q.body.x, y: q.body.y + 1, z: q.body.z })) continue;
+      hit = q; bd = d;
+    }
+    this.emit('swing', { x: b.x, y: b.y, z: b.z, kind: p.id });
+    if (hit) this.hurt(hit.id, 1, b);
+    s.pause = hit ? PAUSE_HIT : PAUSE_MISS;
+  }
+  private palletAhead(b: Body): Pallet | null {
+    const fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw);
+    for (const pl of this.map.pallets) {
+      if (pl.state !== 'down' || pl.level !== levelOf(b.y)) continue;
+      for (const [cx, cz] of pl.cells) {
+        const dx = cx + 0.5 - b.x, dz = cz + 0.5 - b.z, d = Math.hypot(dx, dz);
+        if (d <= 1.2 && (d < 0.3 || (dx * fx + dz * fz) / d > 0.3)) return pl;
+      }
+    }
+    return null;
+  }
+  private palletMid(pl: Pallet) { const mid = pl.cells[1] ?? pl.cells[0]; return { x: mid[0] + 0.5, y: pl.level * H, z: mid[1] + 0.5 }; }
+  /** A barricade falls: bodies on it are pushed off, and a nightmare under it is stunned. */
+  dropPallet(pl: Pallet) {
+    dropPalletRule(this.map, pl);
+    for (const q of this.players.values()) {
+      if (q.son && q.son.life !== 'vivo') continue;
+      const under = q.pes && underPallet(pl, q.body);
+      pushOffPallet(pl, q.body, RADIUS);
+      if (under) { q.pes!.stun = PALLET_STUN; q.pes!.attack = 'pronto'; q.pes!.breaking = null; q.body.vault = null; this.emit('stun', { x: q.body.x, y: q.body.y, z: q.body.z, kind: q.id }); }
+    }
+    this.emit('palletDrop', { id: pl.id, ...this.palletMid(pl) });
+  }
 
   // ---- dreamers ----
   /** `n` bars off a living dreamer (not while just hit); the last bar kills. */

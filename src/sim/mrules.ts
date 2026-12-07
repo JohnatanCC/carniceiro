@@ -9,6 +9,8 @@ export const HIT_RANGE = 1.8, HIT_CONE = 0.6;
 export const HOLD_LUNGE = 0.18;
 export const LUNGE_MUL = 1.5, LUNGE_MAX = 0.6, SWING_TIME = 0.25;
 export const PAUSE_HIT = 2.7, PAUSE_MISS = 1.5;
+/** seconds the nightmare spends breaking a fallen barricade (as the AI Carniceiro) */
+export const PES_BREAK = 2.2;
 export const PES_VAULT = 1.7, PALLET_STUN = 2, SHOT_STUN = 0.8, SHOT_STUN_RANGE = 8;
 export const SON_HP = 4, CHANCES = 3, RESPAWN_TIME = 30, REVIVE_MUL = 4;
 export const BOOST_TIME = 1.8, BOOST_MUL = 1.5, INVULN_TIME = 1.2;
@@ -33,4 +35,10 @@ export interface SonState {
   /** seen by the nightmares through the walls (after the spikes) */
   aura: boolean;
 }
-export interface PesState { attack: 'pronto' | 'segurando' | 'investida' | 'golpe' | 'pausa'; t: number; stun: number }
+export interface PesState {
+  attack: 'pronto' | 'segurando' | 'investida' | 'golpe' | 'pausa'; t: number; stun: number;
+  /** how long this pause lasts (after a hit or a miss) */
+  pause: number;
+  /** the barricade being broken, and for how long */
+  breaking: { id: number; t: number } | null;
+}

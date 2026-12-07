@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { canStand, SP_RUN } from './body';
-import { SON_HP, CHANCES, RESPAWN_TIME, REVIVE_MUL, PES_SPEED } from './mrules';
+import { SON_HP, CHANCES, RESPAWN_TIME, REVIVE_MUL, PES_SPEED, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HOLD_LUNGE, LUNGE_MAX, LUNGE_MUL, PES_VAULT, PES_BREAK, PALLET_STUN } from './mrules';
+import { W, idx, FLOOR, B_NONE } from './map';
 import { noInput, type Input } from './game';
-import { Match, SIM_DT, MAX_QUEUE, spawnPoints } from './match';
+import { Match, SIM_DT, MAX_QUEUE, spawnPoints, modsOf } from './match';
 import { lane } from './testLane';
 const fwd = (): Input => ({ ...noInput(), mz: 1 });
 const trio = () => new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }]);
@@ -163,5 +164,89 @@ describe('Match: vida e morte do sonhador', () => {
     const mt = trio(), b = put(mt, 'g2', lane(mt.map)), z0 = b.z;
     drive(mt, 'g2', { mz: 1, sneak: true }, 60);
     expect(z0 - b.z).toBeCloseTo(SP_RUN * PES_SPEED, 1);
+  });
+});
+
+const pes = (mt: Match) => mt.players.get('g2')!.pes!;
+/** a nightmare at `at`, a dreamer `d` m ahead of it (toward -z) */
+const face = (mt: Match, d: number) => { const at = lane(mt.map), n = put(mt, 'g2', at); n.yaw = 0; const h = put(mt, 'h', { x: at.x, z: at.z - d }); return { n, h }; };
+/** a floor cell with a one-cell wall to the north and floor beyond it, both standable */
+const acrossWall = (m: Match['map']) => {
+  for (let cz = 3; cz < W - 1; cz++) for (let cx = 1; cx < W - 1; cx++) {
+    if (m.cells[0][idx(cx, cz)] !== FLOOR || m.cells[0][idx(cx, cz - 1)] === FLOOR || m.ramp[idx(cx, cz - 1)] || m.cells[0][idx(cx, cz - 2)] !== FLOOR) continue;
+    const a = { x: cx + 0.5, y: 0, z: cz + 0.35, yaw: 0, vault: null, moving: false, running: false, sneaking: false }, b = { ...a, z: cz - 1 - 0.35 };
+    if (canStand(m, a, a.x, a.z) && canStand(m, b, b.x, b.z) && m.block[0][idx(cx, cz)] === B_NONE && m.block[0][idx(cx, cz - 2)] === B_NONE) return { a, b };
+  }
+  throw new Error('no wall');
+};
+
+describe('Match: o pesadelo', () => {
+  it('a click hits a dreamer in front within 1.8 m and takes one bar; then a 2.7 s pause', () => {
+    const mt = trio(); face(mt, 1.2);
+    drive(mt, 'g2', { fire: true }, 2); drive(mt, 'g2', {}, 1);
+    expect(son(mt, 'h').hp).toBe(SON_HP - 1);
+    drive(mt, 'g2', {}, Math.round((SWING_TIME + PAUSE_HIT - 0.2) / SIM_DT));
+    expect(pes(mt).attack).toBe('pausa');
+    drive(mt, 'g2', {}, Math.round(0.4 / SIM_DT));
+    expect(pes(mt).attack).toBe('pronto');
+  });
+  it('a miss pauses 1.5 s', () => {
+    const mt = trio(); face(mt, 3);
+    drive(mt, 'g2', { fire: true }, 2); drive(mt, 'g2', {}, 1);
+    expect(son(mt, 'h').hp).toBe(SON_HP);
+    drive(mt, 'g2', {}, Math.round((SWING_TIME + PAUSE_MISS + 0.2) / SIM_DT));
+    expect(pes(mt).attack).toBe('pronto');
+  });
+  it('holding the button lunges at 1.5x for at most 0.6 s and swings at the end', () => {
+    const mt = trio(), { n } = face(mt, 5.4), z0 = n.z;
+    drive(mt, 'g2', { fire: true }, Math.round((HOLD_LUNGE + LUNGE_MAX + 0.3) / SIM_DT));
+    expect(z0 - n.z).toBeCloseTo(SP_RUN * PES_SPEED * LUNGE_MUL * LUNGE_MAX, 0);
+    expect(['golpe', 'pausa']).toContain(pes(mt).attack);
+    expect(son(mt, 'h').hp).toBe(SON_HP - 1);
+  });
+  it('a lunge into a wall ends in a missed swing', () => {
+    const mt = trio(), { a } = acrossWall(mt.map), n = put(mt, 'g2', { x: a.x, z: a.z + 0.6 }); n.yaw = 0;
+    put(mt, 'h', lane(mt.map));
+    drive(mt, 'g2', { fire: true }, Math.round((HOLD_LUNGE + 0.25) / SIM_DT));
+    expect(['golpe', 'pausa']).toContain(pes(mt).attack);
+    drive(mt, 'g2', { fire: true }, Math.round((SWING_TIME + PAUSE_MISS + 0.1) / SIM_DT));
+    expect(pes(mt).attack).not.toBe('pausa');
+  });
+  it('no hit through a wall', () => {
+    const mt = trio(), { a, b } = acrossWall(mt.map), n = put(mt, 'g2', a); n.yaw = 0; put(mt, 'h', b);
+    drive(mt, 'g2', { fire: true }, 2); drive(mt, 'g2', {}, 1);
+    expect(son(mt, 'h').hp).toBe(SON_HP);
+  });
+  it('space at a fallen pallet breaks it; at a window vaults it in 1.7 s', () => {
+    const mt = trio(), pl = mt.map.pallets.find((x) => x.level === 0)!, [cx, cz] = pl.cells[pl.cells.length > 1 ? 1 : 0];
+    mt.dropPallet(pl);
+    const spots = pl.alongX ? [{ x: cx + 0.5, z: cz + 1.5, yaw: 0 }, { x: cx + 0.5, z: cz - 0.5, yaw: Math.PI }] : [{ x: cx + 1.5, z: cz + 0.5, yaw: Math.PI / 2 }, { x: cx - 0.5, z: cz + 0.5, yaw: -Math.PI / 2 }];
+    const s = spots.find((q) => canStand(mt.map, { ...mt.players.get('g2')!.body, y: 0 }, q.x, q.z))!;
+    const n = put(mt, 'g2', s); n.yaw = s.yaw;
+    drive(mt, 'g2', { skillPressed: true }, 1);
+    drive(mt, 'g2', { mz: 1 }, Math.round((PES_BREAK - 0.2) / SIM_DT));
+    expect(pl.state).toBe('down');
+    expect(Math.hypot(n.x - s.x, n.z - s.z)).toBeLessThan(0.01); // still while breaking
+    drive(mt, 'g2', {}, Math.round(0.4 / SIM_DT));
+    expect(pl.state).toBe('broken');
+
+    const w = mt.map.windows.find((x) => x.level === 0)!, m = put(mt, 'g2', w.passX ? { x: w.cx - 0.5, z: w.cz + 0.5 } : { x: w.cx + 0.5, z: w.cz - 0.5 });
+    m.yaw = w.passX ? -Math.PI / 2 : Math.PI;
+    drive(mt, 'g2', { interactPressed: true }, 1);
+    expect(m.vault).toBeNull(); // E does nothing for the nightmare
+    drive(mt, 'g2', { skillPressed: true }, 1);
+    expect(m.vault?.dur).toBe(PES_VAULT);
+  });
+  it('a pallet dropped on the nightmare stuns it for 2 s', () => {
+    const mt = trio(), pl = mt.map.pallets.find((x) => x.level === 0)!, [cx, cz] = pl.cells[0];
+    const n = put(mt, 'g2', { x: cx + 0.5, z: cz + 0.5 });
+    mt.dropPallet(pl);
+    expect(pes(mt).stun).toBeCloseTo(PALLET_STUN);
+    expect(canStand(mt.map, n, n.x, n.z)).toBe(true);
+    const x0 = n.x, z0 = n.z;
+    drive(mt, 'g2', { mz: 1 }, Math.round((PALLET_STUN - 0.2) / SIM_DT));
+    expect(Math.hypot(n.x - x0, n.z - z0)).toBeLessThan(0.01);
+    drive(mt, 'g2', { mz: 1 }, Math.round(0.5 / SIM_DT));
+    expect(pes(mt).stun).toBe(0); expect(modsOf(mt.players.get('g2')!).frozen).toBe(false);
   });
 });

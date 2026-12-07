@@ -90,15 +90,15 @@ export function windowAhead(m: GameMap, b: Body): WindowV | null {
 }
 
 /** Starts a vault to (tx, tz) if there is ground there; false if not. */
-export function startVault(m: GameMap, b: Body, tx: number, tz: number, fast: boolean): boolean {
+export function startVault(m: GameMap, b: Body, tx: number, tz: number, fast: boolean, dur?: number): boolean {
   if (surface(m, tx, tz, b.y) === null) return false;
-  b.vault = { fx: b.x, fz: b.z, tx, tz, t: 0, dur: fast ? VAULT_FAST : VAULT_TIME };
+  b.vault = { fx: b.x, fz: b.z, tx, tz, t: 0, dur: dur ?? (fast ? VAULT_FAST : VAULT_TIME) };
   return true;
 }
-/** Vaults the window to the side away from the body. */
-export function vaultWindow(m: GameMap, b: Body, w: WindowV, fast: boolean): boolean {
-  if (w.passX) return startVault(m, b, b.x < w.cx + 0.5 ? w.cx + 1.5 : w.cx - 0.5, w.cz + 0.5, fast);
-  return startVault(m, b, w.cx + 0.5, b.z < w.cz + 0.5 ? w.cz + 1.5 : w.cz - 0.5, fast);
+/** Vaults the window to the side away from the body (in `dur` seconds when given). */
+export function vaultWindow(m: GameMap, b: Body, w: WindowV, fast: boolean, dur?: number): boolean {
+  if (w.passX) return startVault(m, b, b.x < w.cx + 0.5 ? w.cx + 1.5 : w.cx - 0.5, w.cz + 0.5, fast, dur);
+  return startVault(m, b, w.cx + 0.5, b.z < w.cz + 0.5 ? w.cz + 1.5 : w.cz - 0.5, fast, dur);
 }
 
 /** (x,z) is clear flat floor lower than y by more than a step: a body standing higher may hang over it. */
