@@ -282,7 +282,9 @@ export class Match implements Arena {
       // skipped inputs (owed, or too many waiting) still pass on their presses: a vault is never lost
       const carry: Partial<Input> = {};
       const skip = () => { const x = p.queue.shift()!; for (const k of PRESSES) if (x[k]) carry[k] = true; if (x.skillId) { carry.skillId = x.skillId; carry.skillOk = x.skillOk; } };
-      while (p.owed > 0 && p.queue.length) { skip(); p.owed--; }
+      // the newest input is never skipped: a player whose clock fell behind (a stall, a slow tab) and goes on at the
+      // host's pace would otherwise owe for ever, and every input it sends would be thrown away (it could not move)
+      while (p.owed > 0 && p.queue.length > 1) { skip(); p.owed--; }
       while (p.queue.length > MAX_QUEUE) skip();
       const next = p.queue.shift();
       if (!next && p.qseq > 0) p.owed = Math.min(p.owed + 1, MAX_OWED);

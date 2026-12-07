@@ -68,6 +68,15 @@ describe('Match', () => {
     expect(mt.players.get('h')!.queue.length).toBeLessThanOrEqual(MAX_QUEUE);
     expect(b.z).toBe(z1);
   });
+  it('a guest left behind by a stall (the most owed) still moves when it goes on at the same pace, in pairs', () => {
+    const mt = trio(), b = put(mt, 'h', lane(mt.map));
+    mt.push('h', 1, [noInput()]); mt.step();
+    for (let k = 0; k < 60; k++) mt.step(); // its tab froze for a second while the match went on
+    const z0 = b.z;
+    let seq = 1;
+    for (let k = 0; k < 30; k++) { seq += 2; mt.push('h', seq, [fwd(), fwd()]); mt.step(); mt.step(); }
+    expect(z0 - b.z).toBeGreaterThan(0.6 * 60 * 2.9 / 60); // most of a second of walking, not none
+  });
   it('a press inside skipped (owed) inputs is not lost', () => {
     const mt = trio(), w = mt.map.windows.find((x) => x.level === 0)!;
     const b = put(mt, 'h', w.passX ? { x: w.cx - 0.5, z: w.cz + 0.5 } : { x: w.cx + 0.5, z: w.cz - 0.5 });
