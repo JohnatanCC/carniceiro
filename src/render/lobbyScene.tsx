@@ -10,6 +10,9 @@ import type { MonsterLike } from './carniceiro/choreo';
 import { nameSprite } from './stand-in';
 import { SonhadorView } from './sonhador';
 import { sonDe } from '../sim/sonhadores';
+import { ScreenPass } from './ps2';
+import { FogView } from './fogView';
+import type { FxValues } from './screenFx';
 
 /** the school the lobby stands in (the match itself uses its own seed) */
 const LOBBY_SEED = 1;
@@ -29,22 +32,25 @@ export function lobbyPlaces(map: GameMap, members: Member[]) {
   };
 }
 
-interface Props { members: Member[]; myId: string }
+interface Props { members: Member[]; myId: string; /** the PS2 filter, as in the menu and the match */ ps2?: boolean }
+/** the yard's screen: a little fringing and dark edges, nothing that hurts */
+const CALMO: FxValues = { blood: 0, aberration: 0.0012, vignette: 0.3, desat: 0, warp: 0, dark: 0, beat: 0 };
+const _fwd = new THREE.Vector3();
 
-function Lobby({ members, myId }: Props) {
+function Lobby({ members, myId, ps2 = true }: Props) {
   const { scene, camera, gl } = useThree();
   const base = useMemo(() => {
     const map = buildMap(LOBBY_SEED), tex: Textures = makeTextures(), world = buildWorld(map, tex);
-    return { map, tex, world };
+    return { map, tex, world, fog: new FogView(map, world.light, tex), screen: new ScreenPass() };
   }, []);
   const figs = useRef<{ group: THREE.Group; views: { mv: MonsterView; m: MonsterLike }[]; sons: { sv: SonhadorView; x: number; z: number; yaw: number }[] } | null>(null);
   const t = useRef(0);
 
   useEffect(() => {
-    scene.background = new THREE.Color(FOG); scene.fog = new THREE.FogExp2(FOG, 0.05);
+    scene.background = new THREE.Color(FOG); scene.fog = new THREE.FogExp2(FOG, 0.065);
     const hemi = new THREE.HemisphereLight(0x8090a8, 0x201814, 1.1);
-    scene.add(base.world.group, hemi);
-    return () => { scene.remove(base.world.group, hemi); base.world.dispose(); Object.values(base.tex).forEach((x) => x.dispose()); };
+    scene.add(base.world.group, hemi, base.fog.group);
+    return () => { scene.remove(base.world.group, hemi, base.fog.group); base.screen.dispose(); base.world.dispose(); Object.values(base.tex).forEach((x) => x.dispose()); };
   }, [scene, base]);
 
   // the figures, rebuilt whenever the room changes
@@ -88,7 +94,9 @@ function Lobby({ members, myId }: Props) {
     }
     for (const v of figs.current?.views ?? []) { v.m.t += dt; v.mv.update(dt, v.m, camera); }
     for (const s of figs.current?.sons ?? []) s.sv.update(dt, { x: s.x, y: 0, z: s.z, yaw: s.yaw, anim: 'parado' });
-    gl.render(scene, camera);
+    camera.getWorldDirection(_fwd); _fwd.y = 0; _fwd.normalize();
+    base.fog.update(dt, camera, 0, false, _fwd);
+    base.screen.render(gl, scene, camera, ps2, CALMO, t.current);
   }, 1);
   return null;
 }

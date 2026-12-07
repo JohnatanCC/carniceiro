@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ps2Size, quantize, BAYER4 } from './ps2';
+import { ps2Size, quantize, BAYER4, entrelacado, PS2_LINHA, PS2_GRAO, ScreenPass } from './ps2';
 
 describe('filtro PS2', () => {
   it('resolução interna de 448 linhas, mantendo a proporção; nunca maior que a tela', () => {
@@ -15,5 +15,18 @@ describe('filtro PS2', () => {
       expect(seen.size).toBeLessThanOrEqual(2);
     }
     expect(BAYER4.length).toBe(16);
+  });
+});
+
+describe('filtro PS2: a imagem de vídeo', () => {
+  it('linhas entrelaçadas: uma linha da tela sim, outra um pouco mais escura, alternando a cada quadro', () => {
+    expect(entrelacado(0, 0)).toBe(1); expect(entrelacado(1, 0)).toBeCloseTo(1 - PS2_LINHA, 9);
+    expect(entrelacado(0, 1)).toBeCloseTo(1 - PS2_LINHA, 9); expect(entrelacado(1, 1)).toBe(1);
+    expect(PS2_LINHA).toBeGreaterThan(0); expect(PS2_LINHA).toBeLessThan(0.15);
+  });
+  it('the shader carries the interlace, the grain and the colour bleed', () => {
+    const src = new ScreenPass().fragmento();
+    for (const k of ['entrelace', 'grao', 'sangra']) expect(src).toContain(k);
+    expect(src).toContain(`1.0 - ${PS2_LINHA} * mod(row + frame, 2.0)`); expect(src).toContain(`(g - 0.5) * ${PS2_GRAO} * 2.0`);
   });
 });
