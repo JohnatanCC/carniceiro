@@ -1,4 +1,4 @@
-import type { EditMap } from './model';
+import { migrate, type EditMap } from './model';
 
 /** Maps made in the editor, kept in the browser (localStorage). */
 export interface Saved { id: string; name: string; updated: number; map: EditMap }
@@ -7,7 +7,7 @@ type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const store = (): Store | null => (typeof localStorage === 'undefined' ? null : localStorage);
 
 export function listMaps(s = store()): Saved[] {
-  try { return (JSON.parse(s?.getItem(KEY) ?? '[]') as Saved[]).sort((a, b) => b.updated - a.updated); } catch { return []; }
+  try { return (JSON.parse(s?.getItem(KEY) ?? '[]') as Saved[]).map((m) => ({ ...m, map: migrate(m.map, m.id) })).sort((a, b) => b.updated - a.updated); } catch { return []; }
 }
 export function getMap(id: string, s = store()): Saved | null { return listMaps(s).find((m) => m.id === id) ?? null; }
 export function saveMap(id: string | null, map: EditMap, s = store(), now = Date.now()): Saved {

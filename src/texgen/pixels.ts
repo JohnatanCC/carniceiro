@@ -26,9 +26,5 @@ export function rect(p: Pixels, x: number, y: number, w: number, h: number, rgb:
 }
 export const clone = (p: Pixels): Pixels => ({ w: p.w, h: p.h, data: new Uint8ClampedArray(p.data) });
 
-/** Integer hash of (seed, x, y) → [0, 1). Same inputs, same value, anywhere (texture art and map-wide picks). */
-export function hash2(seed: number, x: number, y: number): number {
-  let h = (Math.imul(seed | 0, 0x27d4eb2d) ^ Math.imul(x | 0, 0x165667b1) ^ Math.imul(y | 0, 0x9e3779b1)) >>> 0;
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
+/** Same hash as the map's visual picks (sim/visual.ts). */
+export { hash2 } from '../sim/visual';

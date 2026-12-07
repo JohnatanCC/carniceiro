@@ -24,9 +24,12 @@ export interface LayoutDef {
   infirmaryMedkit?: [level: number, cx: number, cz: number];
   /** per-cell finish, one char per cell like `floors` (' ' or '.' = default): wall finish on solid cells, floor finish on open ones */
   paint?: [string[], string[]];
+  /** the look (visual.ts): seed of variations and automatic wear, how much wear, decals placed by hand */
+  visualSeed?: number; wear?: Wear; decals?: DecalDef[];
 }
 
 import { WARM, COLD } from './colors';
+import { DEFAULT_VISUAL, type Wear, type DecalDef } from './visual';
 export { WARM, COLD };
 const LAMP_POWER = 0.7;
 const PROPS: Record<string, string> = { k: 'desk', t: 'table', s: 'shelf', b: 'bench', B: 'bed', p: 'piano', o: 'pillar', f: 'planter', y: 'post', x: 'bin', h: 'fountain', a: 'cabinet', q: 'plant', z: 'sofa', n: 'counter', v: 'showcase', e: 'skeleton', i: 'stand' };
@@ -45,6 +48,7 @@ export function parseLayout(def: LayoutDef, problems?: string[]): GameMap {
     cells: [new Uint8Array(N), new Uint8Array(N)], block: [new Uint8Array(N), new Uint8Array(N)],
     glass: [new Uint8Array(N), new Uint8Array(N)], paint: [new Uint8Array(N), new Uint8Array(N)], zoneOf: [new Int16Array(N).fill(-1), new Int16Array(N).fill(-1)],
     ramp: new Uint8Array(N), ramps: def.ramps.map((r) => ({ ...r })), marks: {}, doorways: [],
+    visual: { seed: def.visualSeed ?? DEFAULT_VISUAL.seed, wear: def.wear ?? DEFAULT_VISUAL.wear, decals: (def.decals ?? []).map((d) => ({ ...d })) },
     zones: [], lockers: [], containers: [], pallets: [], windows: [], lamps: [], props: [],
     spawn: { x: def.spawn.x, z: def.spawn.z, y: 0, yaw: def.spawn.yaw },
     monsterSpawn: { x: def.monsterSpawn.x, z: def.monsterSpawn.z, y: def.monsterSpawn.level * H },

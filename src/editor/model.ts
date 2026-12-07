@@ -1,4 +1,5 @@
 import { W, idx, type Ramp, type ZoneKind } from '../sim/map';
+import { seedOf, type Wear, type DecalDef } from '../sim/visual';
 import { parseLayout, type LayoutDef, type ZoneDef } from '../sim/layout';
 import { ESCOLA } from '../sim/layoutData';
 
@@ -9,7 +10,9 @@ import { ESCOLA } from '../sim/layoutData';
  */
 export interface RegionMeta { level: number; x: number; z: number; name: string; kind: ZoneKind; type: string }
 export interface EditMap {
-  v: 1; name: string;
+  v: 2; name: string;
+  /** the look (sim/visual.ts): seed of texture variations and automatic wear, how much wear, decals placed by hand */
+  visualSeed: number; wear: Wear; decals: DecalDef[];
   /** lot side in cells (cells outside stay solid ground) and number of floors */
   size: number; floors: 1 | 2;
   grid: [string[], string[]];
@@ -36,7 +39,8 @@ const row = (ch: string) => ch.repeat(W);
 
 export function blankMap(name: string, size: number, floors: 1 | 2): EditMap {
   return {
-    v: 1, name, size: Math.min(W, size), floors,
+    v: 2, name, size: Math.min(W, size), floors,
+    visualSeed: 1 + Math.floor(Math.random() * 2147483646), wear: 'pouco', decals: [],
     grid: [Array.from({ length: W }, () => row('#')), Array.from({ length: W }, () => row('#'))],
     paint: [Array.from({ length: W }, () => row(' ')), Array.from({ length: W }, () => row(' '))],
     ramps: [], regions: [], lampPower: {}, spawn: null, monster: null, exit: null,
@@ -247,6 +251,7 @@ export function toLayout(m: EditMap): LayoutDef {
   return {
     floors: [m.grid[0], m.floors === 2 ? m.grid[1] : Array.from({ length: W }, () => row('#'))],
     paint: [m.paint[0], m.paint[1]],
+    visualSeed: m.visualSeed, wear: m.wear, decals: m.decals.map((d) => ({ ...d })),
     zones, ramps: m.ramps.map((r) => ({ ...r })), marks: {}, lampPower: { ...m.lampPower },
     spawn: { x: sp.x + 0.5, z: sp.z + 0.5, yaw: sp.yaw },
     monsterSpawn: { level: mo.level, x: mo.x + 0.5, z: mo.z + 0.5 },
@@ -327,4 +332,11 @@ export function fromMiddle([x, z]: Cell, size: number): string {
   if (Math.abs(dz) >= 1) p.push(`${Math.floor(Math.abs(dz))} m ${dz < 0 ? 'ao norte' : 'ao sul'}`);
   if (Math.abs(dx) >= 1) p.push(`${Math.floor(Math.abs(dx))} m ${dx < 0 ? 'a oeste' : 'a leste'}`);
   return p.length ? p.join(', ') + ' do meio' : 'no meio';
+}
+
+/** A saved map in any older format, brought up to the current one (v1 had no look: seed from its id, a little wear). */
+export function migrate(raw: unknown, id = ''): EditMap {
+  const m = raw as Omit<EditMap, 'v' | 'visualSeed' | 'wear' | 'decals'> & { v: number } & Partial<EditMap>;
+  if (m.v === 2) return m as EditMap;
+  return { ...m, v: 2, visualSeed: seedOf(id || m.name || 'mapa'), wear: 'pouco', decals: [] } as EditMap;
 }
