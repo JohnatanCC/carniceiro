@@ -7,39 +7,19 @@ import { MenuBackground } from './render/menuScene';
 import { MenuMusic } from './menuMusic';
 import { Hud } from './hud';
 import type { LayoutDef } from './sim/layout';
+import { MenuList } from './menuList';
+import { MultiplayerScreen, RoomScreen } from './lobby';
+import type { Session as NetSession } from './net/session';
+import { startClock } from './net/clock';
+import { MatchScene } from './render/matchScene';
 import { EditorHome } from './editor/EditorHome';
 import { History, toLayout, validate, type EditMap } from './editor/model';
 import { listMaps, saveMap, playMapId, setPlayMap, type Saved } from './editor/storage';
 import type { Session } from './editor/Editor';
 
 const Editor = lazy(() => import('./editor/Editor'));
-type Screen = 'menu' | 'playing' | 'paused' | 'dead' | 'escaped' | 'editorHome' | 'editor';
+type Screen = 'menu' | 'playing' | 'paused' | 'dead' | 'escaped' | 'editorHome' | 'editor' | 'multi' | 'room';
 const params = new URLSearchParams(location.search);
-interface Item { label: string; act: () => void }
-
-/** PS2-style menu list: the chosen line sits on a red bar; ↑/↓ (or W/S) move, Enter/Space choose, the mouse works too. */
-function MenuList({ items, onKey = true }: { items: Item[]; onKey?: boolean }) {
-  const [sel, setSel] = useState(0);
-  const ref = useRef({ items, sel }); ref.current = { items, sel };
-  useEffect(() => {
-    if (!onKey) return;
-    const kd = (e: KeyboardEvent) => {
-      const { items: it, sel: s } = ref.current;
-      if (e.code === 'ArrowDown' || e.code === 'KeyS') { setSel((s + 1) % it.length); e.preventDefault(); }
-      else if (e.code === 'ArrowUp' || e.code === 'KeyW') { setSel((s - 1 + it.length) % it.length); e.preventDefault(); }
-      else if (e.code === 'Enter' || e.code === 'Space') { it[s]?.act(); e.preventDefault(); }
-    };
-    window.addEventListener('keydown', kd); return () => window.removeEventListener('keydown', kd);
-  }, [onKey]);
-  return (
-    <nav className="ps2-list">
-      {items.map((it, i) => (
-        <button key={it.label} className={i === sel ? 'on' : ''} onMouseEnter={() => setSel(i)} onClick={it.act}>{it.label}</button>
-      ))}
-    </nav>
-  );
-}
-
 const CONTROLS: [string, string][] = [
   ['W A S D', 'andar'], ['SHIFT', 'correr'], ['C', 'andar agachado (silencioso)'],
   ['E', 'procurar, trancar armário, derrubar ou pular barricada, pular janela'],
@@ -72,7 +52,7 @@ export default function App() {
   useEffect(() => { if (screen !== 'playing') setPs2(controls.ps2); }, [screen, controls]);
   // menu music: only on the main menu; the browser lets it start on the first click or key press
   useEffect(() => {
-    if (screen !== 'menu' && screen !== 'editorHome') { music.stop(); return; }
+    if (screen !== 'menu' && screen !== 'editorHome' && screen !== 'multi') { music.stop(); return; }
     const prep = window.setTimeout(() => music.prepare(), 800);
     if (sound) music.start();
     const go = () => { music.start(); setSound(true); };
@@ -89,6 +69,21 @@ export default function App() {
   const lastLayout = useRef<LayoutDef | undefined>(undefined), lastError = useRef('');
   const [, setTick] = useState(0);
   const playMap = saves.find((s) => s.id === playId) ?? null;
+
+  // multiplayer: the room (and later the match) this browser is in; its clock runs from a worker
+  const [net, setNet] = useState<NetSession | null>(null);
+  const [netNote, setNetNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!net) return;
+    const stop = startClock((dt) => net.advance(dt));
+    const off = net.onChange(() => { if (net.phase === 'fim') { setNetNote(net.error); setNet(null); setScreen('multi'); } else setTick((n) => n + 1); });
+    // closing the tab says goodbye at once, instead of the others noticing the silence seconds later
+    const bye = () => net.leave();
+    window.addEventListener('pagehide', bye);
+    return () => { stop(); off(); window.removeEventListener('pagehide', bye); };
+  }, [net]);
+  const leaveRoom = () => { net?.leave(); setNet(null); setNetNote(null); setScreen('multi'); };
+  const enterRoom = (s: NetSession) => { setNetNote(null); setNet(s); setScreen('room'); };
 
   const start = (layout: LayoutDef | undefined = lastLayout.current) => {
     const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e9) + 1;
@@ -139,7 +134,11 @@ export default function App() {
 
   return (
     <div className={'app' + (screen === 'playing' ? '' : screen === 'editor' ? ' in-editor' : ' in-menu')}>
-      {(screen === 'menu' || screen === 'editorHome') && <MenuBackground ps2={ps2} music={music} />}
+      {(screen === 'menu' || screen === 'editorHome' || screen === 'multi') && <MenuBackground ps2={ps2} music={music} />}
+      {screen === 'multi' && <MultiplayerScreen onRoom={enterRoom} onBack={() => { setNetNote(null); setScreen('menu'); }} notice={netNote} />}
+      {screen === 'room' && net && (net.phase === 'partida'
+        ? <MatchScene session={net} controls={controls} onLeave={leaveRoom} />
+        : <RoomScreen session={net} onLeave={leaveRoom} />)}
       {screen === 'editorHome' && <EditorHome onOpen={openEditor} onBack={toMenu} />}
       {screen === 'editor' && session.current && <Suspense fallback={<div className="ps2-screen"><p className="ps2-note">CARREGANDO O EDITOR…</p></div>}><Editor session={session.current} onSave={saveEditing} onTest={testEditing} onExit={exitEditor} /></Suspense>}
       {game && screen !== 'menu' && <GameCanvas key={gid} game={game} controls={controls} audio={audio} paused={screen !== 'playing'} onEnd={end} />}
@@ -155,6 +154,7 @@ export default function App() {
               <MenuList items={[
                 { label: 'NOVO JOGO', act: newGame },
                 ...(saves.length ? [{ label: `MAPA: ${playMap ? playMap.name.toUpperCase() : 'ESCOLA'}`, act: cycleMap }] : []),
+                { label: 'MULTIPLAYER', act: () => { setNote(null); setScreen('multi'); } },
                 { label: 'EDITOR DE MAPA', act: () => { setNote(null); setSaves(listMaps()); setScreen('editorHome'); } },
                 { label: 'CONTROLES', act: () => setPanel('controls') }, ps2Item,
               ]} />
