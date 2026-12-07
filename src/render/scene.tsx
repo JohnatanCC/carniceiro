@@ -26,7 +26,8 @@ interface Rig { flick: Flicker; dyn: Dynamic; mv: MonsterView; fog: FogView; han
 
 function Scene({ game, controls, audio, paused, onEnd }: Props) {
   const { scene, camera, gl } = useThree();
-  const rig = useRef<Rig | null>(null);
+  const rig = useRef<Rig | null>(null), pausedRef = useRef(paused);
+  pausedRef.current = paused;
   useEffect(() => {
     const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex), hands = new HandsView(game, tex.smoke), tw = new TwistedView(game.twisted.list, { grime: tex.concrete, blood: tex.blood }), gun = new ShotgunView();
     gl.localClippingEnabled = true;
@@ -39,7 +40,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     rig.current = { flick: new Flicker(), dyn, mv, fog, hands, tw, gun, screen: new ScreenPass(), cam: new CameraRig(), fx: new ScreenFx(), spot, deathT: 0, kill: false, skip: false, ended: false, look: { yaw: controls.yaw, pitch: 0 }, time: 0 };
     (window as unknown as Record<string, unknown>).__dbg = { game, controls, scene, camera, gl, rig };
     // any key or click skips the kill scene, once the scream is over (a key held down since before does not count)
-    const skip = (e: Event) => { const r = rig.current; if ((e as KeyboardEvent).repeat) return; if (r && r.kill && game.status === 'dead' && podePular(r.mv.deathT)) r.skip = true; };
+    const skip = (e: Event) => { const r = rig.current; if ((e as KeyboardEvent).repeat) return; if (r && r.kill && game.status === 'dead' && podePular(r.mv.deathT, pausedRef.current)) r.skip = true; };
     window.addEventListener('keydown', skip); window.addEventListener('pointerdown', skip);
     return () => {
       window.removeEventListener('keydown', skip); window.removeEventListener('pointerdown', skip);

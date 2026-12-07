@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { parseBB, buildBB, BB_SCALE } from './bbmodel';
+import { parseBB, buildBB, lerBB, BB_SCALE } from './bbmodel';
 
 const face = (uv: number[] = [0, 0, 16, 16], texture: number | null = 0) => ({ uv, texture });
 const faces = () => ({ north: face(), south: face(), east: face(), west: face(), up: face(), down: face() });
@@ -88,5 +88,13 @@ describe('leitor de .bbmodel', () => {
     expect(rest.get('B')!.q.angleTo(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2))).toBeCloseTo(0, 5);
     bones.get('B')!.quaternion.identity();
     expect(rest.get('B')!.q.w).not.toBe(1);
+  });
+  it('lerBB: arquivo ruim não lança; devolve um modelo vazio e o erro, e o vazio monta', () => {
+    const bad = lerBB('{ isto não é json');
+    expect(bad.erro).toMatch(/^modelo: /); expect(bad.model.cubes).toEqual([]); expect(bad.model.bones).toEqual([]);
+    const mesh = lerBB(JSON.stringify({ elements: [{ uuid: 'a', name: 'malha', type: 'mesh' }], outliner: ['a'] }));
+    expect(mesh.erro).toContain('malha'); expect(mesh.model.cubes).toEqual([]);
+    expect(() => buildBB(bad.model, new THREE.MeshBasicMaterial())).not.toThrow();
+    const ok = lerBB(JSON.stringify({ elements: [], outliner: [] })); expect(ok.erro).toBeNull();
   });
 });

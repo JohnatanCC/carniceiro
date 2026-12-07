@@ -65,7 +65,8 @@ O que pode e o que não pode:
 - Grupos que começam com `mecha_`, `tira_`, `dedo_` e `polegar_` são opcionais: cabelo e tiras balançam sozinhos, dedos fecham. Pode criar mais com o mesmo prefixo (uma mecha pode ter um filho terminado em `_ponta`).
 - **São duas texturas do mesmo tamanho**: a 1ª é a cor; a 2ª (`carniceiro_brilho`) é o que brilha no escuro — pinte nela só os olhos e o que deve acender, o resto fica preto.
 - A frente do modelo é o norte do Blockbench; 16 unidades = 1 m; o topo da cabeça deve ficar abaixo de 2,2 m para passar nas portas.
-- Só cubos: malhas (mesh) e outros tipos de peça o jogo recusa com uma mensagem dizendo qual é.
+- Só cubos: malhas (mesh), locators e outros tipos de peça o jogo não lê. Se o arquivo tiver uma, o Carniceiro aparece só como gosma, sem os corpos, e o console do navegador (F12) diz qual peça tirar.
+- O jogo usa sempre a 1ª textura como cor e a 2ª como brilho, em todos os cubos; ignora "inflate", rotação de UV por face e uma 3ª textura. Um cubo novo precisa ter textura nas faces para aparecer.
 
 `npm run modelo:carniceiro` gera o modelo inicial de novo e **se recusa a sobrescrever** o arquivo (só com `--force`): depois de ajustar à mão, não rode com `--force`, ou o ajuste se perde.
 

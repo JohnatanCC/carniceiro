@@ -51,4 +51,7 @@ describe('cinemática de morte', () => {
   it('podePular só depois de 0,9 s', () => {
     expect(MORTE_PULAR).toBe(0.9); expect(podePular(0)).toBe(false); expect(podePular(0.89)).toBe(false); expect(podePular(0.9)).toBe(true); expect(podePular(3)).toBe(true);
   });
+  it('pausado não pula: clicar no menu de pausa não encerra a cena', () => {
+    expect(podePular(3, true)).toBe(false); expect(podePular(3, false)).toBe(true);
+  });
 });

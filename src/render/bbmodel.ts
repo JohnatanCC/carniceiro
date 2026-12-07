@@ -66,6 +66,18 @@ export function parseBB(json: unknown): BBModel {
   return { name: typeof json.name === 'string' ? json.name : '', width, height, bones, cubes, textures };
 }
 
+/**
+ * Reads the text of a .bbmodel without ever throwing: a file the game cannot read (bad JSON, a mesh or a locator
+ * among the cubes, two bones with one name) gives an empty model and the reason, so the game still runs.
+ */
+export function lerBB(text: string): { model: BBModel; erro: string | null } {
+  try { return { model: parseBB(JSON.parse(text)), erro: null }; }
+  catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return { model: { name: '', width: 16, height: 16, bones: [], cubes: [], textures: [] }, erro: msg.startsWith('modelo: ') ? msg : `modelo: o arquivo não é um JSON válido (${msg})` };
+  }
+}
+
 export interface BBMesh { mesh: THREE.SkinnedMesh; bones: Map<string, THREE.Bone>; rest: Map<string, { p: THREE.Vector3; q: THREE.Quaternion }> }
 
 /** corners of each face as [x, y, z] picks of from (0) / to (1): top-left, top-right, bottom-left, bottom-right seen from outside */

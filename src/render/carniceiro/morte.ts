@@ -54,5 +54,5 @@ export function foiOCarniceiro(from: { x?: number; z?: number } | undefined, m: 
   if (!from || from.x === undefined || from.z === undefined || m.state === 'inLocker') return false;
   return Math.hypot(from.x - m.x, from.z - m.z) <= MORTE_ALCANCE;
 }
-/** A key or click during the scene skips it, but only once the scream is over. */
-export const podePular = (t: number): boolean => t >= MORTE_PULAR;
+/** A key or click during the scene skips it, but only once the scream is over, and never while paused (a click on the pause menu is not a skip). */
+export const podePular = (t: number, pausado = false): boolean => !pausado && t >= MORTE_PULAR;

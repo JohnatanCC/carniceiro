@@ -4,7 +4,7 @@ import { CEIL, type GameMap } from '../../sim/map';
 import type { GameEvent } from '../../sim/game';
 import type { MState } from '../../sim/monster';
 import type { Textures } from '../textures';
-import { parseBB, buildBB, bbTexture, type BBMesh, type BBModel } from '../bbmodel';
+import { lerBB, buildBB, bbTexture, type BBMesh, type BBModel } from '../bbmodel';
 import { springTo, wrapAngle, type Spring } from '../anim';
 import { poseFor, blendPose, transitionTime, type MonsterLike, type Pose } from './choreo';
 import { CORPOS, ossosFaltando } from './ossos';
@@ -30,7 +30,9 @@ const DEATH_DIST = 0.95;
 let MODEL: BBModel | null = null, TEX: { map: THREE.Texture; glow: THREE.Texture } | null = null;
 function model(): BBModel {
   if (!MODEL) {
-    MODEL = parseBB(JSON.parse(raw));
+    const lido = lerBB(raw); MODEL = lido.model;
+    // a file the game cannot read must not take the menu and the match down with it: he shows as goo only
+    if (lido.erro) { console.error(`${lido.erro} — carniceiro.bbmodel não foi lido; o Carniceiro aparece sem os corpos até o arquivo ser corrigido`); return MODEL; }
     const missing = ossosFaltando(MODEL.bones.map((b) => b.name));
     if (missing.length) console.error(`modelo: faltam os ossos ${missing.join(', ')} em carniceiro.bbmodel (foram renomeados ou apagados no Blockbench?)`);
   }
