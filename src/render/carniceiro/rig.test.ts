@@ -124,6 +124,19 @@ describe('Rig do Carniceiro', () => {
     }
     expect(flips).toBeGreaterThanOrEqual(2);
   });
+  it('pendurado com o tronco inclinado: os braços caem a prumo, a mão bem abaixo do ombro', () => {
+    const { rig } = mk(); run(rig, { ...poseFor('patrol', false), attention: 0, snaps: 0 }, 3);
+    for (const t of ['topo_1', 'topo_2', 'esq_1', 'dir_1']) {
+      const o = P(rig, `ombro_${t}`), m = P(rig, `mao_${t}`);
+      expect(o.y - m.y, t).toBeGreaterThan(0.45); expect(Math.abs(m.z - o.z), t).toBeLessThan(0.18);
+    }
+  });
+  it('perseguindo, as mãos ficam erguidas acima dos ombros o ciclo inteiro', () => {
+    for (let cycle = 0; cycle < 1; cycle += 0.125) {
+      const { rig } = mk(); run(rig, { ...poseFor('chase', true), attention: 0, snaps: 0 }, 1.5, null, { cycle });
+      for (const t of ['topo_1', 'topo_2', 'esq_1', 'dir_1']) expect(P(rig, `mao_${t}`).y - P(rig, `ombro_${t}`).y, `${t} @ ${cycle}`).toBeGreaterThan(0.1);
+    }
+  });
   it('bote: os braços abertos fecham à frente em menos de 0,2 s', () => {
     const { rig } = mk(), gap = () => P(rig, 'mao_esq_1').x - P(rig, 'mao_dir_1').x;
     run(rig, poseFor('windup', false), 1); const open = gap();

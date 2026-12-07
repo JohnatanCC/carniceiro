@@ -105,9 +105,34 @@ describe('MonsterView', () => {
     expect(m.mock.calls.length).toBeGreaterThanOrEqual(4);
     g.mockRestore(); m.mockRestore();
   });
-  it('o topo da cabeça fica abaixo da verga das portas (2,3 m) em patrulha', () => {
+  it('em patrulha a cabeça fica entre 1,6 m e o teto', () => {
     const v = view(); for (let i = 0; i < 120; i++) v.update(1 / 60, mk('patrol'), cam);
-    expect(P(v, 'cabeca_topo').y + 0.24).toBeLessThan(2.3); expect(P(v, 'cabeca_topo').y).toBeGreaterThan(1.6);
+    expect(P(v, 'cabeca_topo').y + 0.24).toBeLessThan(3.0); expect(P(v, 'cabeca_topo').y).toBeGreaterThan(1.6);
+  });
+  it('é alto longe das portas: ombros do topo acima de 2,05 m em patrulha e de 1,9 m perseguindo, sob o teto (3,2 m)', () => {
+    const a = view(); for (let i = 0; i < 180; i++) a.update(1 / 60, mk('patrol'), cam);
+    expect(P(a, 'ombro_topo_1').y).toBeGreaterThan(2.05); expect(P(a, 'cabeca_topo').y + 0.24).toBeLessThan(2.9);
+    const b = view(), m = mk('chase', { chasing: true }); for (let i = 0; i < 240; i++) { m.z += 0.05; b.update(1 / 60, m, cam); }
+    expect(P(b, 'ombro_topo_1').y).toBeGreaterThan(1.9); expect(P(b, 'mao_topo_1').y).toBeLessThan(3.1);
+  });
+  it('abaixa-se para passar sob a verga das portas (2,3 m), andando ou perseguindo, e volta a se erguer', () => {
+    const portas = { ...map, doorways: [{ level: 0, cx: 5, cz: 20 }] };
+    for (const [state, step] of [['patrol', 1.6 / 60], ['chase', 5 / 60]] as [MState, number][]) {
+      const v = new MonsterView(tex, portas, seeded()), m = mk(state, { chasing: state === 'chase', z: 8 });
+      let sob = 0, depois = 0;
+      for (let i = 0; m.z < 27; i++) {
+        m.z += step; v.update(1 / 60, m, cam);
+        const h = P(v, 'cabeca_topo');
+        if (Math.abs(h.z - 20.5) < 0.5) { sob++; expect(h.y + 0.24, `${state} z ${m.z.toFixed(2)}`).toBeLessThan(2.3); }
+        if (m.z > 26) depois = Math.max(depois, P(v, 'ombro_topo_1').y);
+      }
+      expect(sob).toBeGreaterThan(3); expect(depois, state).toBeGreaterThan(1.9);
+    }
+  });
+  it('porta de outro andar não o faz abaixar', () => {
+    const v = new MonsterView(tex, { ...map, doorways: [{ level: 1, cx: 5, cz: 8 }] }, seeded());
+    for (let i = 0; i < 180; i++) v.update(1 / 60, mk('patrol'), cam);
+    expect(P(v, 'ombro_topo_1').y).toBeGreaterThan(2.05);
   });
 });
 
