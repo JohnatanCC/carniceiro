@@ -39,6 +39,22 @@ vec3 cP = cDeform(position, normal);
 objectNormal = normalize(cross(cDeform(position + cT * 0.02, normal) - cP, cDeform(position + cB * 0.02, normal) - cP));
 `;
 
+/** The wet black goo: a standard material (it takes the flashlight and the fog) whose vertices the GPU displaces with animated noise. */
+export function makeGooMaterial(uniforms: BodyUniforms = {
+  uTime: { value: 0 }, uAmp: { value: 0.1 }, uFreq: { value: 1.6 }, uSpeed: { value: 0.6 }, uLean: { value: 0 },
+  uStretchY: { value: 1 }, uSquash: { value: 1 }, uPulse: { value: 0.6 }, uConvulse: { value: 0 },
+}): { material: THREE.MeshStandardMaterial; uniforms: BodyUniforms } {
+  const material = new THREE.MeshStandardMaterial({ color: 0x050404, roughness: 0.35, metalness: 0, emissive: 0x120303, emissiveIntensity: 0.4 });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = GLSL_HEAD + shader.vertexShader
+      .replace('#include <beginnormal_vertex>', GLSL_NORMAL)
+      .replace('#include <begin_vertex>', 'vec3 transformed = cP;');
+  };
+  material.customProgramCacheKey = () => 'carniceiro-body';
+  return { material, uniforms };
+}
+
 /** The dark mass: one merged mesh whose vertices the GPU displaces with animated noise. */
 export class Body {
   readonly mesh: THREE.Mesh;
@@ -49,15 +65,7 @@ export class Body {
   constructor() {
     const parts = BLOBS.map(([y, r]) => new THREE.SphereGeometry(r, 32, 20).scale(1, 1.1, 0.9).translate(0, y, 0));
     const geo = mergeGeometries(parts)!; parts.forEach((p) => p.dispose());
-    const mat = new THREE.MeshStandardMaterial({ color: 0x050404, roughness: 0.35, metalness: 0, emissive: 0x120303, emissiveIntensity: 0.4 });
-    mat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.uniforms);
-      shader.vertexShader = GLSL_HEAD + shader.vertexShader
-        .replace('#include <beginnormal_vertex>', GLSL_NORMAL)
-        .replace('#include <begin_vertex>', 'vec3 transformed = cP;');
-    };
-    mat.customProgramCacheKey = () => 'carniceiro-body';
-    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh = new THREE.Mesh(geo, makeGooMaterial(this.uniforms).material);
     this.mesh.frustumCulled = false; // the shader moves vertices past the bounding sphere
   }
   apply(p: BodyPose, time: number) {
