@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { Game, noInput, Input, RADIUS } from './game';
 import { H, surface, idx, B_PALLET, type StraightRamp } from './map';
+import { ESCOLA_VELHA } from './escolaVelha';
 
-const quiet = (seed = 1) => { const g = new Game(seed, { skillChecks: false }); g.monster.update = () => {}; g.monster.hear = () => {}; return g; };
+/** the old school: these tests stand on its doors, glass and stairs */
+const quiet = (seed = 1) => { const g = new Game(seed, { skillChecks: false, layout: ESCOLA_VELHA }); g.monster.update = () => {}; g.monster.hear = () => {}; return g; };
 const run = (g: Game, secs: number, inp: Partial<Input>) => { const i = { ...noInput(), ...inp }; for (let t = 0; t < secs - 1e-9; t += 0.05) { g.update(0.05, { ...i, yaw: inp.yaw ?? g.player.yaw }); i.interactPressed = false; i.skillPressed = false; } };
 const face = (g: Game, x: number, z: number) => { g.player.yaw = Math.atan2(-(x - g.player.x), -(z - g.player.z)); };
 const standNear = (g: Game, cx: number, cz: number, level: number) => {

@@ -86,7 +86,8 @@ export interface MapOpts { keys?: number; locks?: boolean; secondExit?: boolean;
 export function buildMap(seed: number, def: LayoutDef = ESCOLA, opts: MapOpts = {}): GameMap {
   const map = parseLayout(opts.size ? sizeLayout(def, opts.size) : def);
   if (opts.keys !== undefined || opts.locks === false) assignMatchLoot(map, rng(seed), opts.keys ?? 3, opts.locks !== false, def.infirmaryMedkit);
-  else if (def === ESCOLA) assignLoot(map, rng(seed), ESCOLA.infirmaryMedkit!);
+  // a school (fixed infirmary medkit, rooms on both floors): keys spread over the floors
+  else if (def.infirmaryMedkit && [0, 1].every((l) => map.zones.some((z) => z.level === l && z.kind === 'room'))) assignLoot(map, rng(seed), def.infirmaryMedkit);
   else assignLootAnywhere(map, rng(seed), def.infirmaryMedkit);
   if (opts.secondExit && def.exit2) map.exit2 = { ...def.exit2 };
   return map;

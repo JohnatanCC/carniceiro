@@ -3,8 +3,10 @@ import { buildMap, H, idx, isOpen } from '../sim/map';
 import { rng } from '../sim/rng';
 import { GeoBuilder } from './builder';
 import { clusters, deskFacing, tableFront, shelfFacing, buildFurniture, furnitureBoxes } from './furniture';
+import { ESCOLA_VELHA } from '../sim/escolaVelha';
 
-const map = buildMap(1);
+/** the old school, furnished (the new one is furnished by the user in the editor) */
+const map = buildMap(1, ESCOLA_VELHA);
 
 describe('móveis', () => {
   it('blocos de mesa e de pilastra viram um móvel só', () => {

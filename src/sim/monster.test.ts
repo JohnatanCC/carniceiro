@@ -2,8 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { Game, noInput } from './game';
 import { zoneAt, B_RUBBLE } from './map';
 import { LOCKER_MAX } from './monster';
+import { ESCOLA_VELHA } from './escolaVelha';
 
-const mk = (seed = 1) => new Game(seed, { skillChecks: false });
+/** the old school: these tests stand on its corridors and lockers */
+const mk = (seed = 1) => new Game(seed, { skillChecks: false, layout: ESCOLA_VELHA });
 const tick = (g: Game, secs: number, each?: () => void) => { for (let t = 0; t < secs - 1e-9; t += 0.05) { g.update(0.05, { ...noInput(), yaw: g.player.yaw }); each?.(); } };
 const toward = (g: Game, x: number, y: number, z: number) => { g.monster.state = 'patrol'; g.monster.path = [{ x, y, z }]; };
 const M = (g: Game, k: string) => g.map.marks[k];

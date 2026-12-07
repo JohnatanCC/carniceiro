@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { H, idx, isOpen, B_NONE, B_RUBBLE, surface, assignLoot, GameMap, buildMap, FLOOR } from './map';
 import { parseLayout } from './layout';
-import { ESCOLA } from './layoutData';
+import { ESCOLA_VELHA as ESCOLA } from './escolaVelha';
 import { Nav, P3 } from './nav';
 import { rng } from './rng';
 
@@ -125,7 +125,7 @@ describe('mapa da partida', () => {
       4: '--llm-l-k-lk--lml----ll------lm--l----kl--l',
       5: '--lk-l--k--l---m-llll--m--l----l--lk--l--ml',
     };
-    for (const [s, sig] of Object.entries(before)) expect(lootSig(buildMap(Number(s)))).toBe(sig);
+    for (const [s, sig] of Object.entries(before)) expect(lootSig(buildMap(Number(s), ESCOLA))).toBe(sig);
     expect(buildMap(2).exit2).toBeUndefined();
   });
   it('match maps have exactly n keys, 3 medkits and no locks', () => {

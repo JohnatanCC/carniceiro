@@ -28,9 +28,9 @@ describe('mapa novo', () => {
   it('planta da escola: paredes e portas ficam, objetos somem', () => {
     const m = fromSchool('walls');
     expect(cell(m, 0, 0, 0)).toBe('#');
-    expect(cell(m, 0, 10, 15)).toBe('D');
+    expect(cell(m, 0, 12, 8)).toBe('D');
     expect(m.grid[0].join('')).not.toMatch(/[LcCkt*]/);
-    expect(m.ramps.length).toBe(2);
+    expect(m.ramps.length).toBe(3);
   });
   it('cópia completa da escola é jogável', () => {
     const m = fromSchool('full');
@@ -168,7 +168,7 @@ describe('escola copiada', () => {
   it('acha o pátio, as escadas nos dois andares e as salas com seus nomes', () => {
     const m = fromSchool('full'), r0 = detectRegions(m, 0), r1 = detectRegions(m, 1);
     expect(r0.filter((r) => r.kind === 'yard').map((r) => r.name)).toEqual(['Pátio']);
-    expect(r0.filter((r) => r.kind === 'stairs').length).toBe(2);
+    expect(r0.filter((r) => r.kind === 'stairs').length).toBe(3);
     expect(r1.filter((r) => r.kind === 'stairs').length).toBe(2);
     expect(r0.find((r) => r.name === 'Enfermaria')?.type).toBe('infirmary');
     expect(r1.find((r) => r.name === 'Biblioteca')?.kind).toBe('room');

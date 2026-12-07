@@ -168,10 +168,12 @@ const DRESS: Record<string, [string, number][]> = {
   music: [['staffposter', 3], ['clock', 1], ['corkboard', 1]],
   locker: [['mirror', 2], ['hooks', 2], ['poster', 2], ['clock', 1]],
   hall: [['menu', 1], ['clock', 1], ['poster', 3], ['corkboard', 1], ['extinguisher', 1]],
+  storage: [['shelfJars', 2], ['extinguisher', 1], ['corkboard', 1], ['clock', 1]],
+  toilet: [['mirror', 2], ['hooks', 1], ['poster', 1], ['clock', 1]],
   corridor: [['corkboard', 1], ['extinguisher', 1], ['poster', 1]],
 };
 /** loose papers (and books in the library) per room type */
-const LITTER: Record<string, number> = { class: 8, office: 14, reception: 8, lobby: 5, infirmary: 5, library: 14, lab: 6, music: 5, locker: 4, hall: 10, corridor: 3 };
+const LITTER: Record<string, number> = { class: 8, office: 14, reception: 8, lobby: 5, infirmary: 5, library: 14, lab: 6, music: 5, locker: 4, hall: 10, storage: 6, toilet: 2, corridor: 3 };
 
 function boxOf(pieces: Piece[]): THREE.Box3 {
   const box = new THREE.Box3(), v = new THREE.Vector3();

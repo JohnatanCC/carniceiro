@@ -4,9 +4,10 @@ import { buildMap } from '../../sim/map';
 import type { Textures } from '../textures';
 import type { GameLike } from './anim';
 import { Dynamic } from './index';
+import { ESCOLA_VELHA } from '../../sim/escolaVelha';
 
 const tex = new Proxy({}, { get: () => new THREE.Texture() }) as Textures;
-const mkGame = (): GameLike => ({ map: buildMap(1), monster: { x: 0, y: 0, z: 0, state: 'patrol', fog: false, lockerId: -1 }, player: { action: null } } as unknown as GameLike);
+const mkGame = (): GameLike => ({ map: buildMap(1, ESCOLA_VELHA), monster: { x: 0, y: 0, z: 0, state: 'patrol', fog: false, lockerId: -1 }, player: { action: null } } as unknown as GameLike);
 const visible = (mesh: THREE.InstancedMesh) => {
   const m = new THREE.Matrix4(), s = new THREE.Vector3(); let n = 0;
   for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); s.setFromMatrixScale(m); if (s.x > 1e-3) n++; }
