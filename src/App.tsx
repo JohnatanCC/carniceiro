@@ -136,8 +136,8 @@ export default function App() {
     <div className={'app' + (screen === 'playing' ? '' : screen === 'editor' ? ' in-editor' : ' in-menu')}>
       {(screen === 'menu' || screen === 'editorHome' || screen === 'multi') && <MenuBackground ps2={ps2} music={music} />}
       {screen === 'multi' && <MultiplayerScreen onRoom={enterRoom} onBack={() => { setNetNote(null); setScreen('menu'); }} notice={netNote} />}
-      {screen === 'room' && net && (net.phase === 'partida'
-        ? <MatchScene session={net} controls={controls} onLeave={leaveRoom} />
+      {screen === 'room' && net && ((net.phase === 'partida' || net.phase === 'resultado')
+        ? <MatchScene session={net} controls={controls} audio={audio} onLeave={leaveRoom} />
         : <RoomScreen session={net} onLeave={leaveRoom} />)}
       {screen === 'editorHome' && <EditorHome onOpen={openEditor} onBack={toMenu} />}
       {screen === 'editor' && session.current && <Suspense fallback={<div className="ps2-screen"><p className="ps2-note">CARREGANDO O EDITOR…</p></div>}><Editor session={session.current} onSave={saveEditing} onTest={testEditing} onExit={exitEditor} /></Suspense>}
