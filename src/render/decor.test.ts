@@ -3,8 +3,10 @@ import { buildMap, idx, H, B_NONE, B_PROP, SOLID } from '../sim/map';
 import { rng } from '../sim/rng';
 import { deskFacing } from './furniture';
 import { decorItems } from './decor';
+import { ESCOLA_VELHA } from '../sim/escolaVelha';
 
-const map = buildMap(1), items = decorItems(map, rng(77));
+/** the old school, furnished (desks face the blackboard); the new one gets its own check below */
+const map = buildMap(1, ESCOLA_VELHA), items = decorItems(map, rng(77));
 const zoneAt = (l: number, x: number, z: number) => map.zoneOf[l][idx(x, z)];
 
 describe('decoração', () => {
@@ -39,6 +41,13 @@ describe('decoração', () => {
       const out = dx ? (dx > 0 ? face - it.box.min.x : it.box.max.x - face) : (dz > 0 ? face - it.box.min.z : it.box.max.z - face);
       expect(out, it.kind).toBeLessThanOrEqual(0.25);
       expect(it.box.max.y).toBeLessThanOrEqual(y0 + 3.2);
+    }
+  });
+  it('a escola nova: toda sala tem pelo menos 5 coisas nas paredes, e todo corredor pelo menos 1', () => {
+    const m = buildMap(1), its = decorItems(m, rng(77));
+    for (const z of m.zones) {
+      if (z.kind !== 'room' && z.kind !== 'corridor') continue;
+      expect(its.filter((d) => d.zone === z.id).length, z.name).toBeGreaterThanOrEqual(z.kind === 'room' ? 5 : 1);
     }
   });
   it('papéis no chão ficam em células livres', () => {

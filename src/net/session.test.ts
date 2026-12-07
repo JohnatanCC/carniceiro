@@ -52,6 +52,9 @@ describe('Session', () => {
     for (const s of ss) expect(s.phase).toBe('partida');
     expect(g1.seed).toBe(h.seed); expect(g2.seed).toBe(h.seed);
     expect(g1.myId).toBe('g1');
+    // two dreamers: the dynamic size is médio, on the host and on every guest
+    for (const s of ss) expect(s.size).toBe('medio');
+    expect(h.match!.size).toBe('medio');
   });
   it('a guest walks 1 s forward: ~2.9 m in the host view and in the other guest view', async () => {
     const { h, g1, g2, ss } = await inMatch();

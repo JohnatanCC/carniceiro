@@ -20,6 +20,8 @@ export interface Measure { at: Cell; text: string }
 export interface ViewProps {
   map: EditMap; level: number; wallMode: WallMode; rot: number; mode: ViewMode; grid: boolean; measure: Measure | null;
   preview: Preview | null; hover: Cell | null; selected: Cell | null; regionCells: number[] | null;
+  /** the size being looked at: its closed cells (shaded) and the rubble that will close them */
+  closed?: { shut: Cell[]; rubble: Cell[] } | null;
   onPointer(kind: 'down' | 'move' | 'up' | 'leave', cell: Cell | null, e: PointerInfo): void;
 }
 
@@ -154,6 +156,8 @@ function Scene(p: ViewProps) {
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
       {p.regionCells && <CellTint cells={p.regionCells.map((i) => [i % W, Math.floor(i / W)] as Cell)} y={y0 + 0.02} color="#9e1c16" opacity={0.28} h={0.01} />}
+      {p.closed && p.closed.shut.length > 0 && <CellTint cells={p.closed.shut} y={y0} color="#4a0f0b" opacity={0.85} h={3.4} />}
+      {p.closed && p.closed.rubble.length > 0 && <CellTint cells={p.closed.rubble} y={y0} color="#c07a2c" opacity={0.75} h={1.2} />}
       {p.preview && <CellTint cells={p.preview.cells} y={y0} color={p.preview.ok ? '#e6dccb' : '#e0473a'} opacity={0.38} h={p.preview.h} />}
       {p.hover && <CellBox cell={p.hover} y={y0} h={0.04} color="#e6dccb" />}
       {p.selected && <CellBox cell={p.selected} y={y0} h={2.1} color="#e0473a" />}

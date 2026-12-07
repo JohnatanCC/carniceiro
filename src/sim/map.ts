@@ -1,6 +1,6 @@
 import { rng, Rng } from './rng';
 import type { MapVisual } from './visual';
-import { parseLayout, type LayoutDef } from './layout';
+import { parseLayout, sizeLayout, type LayoutDef, type SchoolSize } from './layout';
 import { ESCOLA } from './layoutData';
 
 export const W = 64, H = 3.5, CEIL = 3.2, STEP = 0.7;
@@ -17,7 +17,15 @@ export interface WindowV { id: number; level: number; cx: number; cz: number; pa
 export interface Lamp { level: number; x: number; z: number; y: number; color: [number, number, number]; power: number }
 export interface Prop { level: number; cx: number; cz: number; kind: string }
 /** Stair ramp along X: rise 1 = height 0 at x0 up to H at x1+1; rise -1 = the opposite. closeZ is the z of the under-ramp wall. */
-export interface Ramp { x0: number; z0: number; x1: number; z1: number; rise: 1 | -1; closeZ: number }
+export interface StraightRamp { kind?: 'straight'; x0: number; z0: number; x1: number; z1: number; rise: 1 | -1; closeZ: number }
+/**
+ * Spiral stair (the CT tower): only the '^' cells of its box (x0..x1, z0..z1) are stair. The height follows the angle
+ * round the centre (cx, cz in metres): 0 at angle a0 (rad, 0 = +x, growing toward +z) up to H after |turn| rad,
+ * turning the way turn's sign says. Less than a full turn, so the top never sits over the bottom.
+ */
+export interface SpiralRamp { kind: 'spiral'; x0: number; z0: number; x1: number; z1: number; cx: number; cz: number; a0: number; turn: number }
+export type Ramp = StraightRamp | SpiralRamp;
+export const isSpiral = (r: Ramp): r is SpiralRamp => r.kind === 'spiral';
 export interface GameMap {
   cells: Uint8Array[]; block: Uint8Array[]; glass: Uint8Array[]; zoneOf: Int16Array[];
   /** per-cell finish char code (0 = default), see finishes.ts */
@@ -36,7 +44,15 @@ export interface GameMap {
 }
 export const idx = (cx: number, cz: number) => cx + cz * W;
 export const levelOf = (y: number) => (y > H * 0.5 ? 1 : 0);
-export function rampHeight(r: Ramp, x: number): number {
+export function rampHeight(r: Ramp, x: number, z = 0): number {
+  if (isSpiral(r)) {
+    const T = Math.abs(r.turn), TAU = Math.PI * 2;
+    let a = (Math.atan2(z - r.cz, x - r.cx) - r.a0) * Math.sign(r.turn);
+    a = ((a % TAU) + TAU) % TAU;
+    // past the top, before the bottom: the nearer end
+    if (a > T) a = a - T < TAU - a ? T : 0;
+    return (H * a) / T;
+  }
   const len = r.x1 + 1 - r.x0;
   const h = r.rise === 1 ? (H * (x - r.x0)) / len : (H * (r.x1 + 1 - x)) / len;
   return Math.max(0, Math.min(H, h));
@@ -53,7 +69,7 @@ export function surface(map: GameMap, x: number, z: number, y: number): number |
   if (cx < 0 || cz < 0 || cx >= W || cz >= W) return null;
   const i = idx(cx, cz);
   const r = map.ramp[i];
-  if (r) { const h = rampHeight(map.ramps[r - 1], x); return Math.abs(h - y) <= STEP ? h : null; }
+  if (r) { const h = rampHeight(map.ramps[r - 1], x, z); return Math.abs(h - y) <= STEP ? h : null; }
   if (map.cells[0][i] === FLOOR && map.block[0][i] === B_NONE && Math.abs(y) <= STEP) return 0;
   if (map.cells[1][i] === FLOOR && map.block[1][i] === B_NONE && Math.abs(y - H) <= STEP) return H;
   return null;
@@ -65,12 +81,13 @@ export function zoneAt(map: GameMap, x: number, z: number, y: number): number {
 }
 
 /** What a multiplayer match changes in the map: how many keys, no locks, a second exit. Without them the map is the single-player one. */
-export interface MapOpts { keys?: number; locks?: boolean; secondExit?: boolean }
+export interface MapOpts { keys?: number; locks?: boolean; secondExit?: boolean; size?: SchoolSize }
 /** A map from its drawn layout (the school by default, or one made in the editor) plus per-seed loot. */
 export function buildMap(seed: number, def: LayoutDef = ESCOLA, opts: MapOpts = {}): GameMap {
-  const map = parseLayout(def);
+  const map = parseLayout(opts.size ? sizeLayout(def, opts.size) : def);
   if (opts.keys !== undefined || opts.locks === false) assignMatchLoot(map, rng(seed), opts.keys ?? 3, opts.locks !== false, def.infirmaryMedkit);
-  else if (def === ESCOLA) assignLoot(map, rng(seed), ESCOLA.infirmaryMedkit!);
+  // a school (a drawer at the fixed infirmary medkit, two rooms with drawers on each floor): keys spread over the floors
+  else if (def.infirmaryMedkit && schoolLoot(map, def.infirmaryMedkit)) assignLoot(map, rng(seed), def.infirmaryMedkit);
   else assignLootAnywhere(map, rng(seed), def.infirmaryMedkit);
   if (opts.secondExit && def.exit2) map.exit2 = { ...def.exit2 };
   return map;
@@ -111,6 +128,13 @@ export function assignLootAnywhere(map: GameMap, R: Rng, medkitAt?: [level: numb
   const rest = order.filter((c) => !c.loot), meds = med ? 2 : 3;
   rest.slice(0, meds).forEach((c) => (c.loot = 'medkit'));
   rest.slice(meds, meds + 12).forEach((c) => (c.loot = 'lock'));
+}
+/** What assignLoot needs: a container at medkitAt, and on each floor two key rooms with a container besides that one. */
+function schoolLoot(map: GameMap, [ml, mx, mz]: [number, number, number]): boolean {
+  if (!map.containers.some((c) => c.level === ml && c.cx === mx && c.cz === mz)) return false;
+  const rooms = (level: number) => new Set(map.containers.filter((c) => c.level === level && c.zone >= 0 && !(c.level === ml && c.cx === mx && c.cz === mz)
+    && map.zones[c.zone].kind === 'room' && !['lobby', 'reception'].includes(map.zones[c.zone].type)).map((c) => c.zone)).size;
+  return rooms(0) >= 2 && rooms(1) >= 2;
 }
 /** 3 keys in 3 different rooms (at least one per floor, never lobby/reception), a medkit at medkitAt plus 2 more, 12 locks. */
 export function assignLoot(map: GameMap, R: Rng, medkitAt: [level: number, cx: number, cz: number]): void {

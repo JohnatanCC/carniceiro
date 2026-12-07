@@ -2,7 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { fromMiddle, decalIndex, aimDecal, placeDecal, eraseDecal, decalAt, setWear,
   blankMap, fromSchool, cell, drawWall, drawRoom, eraseWalls, paintWalls, paintFloor, fillRegion, removeFloor,
   place, erase, setSpawn, setExit, setMonster, detectRegions, setRegionMeta, toLayout, validate, rectCells, lineCells, History,
+  fromLayout, exportJson, closeArea, openAreaAt, sized, validateSizes,
 } from './model';
+import { ESCOLA } from '../sim/layoutData';
+import { parseLayout } from '../sim/layout';
 import { buildMap, idx, W } from '../sim/map';
 import { Game, noInput } from '../sim/game';
 import type { DecalDef } from '../sim/visual';
@@ -28,9 +31,9 @@ describe('mapa novo', () => {
   it('planta da escola: paredes e portas ficam, objetos somem', () => {
     const m = fromSchool('walls');
     expect(cell(m, 0, 0, 0)).toBe('#');
-    expect(cell(m, 0, 10, 15)).toBe('D');
+    expect(cell(m, 0, 12, 8)).toBe('D');
     expect(m.grid[0].join('')).not.toMatch(/[LcCkt*]/);
-    expect(m.ramps.length).toBe(2);
+    expect(m.ramps.length).toBe(3);
   });
   it('cópia completa da escola é jogável', () => {
     const m = fromSchool('full');
@@ -168,7 +171,7 @@ describe('escola copiada', () => {
   it('acha o pátio, as escadas nos dois andares e as salas com seus nomes', () => {
     const m = fromSchool('full'), r0 = detectRegions(m, 0), r1 = detectRegions(m, 1);
     expect(r0.filter((r) => r.kind === 'yard').map((r) => r.name)).toEqual(['Pátio']);
-    expect(r0.filter((r) => r.kind === 'stairs').length).toBe(2);
+    expect(r0.filter((r) => r.kind === 'stairs').length).toBe(3);
     expect(r1.filter((r) => r.kind === 'stairs').length).toBe(2);
     expect(r0.find((r) => r.name === 'Enfermaria')?.type).toBe('infirmary');
     expect(r1.find((r) => r.name === 'Biblioteca')?.kind).toBe('room');
@@ -237,5 +240,69 @@ describe('adesivos de desgaste', () => {
     expect(decalIndex(m, a)).toBe(0); expect(decalIndex(swapped, a)).toBe(1);
     expect(decalIndex(m, { ...a, level: 1 })).toBe(-1);
     expect(decalIndex(eraseDecal(m, 0, 4, 3), a)).toBe(-1);
+  });
+});
+
+describe('a escola no editor (projeto 3)', () => {
+  it('abrir a escola e voltar para o jogo não perde nada', () => {
+    const back = toLayout(fromLayout(ESCOLA, 'Escola'));
+    expect(back.floors).toEqual(ESCOLA.floors);
+    expect(back.ramps).toEqual(ESCOLA.ramps);
+    expect(back.marks).toEqual(ESCOLA.marks);
+    expect(back.exit2).toEqual(ESCOLA.exit2);
+    expect(back.infirmaryMedkit).toEqual(ESCOLA.infirmaryMedkit);
+    expect(back.closed).toEqual(ESCOLA.closed);
+    expect(back.spawn).toEqual(ESCOLA.spawn);
+    expect(back.monsterSpawn).toEqual(ESCOLA.monsterSpawn);
+    expect(back.exit).toEqual(ESCOLA.exit);
+    for (const z of ESCOLA.zones.filter((q) => q.kind === 'room')) expect(back.zones.find((q) => q.name === z.name && q.level === z.level)?.type, z.name).toBe(z.type);
+  });
+  it('a cópia completa da escola é a escola', () => {
+    expect(toLayout(fromSchool('full')).closed).toEqual(ESCOLA.closed);
+  });
+  it('exportar gera um JSON que o jogo abre', () => {
+    const m = fromLayout(ESCOLA, 'Escola'), text = exportJson(m), def = JSON.parse(text);
+    expect(def).toEqual(JSON.parse(JSON.stringify(toLayout(m))));
+    expect(() => parseLayout(def)).not.toThrow();
+    expect(text.split('\n').length).toBeGreaterThan(128);
+  });
+  it('a validação de um tamanho acusa o início dentro de uma ala fechada', () => {
+    const m = setSpawn(fromLayout(ESCOLA, 'Escola'), 40, 42);
+    expect(validate(m, 'medio').some((p) => p.level === 'erro' && /fechad/.test(p.msg))).toBe(true);
+    expect(validate(m).some((p) => /fechad/.test(p.msg))).toBe(false);
+  });
+  it('fechar e abrir uma ala num tamanho', () => {
+    let m = fromLayout(ESCOLA, 'Escola');
+    const n = m.keep!.closed!.medio!.length;
+    m = closeArea(m, 'medio', { level: 0, x0: 1, z0: 13, x1: 11, z1: 31 });
+    expect(m.keep!.closed!.medio!.length).toBe(n + 1);
+    expect(sized(m, 'medio').grid[0][20][5]).toBe('#');
+    m = openAreaAt(m, 'medio', 0, 5, 20);
+    expect(m.keep!.closed!.medio!.length).toBe(n);
+    expect(closeArea(m, 'grande', { level: 0, x0: 1, z0: 1, x1: 2, z1: 2 })).toBe(m);
+    // dragged past the edge of the lot: kept inside it; wholly outside: nothing
+    expect(closeArea(m, 'medio', { level: 1, x0: -7, z0: 10, x1: 3, z1: 21 }).keep!.closed!.medio!.slice(-1)[0]).toEqual({ level: 1, x0: 0, z0: 10, x1: 3, z1: 21 });
+    expect(closeArea(m, 'medio', { level: 1, x0: -7, z0: 10, x1: -1, z1: 21 })).toBe(m);
+  });
+  it('apagar a gaveta do kit médico fixo é erro na validação', () => {
+    const m = fromLayout(ESCOLA, 'Escola'), [l, x, z] = ESCOLA.infirmaryMedkit!;
+    expect(validate(m).some((p) => p.level === 'erro' && /kit médico/.test(p.msg))).toBe(false);
+    expect(validate(erase(m, l, x, z)).some((p) => p.level === 'erro' && /kit médico/.test(p.msg))).toBe(true);
+  });
+  it('num tamanho da escola, a partida de 12 chaves precisa de 15 gavetas alcançáveis', () => {
+    let m = fromLayout(ESCOLA, 'Escola'), kept = 0;
+    expect(validate(m, 'pequeno').filter((p) => p.level === 'erro')).toEqual([]);
+    for (let l = 0; l < 2; l++) for (let z = 0; z < W; z++) for (let x = 0; x < W; x++) if ('cC'.includes(cell(m, l, x, z)) && ++kept > 10) m = erase(m, l, x, z);
+    expect(validate(m, 'pequeno').some((p) => p.level === 'erro' && /15/.test(p.msg))).toBe(true);
+  });
+  it('a validação de todos os tamanhos diz em qual tamanho está o erro', () => {
+    const ok = fromLayout(ESCOLA, 'Escola');
+    expect(validateSizes(ok).filter((p) => p.level === 'erro')).toEqual([]);
+    const bad = setSpawn(ok, 40, 42);
+    expect(validateSizes(bad).some((p) => p.level === 'erro' && /^Médio:/.test(p.msg) && /fechad/.test(p.msg))).toBe(true);
+  });
+  it('a borracha não desmancha a escada em espiral', () => {
+    const m = fromLayout(ESCOLA, 'Escola');
+    expect(erase(m, 0, 40, 41).ramps.length).toBe(3);
   });
 });

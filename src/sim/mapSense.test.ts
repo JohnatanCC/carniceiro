@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { idx, B_NONE } from './map';
 import { Nav } from './nav';
 import { parseLayout } from './layout';
-import { ESCOLA } from './layoutData';
+import { ESCOLA_VELHA as ESCOLA } from './escolaVelha';
 
 const map = parseLayout(ESCOLA);
 const zoneAt = (l: number, x: number, z: number) => map.zoneOf[l][idx(x, z)];

@@ -1,12 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './editor.css';
-import { W, idx } from '../sim/map';
+import { W, idx, isSpiral } from '../sim/map';
 import { WALL_FINISHES, FLOOR_FINISHES, wallFinish, floorFinish, type Finish } from '../sim/finishes';
 import {
   type EditMap, type Cell, type Region, History, fromMiddle, cell, rectCells, lineCells, roomOutline, drawRoom, drawWall, eraseWalls, paintWalls,
   paintFloor, fillRegion, removeFloor, place, canPlace, erase, setSpawn, setExit, setMonster, exitFront, detectRegions, setRegionMeta,
-  validate, rampAt, rampCells, setLampPower, inLot, ROOM_TYPES, KIND_NAMES, type Problem, aimDecal, placeDecal, eraseDecal, decalAt, decalIndex, setWear,
+  validate, validateSizes, rampAt, rampCells, setLampPower, inLot, ROOM_TYPES, KIND_NAMES, type Problem, aimDecal, placeDecal, eraseDecal, decalAt, decalIndex, setWear,
+  sized, closeArea, openAreaAt, exportJson,
 } from './model';
+import { SIZE_NAME, type SchoolSize } from '../sim/layout';
 import { DECALS, decalById, decalKey } from '../render/textureSet';
 import { TEXTURE_URLS } from '../render/textures';
 import type { DecalDef, Wear } from '../sim/visual';
@@ -47,6 +49,8 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
   const [mode, setModeState] = useState<ViewMode>(() => (localStorage.getItem('carniceiro.editorVista') === '3d' ? '3d' : 'planta'));
   const setMode = (m: ViewMode) => { setModeState(m); setRot(0); try { localStorage.setItem('carniceiro.editorVista', m); } catch { /* private mode */ } };
   const [grid, setGrid] = useState(true);
+  // which size of the map is shown and checked: its closed wings are shaded, the rubble that closes them marked
+  const [size, setSize] = useState<SchoolSize>('grande');
   const [alongX, setAlongX] = useState(true);
   const [rise, setRise] = useState<1 | -1>(1);
   const [hover, setHover] = useState<Cell | null>(null);
@@ -71,7 +75,23 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
   const dirty = map !== session.saved;
   const regions = useMemo(() => detectRegions(map, level), [map, level]);
   const regionAt = (x: number, z: number) => regions.find((r) => r.cells.includes(idx(x, z))) ?? null;
-  const problems = useMemo(() => validate(map), [map]);
+  const problems = useMemo(() => validate(map, size), [map, size]);
+  const closedView = useMemo(() => {
+    if (size === 'grande') return null;
+    const shut: Cell[] = [], rubble: Cell[] = [];
+    for (const a of map.keep?.closed?.[size] ?? []) if (a.level === level) shut.push(...rectCells([a.x0, a.z0], [a.x1, a.z1]));
+    let s: EditMap | null = null; try { s = sized(map, size); } catch { /* the problem list says why */ }
+    if (s) for (let z = 0; z < W; z++) for (let x = 0; x < W; x++) if (s.grid[level][z][x] === 'R' && map.grid[level][z][x] !== 'R') rubble.push([x, z]);
+    return { shut, rubble };
+  }, [map, size, level]);
+  const exportFile = () => {
+    // the game builds every size from this file: refuse it while any size would not start
+    const bad = validateSizes(map).filter((p) => p.level === 'erro');
+    if (bad.length) { say(`Não exportei: ${bad[0].msg}${bad.length > 1 ? ` (e mais ${bad.length - 1})` : ''}`); return; }
+    const url = URL.createObjectURL(new Blob([exportJson(map)], { type: 'application/json' })), a = document.createElement('a');
+    a.href = url; a.download = 'escola.json'; a.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    say('Baixado como escola.json: ponha em src/sim/ no lugar do arquivo da escola.');
+  };
   const errors = problems.filter((p) => p.level === 'erro');
   // debug handle for checking the editor from the console (like window.__dbg in the game)
   useEffect(() => { (window as unknown as { __ed: unknown }).__ed = { map, h, regions, problems, setLevel, setTab: chooseTab, setTool, setItem, commit }; });
@@ -82,6 +102,7 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
     if (tool === 'wall') return lineCells(d.a, d.b);
     if (tool === 'room') return roomOutline(map, d.a, d.b).wall;
     if (tool === 'tile' || tool === 'erase') return d.path;
+    if (tool === 'close') return rectCells(d.a, d.b);
     if (tool === 'place' && item && !['^', 'P', 'spawn', 'exit', 'monster'].includes(item)) return lineCells(d.a, d.b);
     return rectCells(d.a, d.b);
   };
@@ -95,6 +116,9 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
       case 'unfloor': return removeFloor(m, level, cells);
       case 'bucket': return fillRegion(m, level, d.b[0], d.b[1], floorFin);
       case 'erase': return cells.reduce((acc, [x, z]) => erase(acc, level, x, z), m);
+      // a click on a closed wing opens it; a drag closes a rectangle
+      case 'close': return d.a[0] === d.b[0] && d.a[1] === d.b[1] && openAreaAt(m, size, level, d.a[0], d.a[1]) !== m
+        ? openAreaAt(m, size, level, d.a[0], d.a[1]) : closeArea(m, size, { level, x0: d.a[0], z0: d.a[1], x1: d.b[0], z1: d.b[1] });
       case 'place': {
         if (!item) return m;
         const [x, z] = d.b;
@@ -206,7 +230,7 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
   const chooseDecal = (id: string) => { setItem(null); setSelected(null); setDecalSel(-1); if (decalId === id) { setDecalId(null); setTool('select'); return; } setDecalId(id); setTool('decal'); };
   const tryTest = () => {
     if (errors.length) { say('Ainda há problemas: veja a lista à direita.'); return; }
-    onTest(map);
+    onTest(sized(map, size));
   };
 
   const tools = tab === 'paredes' ? WALL_TOOLS : tab === 'pisos' ? FLOOR_TOOLS : null;
@@ -216,6 +240,7 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
   const curTool = [...WALL_TOOLS, ...FLOOR_TOOLS].find((t) => t.id === tool);
   const hint = drag ? dragHint() : tool === 'select' ? 'Selecionar: clique numa célula · arraste com o botão direito para mover a vista · Q/E giram · roda dá zoom'
     : tool === 'pick' ? 'Conta-gotas: clique em algo do mapa para pegar o mesmo item ou acabamento'
+    : tool === 'close' ? `Fechar ala (${SIZE_NAME[size]}): arraste um retângulo para fechar · clique numa ala fechada para abrir · as portas dela viram entulho`
     : tool === 'erase' ? 'Apagar: clique ou arraste sobre objetos, portas, escadas e marcadores'
     : tool === 'decal' && decalId ? `${decalById(decalId)?.name}: clique para colar · numa parede, a face é a do lado do ponteiro · Esc solta`
     : tool === 'place' && item ? `${itemByCh(item)?.name}: clique para colocar${['^', 'P'].includes(item) ? ' · R gira' : ' · arraste para colocar vários'} · Esc solta` : curTool?.hint ?? '';
@@ -254,6 +279,12 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
           <button className={'ed-chip' + (level === 1 ? ' on' : '')} disabled={map.floors === 1} onClick={() => setLevel(1)}>2º andar</button>
         </div>
         <div className="ed-group">
+          <span className="cap">TAMANHO</span>
+          {(['grande', 'medio', 'pequeno'] as SchoolSize[]).map((s) => <button key={s} className={'ed-chip' + (size === s ? ' on' : '')} title={s === 'grande' ? 'O mapa inteiro (4 sonhadores)' : s === 'medio' ? 'Com as alas do médio fechadas (2 ou 3 sonhadores)' : 'Com as alas do pequeno fechadas (1 sonhador)'}
+            onClick={() => { setSize(s); if (s === 'grande' && tool === 'close') setTool('select'); }}>{SIZE_NAME[s][0].toUpperCase() + SIZE_NAME[s].slice(1)}</button>)}
+          <button className={'ed-chip' + (tool === 'close' ? ' on' : '')} disabled={size === 'grande'} title="Fechar ou abrir alas neste tamanho" onClick={() => { setTool(tool === 'close' ? 'select' : 'close'); setItem(null); }}>Fechar ala</button>
+        </div>
+        <div className="ed-group">
           <span className="cap">VISTA</span>
           <button className={'ed-chip' + (mode === 'planta' ? ' on' : '')} title="De cima, norte para cima (V)" onClick={() => setMode('planta')}>Planta</button>
           <button className={'ed-chip' + (mode === '3d' ? ' on' : '')} title="Em perspectiva (V)" onClick={() => setMode('3d')}>3D</button>
@@ -269,6 +300,7 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
         </div>
         <span className="ed-flex" />
         <button className={'ed-btn' + (errors.length ? ' off' : '')} onClick={tryTest} title={errors.length ? 'Resolva os problemas da lista primeiro' : 'Jogar este mapa agora'}><Icon name="play" size={16} />TESTAR</button>
+        <button className="ed-btn" onClick={exportFile} title="Baixar o mapa como arquivo do jogo (escola.json)"><Icon name="save" size={16} />EXPORTAR</button>
         <button className="ed-btn red" onClick={() => onSave(map)}><Icon name="save" size={16} />SALVAR</button>
       </header>
 
@@ -276,7 +308,7 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
         <main className="ed-view">
           <Suspense fallback={<div className="ed-loading">CARREGANDO…</div>}>
             <EditorView map={map} level={level} wallMode={wallMode} rot={rot} mode={mode} grid={grid} measure={drag && tool !== 'select' && tool !== 'pick' ? { at: drag.b, text: dragHint() } : null} preview={preview} hover={hover} selected={selected}
-              regionCells={selRegion && (regionSel !== null || tool === 'select') ? selRegion.cells : null} onPointer={onPointer} />
+              regionCells={selRegion && (regionSel !== null || tool === 'select') ? selRegion.cells : null} closed={closedView} onPointer={onPointer} />
           </Suspense>
           <div className="ed-hint">{hint}</div>
           <div className="ed-status">{hover ? `X ${hover[0]} · Z ${hover[1]} · ${fromMiddle(hover, map.size)} · ${level === 0 ? 'térreo' : '2º andar'}${regionAt(hover[0], hover[1]) ? ' · ' + regionAt(hover[0], hover[1])!.name : ''}` : 'WASD move a vista · roda dá zoom'}</div>
@@ -448,7 +480,8 @@ function Inspector(p: {
         parts.push(<label key="pw" className="ed-range"><span className="cap small">Força</span><input type="range" min={0.1} max={1.5} step={0.05} value={pw} onChange={(e) => p.commit(setLampPower(map, level, x, z, +e.target.value))} /><span>{Math.round(pw * 100)}%</span></label>);
       }
       const r = rampAt(map, x, z);
-      if (r >= 0) parts.push(<Chips key="rise" label="Sobe para" items={[['Leste', 1], ['Oeste', -1]]} value={map.ramps[r].rise} set={(v) => p.commit({ ...map, ramps: map.ramps.map((rr, k) => (k === r ? { ...rr, rise: v as 1 | -1 } : rr)) })} />);
+      const rr0 = r >= 0 ? map.ramps[r] : null;
+      if (rr0 && !isSpiral(rr0)) parts.push(<Chips key="rise" label="Sobe para" items={[['Leste', 1], ['Oeste', -1]]} value={rr0.rise} set={(v) => p.commit({ ...map, ramps: map.ramps.map((rr, k) => (k === r ? { ...rr, rise: v as 1 | -1 } : rr)) })} />);
       if (ch !== '#' && ch !== '.') parts.push(<p key="hint" className="ed-note">{itemByCh(ch)?.hint ?? ''}</p>);
     }
     if (region) {

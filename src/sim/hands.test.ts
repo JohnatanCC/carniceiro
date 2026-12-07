@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { ESCOLA_VELHA } from './escolaVelha';
 import { Game, noInput, Input } from './game';
 import { H, surface } from './map';
 import { handSpots, HAND_COUNT, GRAB_R, GONE_TIME, type Hand } from './hands';
@@ -6,7 +7,8 @@ import { rng } from './rng';
 
 interface Heard { radius: number; kind: string }
 const mk = (seed = 1) => {
-  const g = new Game(seed, { skillChecks: false }); g.monster.update = () => {};
+  // the old school: these tests look for hands on its corridors
+  const g = new Game(seed, { skillChecks: false, layout: ESCOLA_VELHA }); g.monster.update = () => {};
   const heard: Heard[] = []; g.monster.hear = (n) => { heard.push({ radius: n.radius, kind: n.kind }); };
   return { g, heard };
 };

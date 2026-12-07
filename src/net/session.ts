@@ -7,6 +7,7 @@ import {
 import { Match, SIM_DT, applyWorld, modsOf, type Snap, type SnapPlayer, type WorldState } from '../sim/match';
 import { RESULT_TIME } from '../sim/mrules';
 import type { GameMap } from '../sim/map';
+import type { SchoolSize } from '../sim/layout';
 import type { Body } from '../sim/body';
 import { type Input, type GameEvent, noInput } from '../sim/game';
 import type { Side } from '../sim/side';
@@ -41,6 +42,8 @@ export class Session {
   /** counts refusals, so a screen shows each one once */
   errorSeq = 0;
   seed: number | null = null;
+  /** the school's size of the match in play (the same on the host and every guest) */
+  size: SchoolSize | null = null;
   members: Member[] = [];
   /** everyone the match started with (who left stays here, by name, for the HUD and the result) */
   roster: Member[] = [];
@@ -222,7 +225,8 @@ export class Session {
     const settings = { size: resolveSize(room.settings, d), keys: resolveKeys(room.settings, d), friendlyFire: room.settings.friendlyFire, enemies: room.settings.enemies };
     this.seed = Math.floor(Math.random() * 2 ** 31);
     this.members = room.members.map((x) => ({ ...x })); this.roster = this.members.map((x) => ({ ...x }));
-    this.match = new Match(this.seed, this.members, { keys: settings.keys, friendlyFire: settings.friendlyFire, enemies: settings.enemies });
+    this.size = settings.size;
+    this.match = new Match(this.seed, this.members, { keys: settings.keys, friendlyFire: settings.friendlyFire, enemies: settings.enemies, size: settings.size });
     this.sceneEvents = []; this.netEvents = []; this.steps = 0; this.prev = null;
     this.map = this.match.map;
     this.phase = 'partida';
@@ -260,7 +264,8 @@ export class Session {
       case 'start': {
         this.seed = m.seed; this.members = m.members; this.roster = m.members.map((x) => ({ ...x }));
         // the same seed, members and settings give the same map and spawns the host has
-        const local = new Match(m.seed, m.members, { keys: m.settings.keys, friendlyFire: m.settings.friendlyFire });
+        this.size = m.settings.size;
+        const local = new Match(m.seed, m.members, { keys: m.settings.keys, friendlyFire: m.settings.friendlyFire, enemies: m.settings.enemies, size: m.settings.size });
         const mine = local.players.get(this.myId)!;
         this.map = local.map;
         this.predictor = new Predictor(local.map, { ...mine.body }, modsOf(mine));

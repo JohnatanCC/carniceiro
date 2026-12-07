@@ -1,8 +1,11 @@
-import { W, idx, isOpen, type Ramp, type ZoneKind, type GameMap } from '../sim/map';
+import { W, idx, isOpen, isSpiral, type Ramp, type ZoneKind, type GameMap } from '../sim/map';
 import { decalById } from '../render/textureSet';
 import { seedOf, type Wear, type DecalDef, type Face } from '../sim/visual';
 import { fitDecal, spotKeys } from '../sim/decals';
-import { parseLayout, type LayoutDef, type ZoneDef } from '../sim/layout';
+import { MAX_KEYS } from '../net/room';
+import { parseLayout, sizeLayout, SIZE_NAME, type LayoutDef, type ZoneDef, type SchoolSize, type Area } from '../sim/layout';
+import { layoutJson } from '../sim/layoutJson';
+import { DEFAULT_VISUAL } from '../sim/visual';
 import { ESCOLA } from '../sim/layoutData';
 
 /**
@@ -28,7 +31,10 @@ export interface EditMap {
   monster: { level: number; x: number; z: number } | null;
   /** wall cell of the ground floor that holds the exit door */
   exit: { cx: number; cz: number } | null;
+  /** what the editor carries back to the game untouched (the school's), plus the wings closed per size (Tamanho) */
+  keep?: Keep;
 }
+export type Keep = Pick<LayoutDef, 'exit2' | 'infirmaryMedkit' | 'closed' | 'extraLamps'> & { marks?: LayoutDef['marks'] };
 export type Cell = [x: number, z: number];
 
 const SOLIDISH = new Set(['#', '~', 'D', 'W']);
@@ -48,22 +54,39 @@ export function blankMap(name: string, size: number, floors: 1 | 2): EditMap {
     ramps: [], regions: [], lampPower: {}, spawn: null, monster: null, exit: null,
   };
 }
-/** The school as a starting point: 'walls' keeps walls, doors, windows and stairs; 'full' keeps everything. */
-export function fromSchool(mode: 'walls' | 'full', name = mode === 'full' ? 'Escola — cópia' : 'Escola — planta'): EditMap {
-  const keep = (c: string) => (mode === 'full' || c === '#' || c === '~' || c === 'D' || c === 'W' || c === '^' ? c : '.');
-  const grid = ESCOLA.floors.map((rows) => rows.map((r) => [...r].map(keep).join(''))) as [string[], string[]];
-  const regions: RegionMeta[] = ESCOLA.zones.map((z) => {
+/** Any game layout as an editable map, losing nothing: what the editor cannot edit rides along in `keep`. */
+export function fromLayout(def: LayoutDef, name: string): EditMap {
+  const grid = def.floors.map((rows) => [...rows]) as [string[], string[]];
+  const regions: RegionMeta[] = def.zones.map((z) => {
     // anchor each named zone on one of its open cells
+    const cells = z.cells ?? [];
+    for (const i of cells) { const cx = i % W, cz = Math.floor(i / W); if (!SOLIDISH.has(grid[z.level][cz][cx])) return { level: z.level, x: cx, z: cz, name: z.name, kind: z.kind, type: z.type }; }
     for (let cz = z.z0; cz <= z.z1; cz++) for (let cx = z.x0; cx <= z.x1; cx++) if (!SOLIDISH.has(grid[z.level][cz][cx])) return { level: z.level, x: cx, z: cz, name: z.name, kind: z.kind, type: z.type };
     return null;
   }).filter((r): r is RegionMeta => r !== null);
-  const lampPower = mode === 'full' ? { ...ESCOLA.lampPower } : {};
+  const paint = [0, 1].map((l) => Array.from({ length: W }, (_, z) => (def.paint?.[l]?.[z] ?? '').replace(/\./g, ' ').padEnd(W, ' ').slice(0, W))) as [string[], string[]];
+  const keep: Keep = {};
+  if (Object.keys(def.marks).length) keep.marks = JSON.parse(JSON.stringify(def.marks));
+  if (def.exit2) keep.exit2 = { ...def.exit2 };
+  if (def.infirmaryMedkit) keep.infirmaryMedkit = [...def.infirmaryMedkit];
+  if (def.closed) keep.closed = JSON.parse(JSON.stringify(def.closed));
+  if (def.extraLamps?.length) keep.extraLamps = def.extraLamps.map((l) => ({ ...l, color: [...l.color] as [number, number, number] }));
   return {
-    ...blankMap(name, W, 2), grid, ramps: ESCOLA.ramps.map((r) => ({ ...r })), regions, lampPower,
-    spawn: { x: Math.floor(ESCOLA.spawn.x), z: Math.floor(ESCOLA.spawn.z), yaw: ESCOLA.spawn.yaw },
-    monster: { level: ESCOLA.monsterSpawn.level, x: Math.floor(ESCOLA.monsterSpawn.x), z: Math.floor(ESCOLA.monsterSpawn.z) },
-    exit: { cx: ESCOLA.exit.cx, cz: ESCOLA.exit.cz },
+    v: 2, name, size: W, floors: grid[1].some((r) => /[^#]/.test(r)) ? 2 : 1,
+    visualSeed: def.visualSeed ?? DEFAULT_VISUAL.seed, wear: def.wear ?? DEFAULT_VISUAL.wear, decals: (def.decals ?? []).map((d) => ({ ...d })),
+    grid, paint, ramps: def.ramps.map((r) => ({ ...r })), regions, lampPower: { ...def.lampPower },
+    spawn: { x: Math.floor(def.spawn.x), z: Math.floor(def.spawn.z), yaw: def.spawn.yaw },
+    monster: { level: def.monsterSpawn.level, x: Math.floor(def.monsterSpawn.x), z: Math.floor(def.monsterSpawn.z) },
+    exit: { cx: def.exit.cx, cz: def.exit.cz }, keep,
   };
+}
+/** The school as a starting point: 'walls' keeps walls, doors, windows, stairs and the closed wings; 'full' keeps everything. */
+export function fromSchool(mode: 'walls' | 'full', name = mode === 'full' ? 'Escola — cópia' : 'Escola — planta'): EditMap {
+  const m = fromLayout(ESCOLA, name);
+  if (mode === 'full') return m;
+  const strip = (c: string) => (c === '#' || c === '~' || c === 'D' || c === 'W' || c === '^' ? c : '.');
+  const grid = m.grid.map((rows) => rows.map((r) => [...r].map(strip).join(''))) as [string[], string[]];
+  return { ...m, grid, lampPower: {}, keep: { exit2: m.keep?.exit2, closed: m.keep?.closed } };
 }
 
 export const cell = (m: EditMap, level: number, x: number, z: number): string => (x < 0 || z < 0 || x >= W || z >= W ? '#' : m.grid[level][z][x]);
@@ -158,10 +181,15 @@ export function place(m: EditMap, level: number, x: number, z: number, ch: strin
   if (ch === '*' || ch === '+' || ch === 'y') return write(m, 'grid', level, [[x, z]], ch);
   return clearMarkers(write(m, 'grid', level, [[x, z]], ch), level);
 }
-export function rampAt(m: EditMap, x: number, z: number): number { return m.ramps.findIndex((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1); }
+/** The stairway on a cell (-1: none); a spiral only on its '^' cells (its box also holds the landing and the core). */
+export function rampAt(m: EditMap, x: number, z: number): number {
+  return m.ramps.findIndex((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1 && (!isSpiral(r) || cell(m, 0, x, z) === '^' || cell(m, 1, x, z) === '^'));
+}
 /** Removes what stands on the cell: an object (floor stays), a stairway (whole), a marker. Walls stay (Paredes tab). */
 export function erase(m: EditMap, level: number, x: number, z: number): EditMap {
   const r = rampAt(m, x, z);
+  // the spiral (the CT tower) is not made in the editor, so it is not unmade there either
+  if (r >= 0 && isSpiral(m.ramps[r])) return m;
   if (r >= 0) {
     const ramp = m.ramps[r], cells = rectCells([ramp.x0, ramp.z0], [ramp.x1, ramp.z1]);
     const out = write(write(m, 'grid', 0, cells, '.'), 'grid', 1, cells, '.');
@@ -196,7 +224,7 @@ export const setLampPower = (m: EditMap, level: number, x: number, z: number, po
 
 // ── rooms ──
 export interface Region { id: number; level: number; cells: number[]; x0: number; z0: number; x1: number; z1: number; name: string; kind: ZoneKind; type: string; meta: RegionMeta | null }
-export const ROOM_TYPES: [string, string][] = [['class', 'Sala de aula'], ['office', 'Sala dos professores'], ['hall', 'Salão'], ['library', 'Biblioteca'], ['lab', 'Laboratório'], ['music', 'Sala de música'], ['locker', 'Vestiário'], ['infirmary', 'Enfermaria'], ['reception', 'Recepção'], ['lobby', 'Saguão']];
+export const ROOM_TYPES: [string, string][] = [['class', 'Sala de aula'], ['office', 'Sala dos professores'], ['hall', 'Salão'], ['library', 'Biblioteca'], ['lab', 'Laboratório'], ['music', 'Sala de música'], ['locker', 'Vestiário'], ['infirmary', 'Enfermaria'], ['reception', 'Recepção'], ['lobby', 'Saguão'], ['storage', 'Depósito'], ['toilet', 'Banheiro']];
 export const KIND_NAMES: Record<ZoneKind, string> = { room: 'Sala', corridor: 'Corredor', yard: 'Pátio', stairs: 'Escada' };
 
 /** Rooms as the player sees them: open cells joined up to walls, doorways and windows. */
@@ -323,17 +351,53 @@ export function toLayout(m: EditMap): LayoutDef {
     floors: [m.grid[0], m.floors === 2 ? m.grid[1] : Array.from({ length: W }, () => row('#'))],
     paint: [m.paint[0], m.paint[1]],
     visualSeed: m.visualSeed, wear: m.wear, decals: m.decals.map((d) => ({ ...d })),
-    zones, ramps: m.ramps.map((r) => ({ ...r })), marks: {}, lampPower: { ...m.lampPower },
+    zones, ramps: m.ramps.map((r) => ({ ...r })), marks: { ...(m.keep?.marks ?? {}) }, lampPower: { ...m.lampPower },
+    ...(m.keep?.exit2 && { exit2: { ...m.keep.exit2 } }),
+    ...(m.keep?.infirmaryMedkit && { infirmaryMedkit: [...m.keep.infirmaryMedkit] as [number, number, number] }),
+    ...(m.keep?.closed && { closed: JSON.parse(JSON.stringify(m.keep.closed)) }),
+    ...(m.keep?.extraLamps && { extraLamps: m.keep.extraLamps.map((l) => ({ ...l })) }),
     spawn: { x: sp.x + 0.5, z: sp.z + 0.5, yaw: sp.yaw },
     monsterSpawn: { level: mo.level, x: mo.x + 0.5, z: mo.z + 0.5 },
     exit: m.exit && front ? { x: front[0] + 0.5, z: front[1] + 0.5, cx: m.exit.cx, cz: m.exit.cz } : { x: 1.5, z: 1.5, cx: 1, cz: 0 },
   };
 }
 
+/** The map as the game file (EXPORTAR): one row of the plan per line. */
+export const exportJson = (m: EditMap): string => layoutJson(toLayout(m));
+/** The map as one size plays it: closed wings walled, rubble in their doors, their stairs gone (sim/layout.ts sizeLayout). */
+export function sized(m: EditMap, size: SchoolSize): EditMap {
+  if (size === 'grande' || !m.keep?.closed?.[size]?.length) return m;
+  const d = sizeLayout(toLayout(m), size);
+  return { ...m, grid: [d.floors[0], m.floors === 2 ? d.floors[1] : m.grid[1]], ramps: d.ramps };
+}
+/** Closes a rectangle in one size (grande has none). */
+export function closeArea(m: EditMap, size: SchoolSize, a: Area): EditMap {
+  if (size === 'grande') return m;
+  const lo = (u: number, v: number) => Math.max(0, Math.min(u, v)), hi = (u: number, v: number) => Math.min(m.size - 1, Math.max(u, v));
+  const r: Area = { level: a.level, x0: lo(a.x0, a.x1), z0: lo(a.z0, a.z1), x1: hi(a.x0, a.x1), z1: hi(a.z0, a.z1) };
+  if (r.x0 > r.x1 || r.z0 > r.z1) return m; // wholly outside the lot
+  const closed = { ...(m.keep?.closed ?? {}) };
+  closed[size] = [...(closed[size] ?? []), r];
+  return { ...m, keep: { ...m.keep, closed } };
+}
+/** Opens again the last closed rectangle of that size that holds the cell (the map itself when none does). */
+export function openAreaAt(m: EditMap, size: SchoolSize, level: number, x: number, z: number): EditMap {
+  if (size === 'grande') return m;
+  const list = m.keep?.closed?.[size] ?? [];
+  let k = -1; list.forEach((a, i) => { if (a.level === level && x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1) k = i; });
+  if (k < 0) return m;
+  return { ...m, keep: { ...m.keep, closed: { ...m.keep!.closed, [size]: list.filter((_, i) => i !== k) } } };
+}
+
 export interface Problem { level: 'erro' | 'aviso'; msg: string; at?: { level: number; x: number; z: number } }
 const WALKABLE_BLOCKERS = new Set(['L', 'c', 'C', 'R', 'k', 't', 's', 'b', 'B', 'p', 'o', 'f', 'y', 'x', 'h', 'a', 'q', 'z', 'n', 'v', 'e', 'i']);
 /** What the TESTAR button checks: the markers, 3 key containers, objects the game can build, and that it is all reachable. */
-export function validate(m: EditMap): Problem[] {
+export function validate(m: EditMap, size: SchoolSize = 'grande'): Problem[] {
+  if (size !== 'grande') {
+    let s: EditMap;
+    try { s = sized(m, size); } catch (e) { return [{ level: 'erro', msg: (e as Error).message.replace(/^layout: /, '').replace(/^./, (c) => c.toUpperCase()) + ' (aba Jogo, ou abra a ala).' }]; }
+    return validate(s);
+  }
   const out: Problem[] = [];
   if (!m.spawn) out.push({ level: 'erro', msg: 'Falta o ponto de início do jogador (aba Jogo).' });
   if (!m.exit) out.push({ level: 'erro', msg: 'Falta a saída: ponha numa parede do térreo com chão de um lado (aba Jogo).' });
@@ -347,6 +411,8 @@ export function validate(m: EditMap): Problem[] {
     if (c === 'L') lockers++;
   }
   if (containers.length < 3) out.push({ level: 'erro', msg: `Faltam gavetas ou armários de busca para as 3 chaves: há ${containers.length} de 3 (aba Interativos).` });
+  const med = m.keep?.infirmaryMedkit;
+  if (med && !'cC'.includes(cell(m, med[0], med[1], med[2]))) out.push({ level: 'erro', msg: `O kit médico fixo da enfermaria fica numa gaveta em ${med[1]},${med[2]} (andar ${med[0]}): ponha uma gaveta ou armário de busca lá.`, at: { level: med[0], x: med[1], z: med[2] } });
   if (!lockers) out.push({ level: 'aviso', msg: 'Nenhum armário do Carniceiro: ele não terá onde se esconder, nem você.' });
   const problems: string[] = [];
   parseLayout(toLayout(m), problems);
@@ -362,7 +428,20 @@ export function validate(m: EditMap): Problem[] {
     if (front && !at(0, front[0], front[1])) out.push({ level: 'erro', msg: 'A saída não se alcança a partir do início.', at: { level: 0, x: m.exit!.cx, z: m.exit!.cz } });
     const ok = containers.filter((c) => near(c.level, c.x, c.z)).length;
     if (containers.length >= 3 && ok < 3) out.push({ level: 'erro', msg: `Só ${ok} gavetas/armários de busca se alcançam do início; as 3 chaves precisam de 3.` });
+    // a school with sizes is the multiplayer map: a match can ask for MAX_KEYS keys plus 3 medkits
+    const need = MAX_KEYS + 3;
+    if (m.keep?.closed && ok >= 3 && ok < need) out.push({ level: 'erro', msg: `Só ${ok} gavetas/armários de busca se alcançam; uma partida de ${MAX_KEYS} chaves precisa de ${need} (aba Interativos).` });
     if (m.monster && !at(m.monster.level, m.monster.x, m.monster.z)) out.push({ level: 'aviso', msg: 'O Carniceiro começa num lugar que não se liga ao início.', at: { ...m.monster } });
+  }
+  return out;
+}
+/** validate for the three sizes of a school (just the map, for one without closed wings), each message led by its size. */
+export function validateSizes(m: EditMap): Problem[] {
+  if (!m.keep?.closed) return validate(m);
+  const out: Problem[] = [], seen = new Set<string>();
+  for (const size of ['grande', 'medio', 'pequeno'] as SchoolSize[]) for (const p of validate(m, size)) {
+    const key = p.level + p.msg; if (seen.has(key)) continue; seen.add(key);
+    out.push({ ...p, msg: `${SIZE_NAME[size].replace(/^./, (c) => c.toUpperCase())}: ${p.msg}` });
   }
   return out;
 }
