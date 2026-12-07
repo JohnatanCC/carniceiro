@@ -27,7 +27,7 @@ enorme que arrasta uma espada gigante; o personagem em si é próprio do jogo: u
 pesadelo recebe o alerta, e o sonhador fica 50% mais lento por 0,6 s. Cada sonhador só dispara de novo depois de 1 s.
 
 **Rajada farpada.** Com a espada no chão, o botão de ataque gasta uma carga: arames vermelhos avançam em linha reta
-para onde ele olha, um quadrado (1 m) a cada 0,2 s, até 14 m ou até a primeira parede. No fim do trajeto nasce uma
+para onde ele olha, um quadrado (1 m) a cada 0,12 s, até 20 m ou até a primeira parede, numa faixa de 2,5 m de largura (ajustes pedidos depois: antes 0,2 s, 14 m e 1 m de largura). A parede some quando o Zelador que a fez chega perto. No fim do trajeto nasce uma
 parede de arame de 5 m de largura, do chão ao teto, atravessada ao trajeto (cortada pelas paredes da escola).
 
 - 2 cargas; 4 s entre uma rajada e outra; cada carga recarrega em 8 s, uma por vez.

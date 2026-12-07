@@ -288,7 +288,8 @@ export class Match implements Arena {
     for (const p of this.players.values()) if (p.son) this.dreamerTimers(p);
     this.hands?.update(SIM_DT);
     this.twisted?.update(SIM_DT);
-    this.wires.update(SIM_DT, (level, cx, cz) => this.wireErupts(level, cx, cz), [...this.players.values()].filter((p) => p.pes || p.son?.life === 'vivo').map((p) => p.body));
+    this.wires.update(SIM_DT, (level, cx, cz, _owner, centre) => this.wireErupts(level, cx, cz, centre), [...this.players.values()].filter((p) => p.pes || p.son?.life === 'vivo').map((p) => p.body),
+      [...this.players.values()].filter((p) => p.pes?.kind === 'zelador').map((p) => ({ id: p.id, x: p.body.x, y: p.body.y, z: p.body.z })));
     for (const a of this.alerts) a.t += SIM_DT;
     for (const c of this.scratches) c.t += SIM_DT;
     this.alerts = this.alerts.filter((a) => a.t < ALERT_TIME);
@@ -439,8 +440,8 @@ export class Match implements Arena {
     return true;
   }
   /** Red wire comes up in a cell: every living dreamer standing there is cut (a bar) and slowed. */
-  private wireErupts(level: number, cx: number, cz: number) {
-    this.emit('wireUp', { x: cx + 0.5, y: level * H, z: cz + 0.5 });
+  private wireErupts(level: number, cx: number, cz: number, centre: boolean) {
+    if (centre) this.emit('wireUp', { x: cx + 0.5, y: level * H, z: cz + 0.5 });   // one sound per metre, not per cell
     for (const q of this.players.values()) {
       const s = q.son, b = q.body;
       if (!s || s.life !== 'vivo' || s.hide || s.caught || levelOf(b.y) !== level || Math.floor(b.x) !== cx || Math.floor(b.z) !== cz) continue;
