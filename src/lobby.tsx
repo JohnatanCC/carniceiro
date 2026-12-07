@@ -70,7 +70,7 @@ function settingsText(r: RoomState) {
 }
 
 /** The room: the yard behind, the members, sides, ready, the host's settings and the countdown. */
-export function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => void }) {
+export function RoomScreen({ session, onLeave, ps2 = true }: { session: Session; onLeave: () => void; ps2?: boolean }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => session.onChange(redraw), [session]);
   const [toast, setToast] = useState<string | null>(null);
@@ -84,7 +84,7 @@ export function RoomScreen({ session, onLeave }: { session: Session; onLeave: ()
   const keysN = r.settings.keys === 'dinamico' ? null : r.settings.keys;
   return (
     <>
-      <LobbyCanvas members={r.members} myId={session.myId} />
+      <LobbyCanvas members={r.members} myId={session.myId} ps2={ps2} />
       <div className="lobby">
         <header className="lobby-code"><span>SALA</span> {r.code}</header>
         <div className="lobby-side">
