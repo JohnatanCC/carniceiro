@@ -9,6 +9,7 @@ import {
   takeMedkit, stepGun, fireGun, shotDamageAt, SHOT_NOISE, mapCandidates, palletCandidates, pickFocus, type Cand,
 } from './rules';
 import type { Pallet } from './map';
+import type { LayoutDef, SchoolSize } from './layout';
 import {
   type SonState, type PesState, type MAction, type Hide, type Power, PES_SPEED, LUNGE_MUL, BOOST_MUL, BOOST_TIME, INVULN_TIME, SON_HP, CHANCES,
   RESPAWN_TIME, REVIVE_MUL, HEAL_RANGE, HOLD_LUNGE, LUNGE_MAX, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HIT_RANGE, HIT_CONE,
@@ -58,7 +59,11 @@ export interface MatchOpts {
   keys?: number; friendlyFire?: boolean;
   /** the school's enemies (A Mão, the Retorcidos); off unless asked (the room turns them on) */
   enemies?: boolean;
-  /** off in tests that hold E for a set time */ skillChecks?: boolean }
+  /** off in tests that hold E for a set time */ skillChecks?: boolean;
+  /** the school's size (the room resolves it from the dreamers); grande by default */
+  size?: SchoolSize;
+  /** another map instead of the school (tests) */
+  layout?: LayoutDef }
 /** the two doors count together: keys put in, keys needed, open (with seconds left) or shut with spikes */
 export interface Doors { keys: number; need: number; open: boolean; timer: number | null; spikes: boolean }
 export interface Result { dreamers: { id: string; outcome: 'fugiu' | 'caiu' | 'saiu' }[]; nightmareWins: boolean; kills: number }
@@ -198,6 +203,7 @@ export function spawnPoints(m: GameMap, n: number, near: { x: number; z: number;
 
 export class Match implements Arena {
   map: GameMap; nav: Nav; R: Rng; players = new Map<string, MPlayer>(); time = 0;
+  readonly size: SchoolSize;
   /** keys lying on the floor (from final deaths and dreamers who left) */
   dropped: Dropped[] = [];
   /** dreamers eliminated for good */
@@ -218,7 +224,8 @@ export class Match implements Arena {
   hands: Hands | null = null; twisted: TwistedPack | null = null;
   onShot: Arena['onShot'] = null;
   constructor(seed: number, members: { id: string; side: Side }[], opts: MatchOpts = {}) {
-    this.map = buildMap(seed, undefined, { keys: opts.keys ?? 3, locks: true, secondExit: true });
+    this.size = opts.size ?? 'grande';
+    this.map = buildMap(seed, opts.layout, { keys: opts.keys ?? 3, locks: true, secondExit: true, size: this.size });
     this.nav = new Nav(this.map); this.R = rng(seed * 31 + 7);
     this.doors = { keys: 0, need: opts.keys ?? 3, open: false, timer: null, spikes: false };
     this.friendlyFire = opts.friendlyFire ?? true; this.skillChecks = opts.skillChecks ?? true;

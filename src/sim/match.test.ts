@@ -8,6 +8,8 @@ import { TWISTED_HP } from './twisted';
 import { noInput, SEARCH_TIME, type Input } from './game';
 import { Match, SIM_DT, MAX_QUEUE, SKILL_TIMEOUT, spawnPoints, modsOf, scratchList, applyWorld, twistedList, handList } from './match';
 import { lane } from './testLane';
+import { ESCOLA } from './layoutData';
+import type { LayoutDef } from './layout';
 const fwd = (): Input => ({ ...noInput(), mz: 1 });
 const trio = () => new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }]);
 const put = (mt: Match, id: string, at: { x: number; z: number }) => { const b = mt.players.get(id)!.body; b.x = at.x; b.z = at.z; b.y = 0; return b; };
@@ -831,5 +833,22 @@ describe('Match 2.3: revisão final', () => {
     mt.alert(e.x + 3, e.y, e.z, 28);
     drive(mt, 'g2', {}, 1);
     expect(e.state).not.toBe('asleep');
+  });
+});
+
+describe('partida: o tamanho da escola', () => {
+  /** the school with the whole upper floor closed in pequeno (the Carniceiro moved down) */
+  const def = (): LayoutDef => ({ ...ESCOLA, monsterSpawn: { level: 0, x: 18.5, z: 30.5 }, closed: { pequeno: [{ level: 1, x0: 0, z0: 0, x1: W - 1, z1: W - 1 }] } });
+  const ms = [{ id: 'h', side: 'sonhador' as const }, { id: 'n', side: 'pesadelo' as const }];
+  it('monta o tamanho pedido', () => {
+    const mt = new Match(4, ms, { size: 'pequeno', layout: def() });
+    expect(mt.size).toBe('pequeno');
+    expect(mt.map.ramps).toEqual([]);
+    expect(mt.map.cells[1].some((c) => c === FLOOR)).toBe(false);
+  });
+  it('sem tamanho é a escola grande', () => {
+    const mt = new Match(4, ms, { layout: def() });
+    expect(mt.size).toBe('grande');
+    expect(mt.map.ramps.length).toBe(ESCOLA.ramps.length);
   });
 });
