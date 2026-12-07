@@ -177,8 +177,17 @@ function make(who) {
       box(peito, `aba_peito_${sideName(m)}`, [m * 2.4 * W, CHEST + j(2.2), FP - 0.12], 1.6, j(0.45), 0.18, 'topDark');
     }
     box(peito, 'gola', [0, NECK - j(0.9), 0.2], 4.8 * W, j(1.0), PD + 0.25, 'topDark', { up: 'collarIn' });
-    // the shell bandolier, from his left shoulder across to his right hip, front and back
-    for (const z of [FP - 0.16, -FP + 0.16]) box(peito, z < 0 ? 'bandoleira_frente' : 'bandoleira_costas', [0.5, CHEST - j(1.0), z], 1.1, j(7.6), 0.24, 'bandolier', {}, [0, 0, 36]);
+    // the shell bandolier: over his right shoulder, across the chest and the belly down to his left hip, front and back;
+    // one piece on the chest, one on the belly, so it lies flat on each as he bends
+    {
+      const top = [-2.6 * W, NECK - j(0.4)], bot = [2.4 * W, HIP + j(0.2)], at = (y) => top[0] + (bot[0] - top[0]) * (top[1] - y) / (top[1] - bot[1]);
+      const tilt = Math.atan2(bot[0] - top[0], top[1] - bot[1]) * 180 / Math.PI;
+      for (const [b, ya, yb, zf] of [[peito, top[1], CHEST, FP], [tronco, CHEST, bot[1], FB]]) {
+        const xa = at(ya), xb = at(yb), len = Math.hypot(xa - xb, ya - yb), cx = (xa + xb) / 2, cy = (ya + yb) / 2;
+        for (const z of [zf - 0.13, -zf + 0.13]) box(b, 'bandoleira_' + (b === peito ? 'peito' : 'barriga') + (z < 0 ? '_frente' : '_costas'), [cx, cy - len / 2, z], 1.1, len, 0.22, 'bandolier', {}, [0, 0, tilt]);
+      }
+      box(peito, 'bandoleira_ombro', [top[0], NECK - j(0.4), 0], 1.1, 0.22, PD + 0.48, 'bandolier', { up: 'strap', north: 'strap', south: 'strap' });
+    }
   }
 
   // ── head ──
