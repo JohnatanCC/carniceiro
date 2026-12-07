@@ -47,8 +47,42 @@ Data: 2026-12-06. Notas para o documento do projeto 2. Nada aqui é feito no pro
 - Chaves no topo, ao centro: "CHAVES 2 / 6", com uma barrinha por chave.
 - Esboço: `.superpowers/brainstorm/…/sala-e-hud.html`, opção A.
 
+## Fim da partida (decidido)
+
+- Cada sonhador carrega as próprias chaves.
+- Duas saídas. A chave posta numa porta conta para as duas (o pesadelo não consegue guardar a única porta).
+- Quando a última chave necessária entra, as duas portas abrem e começa uma contagem de 3 min para todos saírem.
+- Acabou o tempo: as portas fecham com espinhos e o pesadelo passa a ver a aura de quem ficou o tempo todo. Ele pode
+  eliminar ali mesmo, mesmo que o sonhador ainda tenha chances de renascer.
+- Sonhador que morre de vez: as chaves dele caem no chão e a aura delas fica destacada no mapa.
+
+## Esconder-se em armários (decidido; novo — hoje o jogador só tranca armários)
+
+- O sonhador pode entrar num armário e se esconder.
+- Escondido há mais de 10 s: quando o pesadelo segura o botão direito (seleção de armários), aquele armário aparece
+  com um efeito marcante (silhueta clara dentro do armário vermelho). O sonhador ouve um aviso de que está exposto.
+- Se o pesadelo se teletransporta para esse armário: animação exclusiva. O sonhador é arremessado para fora, o
+  pesadelo surge e o golpeia várias vezes com as mãos. O sonhador morre ali, seja qual for a vida, e perde uma chance.
+
+## Raio de terror (som)
+
+- Arquivo `public/audio/terror.ogg` (~2:08), tocado em trechos em laço (`loopStart`/`loopEnd`, como `audio.ts` já faz),
+  sem recortar o arquivo:
+  - 0:00–0:29 → pesadelo a até 32 m (distante);
+  - 0:29–0:59 → até 16 m (perto);
+  - 0:59–1:28 → até 8 m (muito perto);
+  - 1:28–fim → perseguição.
+- Só o sonhador ouve; troca de faixa com fade curto.
+
+## HUD do pesadelo (decidida)
+
+- Canto inferior esquerdo: os sonhadores, cada um com vida (4 barras), chances, contagem se morto, "fugiu" ou "fora".
+  Só o estado; onde estão, não.
+- Embaixo ao centro: a barra de recarga do poder (TELEPORTE) e dicas só do poder, conforme o momento:
+  "[botão direito] armários", "[clique] teleportar", "[ESPAÇO] sair do armário". Ataque e investida não aparecem.
+- Topo: as chaves (como para os sonhadores) e, com a saída aberta, a contagem de 3 min.
+- Visão de armários: o resto da tela escurece. Depois dos espinhos: aura dos sonhadores restantes através das paredes.
+
 ## Ainda em aberto
 
-- Quando a partida acaba para cada lado (todos os sonhadores saem? basta um? o pesadelo vence quando todos estão fora?).
-- O que acontece se o Carniceiro se teletransportar para um armário com um sonhador escondido.
-- A HUD do pesadelo.
+- Nada de regra. Falta decidir como construir e em que ordem.
