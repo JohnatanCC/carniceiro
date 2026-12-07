@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { teamRows, keysText, exitText, resultText, followSkill, powerHud, hideText } from './matchHud';
+import { teamRows, keysText, exitText, resultText, followSkill, powerHud, hideText, wireHud } from './matchHud';
 import type { SnapPlayer, Doors, Result } from './sim/match';
 
 const son = (id: string, life: string, extra: Partial<NonNullable<SnapPlayer['son']>> = {}): SnapPlayer => ({
@@ -97,4 +97,21 @@ describe('hideText', () => {
     expect(hideText({ hide: { mode: 'saindo', locker: 1, exposed: false } })).toBeNull();
     expect(hideText({ hide: null })).toBeNull();
   });
+});
+
+describe('wireHud (o Zelador)', () => {
+  const W = (o: Partial<{ down: boolean; charges: number; gap: number; recharge: number }> = {}) => ({ down: false, charges: 2, gap: 0, recharge: 0, ...o });
+  it('blade up: how to put it down, both charges, the bar full', () => {
+    expect(wireHud(W())).toEqual({ charges: 2, max: 2, bar: 1, hints: ['[BOTÃO DIREITO] espada no chão'] });
+  });
+  it('blade down and ready: the click', () => { expect(wireHud(W({ down: true })).hints).toEqual(['[CLIQUE] rajada farpada']); });
+  it('between two bursts: the wait, in seconds', () => {
+    const h = wireHud(W({ down: true, charges: 1, gap: 2.4, recharge: 2 }));
+    expect(h.hints).toEqual(['aguarde 3s']); expect(h.charges).toBe(1); expect(h.bar).toBeCloseTo(0.25);
+  });
+  it('no charge left: says so, and the bar shows the one coming back', () => {
+    const h = wireHud(W({ down: true, charges: 0, recharge: 6 }));
+    expect(h.hints).toEqual(['sem cargas']); expect(h.bar).toBeCloseTo(0.75);
+  });
+  it('no Zelador: nothing', () => { expect(wireHud(undefined)).toEqual({ charges: 0, max: 2, bar: 0, hints: [] }); });
 });

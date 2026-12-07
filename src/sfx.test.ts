@@ -63,3 +63,30 @@ describe('sons sintetizados', () => {
     expect(at / SR).toBeLessThan(0.04);
   });
 });
+
+describe('o Zelador', () => {
+  it('os laços (respiração, arrasto, música) emendam sem estalo e duram segundos', async () => {
+    const { LOOPS } = await import('./sfx');
+    expect(Object.keys(LOOPS).sort()).toEqual(['zelArrasto', 'zelResp', 'zelTerror0', 'zelTerror1', 'zelTerror2', 'zelTerror3']);
+    for (const [name, make] of Object.entries(LOOPS)) {
+      const d = make(22050, seeded(5));
+      expect(d.length, name).toBeGreaterThan(22050 * 1.5); expect(d.length, name).toBeLessThan(22050 * 13);
+      let peak = 0; for (const v of d) { if (!Number.isFinite(v)) throw new Error(name); peak = Math.max(peak, Math.abs(v)); }
+      expect(peak, name).toBeLessThanOrEqual(1); expect(peak, name).toBeGreaterThan(0.3);
+      // the last sample runs into the first as any sample runs into the next
+      expect(Math.abs(d[0] - d[d.length - 1]), name).toBeLessThan(0.08);
+    }
+  });
+  it('a música aperta: cada trecho é mais forte e mais batido que o anterior', async () => {
+    const { LOOPS } = await import('./sfx');
+    const r = [0, 1, 2, 3].map((k) => rms(LOOPS['zelTerror' + k](22050, seeded(5))));
+    expect(r[1]).toBeGreaterThan(r[0]); expect(r[2]).toBeGreaterThan(r[1]); expect(r[3]).toBeGreaterThan(r[2]);
+  });
+  it('a respiração é surda: nada de chiado', async () => {
+    const { LOOPS } = await import('./sfx');
+    expect(brilho(LOOPS.zelResp(SR, seeded(2)))).toBeLessThan(0.1);
+  });
+  it('tem os sons do arame e da rajada', () => {
+    for (const n of ['arame', 'arameSobe', 'arameSeco', 'zelRajada', 'zelGolpe']) { expect(SFX[n], n).toBeTypeOf('function'); expect(TAKES[n], n).toBeGreaterThan(0); }
+  });
+});

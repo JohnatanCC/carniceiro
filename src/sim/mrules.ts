@@ -1,4 +1,5 @@
 import type { Inventory, Skill } from './rules';
+import type { PesKind, WireState } from './zelador';
 
 /** The numbers of a multiplayer match (tune them playing) and the state each side carries. */
 
@@ -49,6 +50,8 @@ export interface SonState {
   caught: boolean;
   /** seconds left held by A Mão */
   held: number;
+  /** seconds left slowed by the Zelador's wire */
+  slow: number;
 }
 export interface Hide { mode: 'entrando' | 'dentro' | 'saindo'; locker: number; t: number; hidden: number }
 export interface Power {
@@ -61,6 +64,10 @@ export interface Power {
   victim: string | null;
 }
 export interface PesState {
+  /** which nightmare this is */
+  kind: PesKind;
+  /** the Zelador's blade and charges (only he has them) */
+  wire?: WireState;
   attack: 'pronto' | 'segurando' | 'investida' | 'golpe' | 'pausa'; t: number; stun: number;
   /** how long this pause lasts (after a hit or a miss) */
   pause: number;

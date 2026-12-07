@@ -11,7 +11,8 @@
     "texturas": "vite-node scripts/gen-textures.ts",
     "modelo:carniceiro": "node scripts/modelos/carniceiro.mjs",
     "modelo:retorcido": "node scripts/modelos/retorcido.mjs",
-    "modelo:lamina": "node scripts/modelos/retorcido.mjs --lamina"
+    "modelo:lamina": "node scripts/modelos/retorcido.mjs --lamina",
+    "modelo:zelador": "node scripts/modelos/zelador.mjs"
   },
   "dependencies": {
     "@react-three/fiber": "^8.17.10",

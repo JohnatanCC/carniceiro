@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { toggleKind } from './room';
 import { newRoom, addMember, removeMember, toggleSide, setReady, setSettings, valid, tick, resolveSize, resolveKeys, type RoomState } from './room';
 
 const ok = (r: RoomState | string): RoomState => { if (typeof r === 'string') throw new Error(r); return r; };
@@ -81,5 +82,18 @@ describe('fogo amigo', () => {
     expect(s.settings.friendlyFire).toBe(true);
     expect(setSettings(s, 'g1', { friendlyFire: false })).toBe('Só quem criou a sala muda isso');
     expect(ok(setSettings(s, 'h', { friendlyFire: false })).settings.friendlyFire).toBe(false);
+  });
+});
+
+describe('sala: qual pesadelo', () => {
+  it('um pesadelo escolhe entre o Carniceiro e o Zelador; trocar tira o pronto de todos', () => {
+    let s = newRoom('ABCD', 'h', 'Host'); s = addMember(s, 'g1', 'G1') as RoomState; s = toggleSide(s, 'g1') as RoomState;
+    expect(s.members.find((m) => m.id === 'g1')!.kind ?? 'carniceiro').toBe('carniceiro');
+    s = setReady(s, 'h', true); s = toggleKind(s, 'g1');
+    expect(s.members.find((m) => m.id === 'g1')!.kind).toBe('zelador'); expect(s.members.every((m) => !m.ready)).toBe(true);
+    s = toggleKind(s, 'g1'); expect(s.members.find((m) => m.id === 'g1')!.kind).toBe('carniceiro');
+  });
+  it('um sonhador não escolhe pesadelo', () => {
+    const s = newRoom('ABCD', 'h', 'Host'); expect(toggleKind(s, 'h')).toBe(s);
   });
 });

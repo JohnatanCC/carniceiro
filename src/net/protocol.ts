@@ -3,13 +3,14 @@ import type { Member, RoomState, Settings } from './room';
 
 /** What the browsers of a room say to each other. Guests speak to the host (C→H); the host answers (H→C). */
 export type { Side };
-export const PROTOCOL_V = 2;
+export const PROTOCOL_V = 3;
 export const WRONG_VERSION = 'Versão diferente do jogo';
 
 /** guest → host */
 export type ToHost =
   | { t: 'hello'; v: number; name: string }
   | { t: 'side' }
+  | { t: 'kind' }
   | { t: 'ready'; on: boolean }
   | { t: 'settings'; size?: Settings['size']; keys?: Settings['keys']; friendlyFire?: boolean; enemies?: boolean }
   | { t: 'input'; seq: number; inputs: unknown[] }

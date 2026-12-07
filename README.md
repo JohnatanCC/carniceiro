@@ -85,6 +85,16 @@ O Retorcido também é um modelo do Blockbench: `src/assets/modelos/retorcido.bb
 
 **Lâmina Mortal.** É uma variação do Retorcido com uma lâmina no lugar de cada mão: `src/assets/modelos/lamina-mortal.bbmodel` (`npm run modelo:lamina` gera o inicial). Segue as mesmas regras e os mesmos grupos; não tem `dedo_*`, as lâminas ficam dentro de `mao_esq` / `mao_dir` e os grupos `garra_esq` / `garra_dir` (opcionais) marcam as pontas. Na vitrine do Retorcido, o botão "Lâmina Mortal" troca o modelo, e há os estados "Fugindo" e "Descansando". No jogo há uma por andar: tem o dobro da vida (80), cada golpe tira 2 barras, e com metade da vida ou menos ela foge do jogador; depois de 3 s sem ser vista de perto, deita e recupera 6 de vida por segundo até encher (chegar perto a levanta antes).
 
+### O Zelador (o segundo pesadelo)
+
+Um homem alto de macacão de faxineiro rasgado, a cabeça amarrada num pano velho com uma mancha de sangue no lugar de cada olho, arrastando uma espada enorme. No menu, `PESADELO: …` escolhe quem caça no NOVO JOGO; na sala do multiplayer, quem está do lado do pesadelo troca no botão `PESADELO: …`.
+
+- **Modelo:** `src/assets/modelos/zelador.bbmodel` (`npm run modelo:zelador` gera o inicial; não rode de novo depois de editar no Blockbench, ele não sobrescreve sem `--force`). Valem as mesmas regras do Carniceiro: 16 unidades = 1 m, frente para −z, grupos com os nomes `quadril, tronco, peito, cabeca, braco_/antebraco_/mao_/perna_/canela_/pe_ esq|dir, espada, espada_ponta` e sem rotação (gire os cubos dentro deles; só `espada` pode estar inclinada). `espada_ponta` marca a ponta da lâmina: o jogo a usa para apoiar a espada no chão.
+- **Vitrine:** `http://localhost:5173/?vitrine=zelador` mostra cada animação.
+- **Regras:** anda um pouco mais devagar que o Carniceiro e não usa armários nem teto. Segurando o botão direito (ou Q) a espada vai para o chão: ele anda mais devagar ainda, o mouse gira 45%, e cada quadrado por onde passa fica com arame (até 60 quadrados, 45 s cada). Quem pisa no arame em pé faz barulho e anda à metade da velocidade por 0,6 s (no máximo uma vez por segundo); agachado passa em silêncio. Com a espada no chão, o clique solta a **rajada farpada**: arame vermelho corre em linha reta, 1 m a cada 0,2 s, até 14 m ou o primeiro obstáculo, tira 1 barra de quem estiver no quadrado em que ele sobe (depois de 8 s vira rastro comum), e no fim levanta uma parede de arame de 5 m de largura, do chão ao teto, por 8 s (bloqueia a passagem e os golpes, não a visão nem os tiros; nunca fecha em cima de alguém). São 2 cargas, 4 s entre uma rajada e outra, 8 s para cada carga voltar. Os números estão no topo de `src/sim/zelador.ts`.
+- **Offline:** o jogo o controla (`src/sim/monster.ts`): ronda arrastando a espada, e numa perseguição solta a rajada quando vê o jogador entre 4 e 14 m. O arame dele não o detém.
+- **Sons:** não tem passos nem voz; ouve-se a respiração e a espada raspando o chão. A música de terror dele tem quatro trechos (longe, se aproximando, muito perto, perseguição). Tudo é sintetizado em `src/sfx.ts`, sem arquivo de áudio.
+
 ## O que ainda é provisório
 
 - Texturas e móveis são feitos por código. O Carniceiro e o Retorcido já são modelos do Blockbench (gerados por script como ponto de partida, para ajustar à mão); A Mão ainda é feita por código.

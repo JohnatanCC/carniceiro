@@ -4,6 +4,7 @@ import { createRoom, joinRoom } from './net/webrtc';
 import { Session } from './net/session';
 import { valid, resolveKeys, resolveSize, MAX_KEYS, type MapSize, type RoomState } from './net/room';
 import { LobbyCanvas } from './render/lobbyScene';
+import { PES_NAMES } from './sim/zelador';
 import './lobby.css';
 
 const NAME_KEY = 'carniceiro.nome', NAME_MAX = 16, NAME_DEFAULT = 'Sonhador';
@@ -85,7 +86,7 @@ export function RoomScreen({ session, onLeave }: { session: Session; onLeave: ()
         <ul className="lobby-members">
           {r.members.map((m) => (
             <li key={m.id} className={m.id === session.myId ? 'me' : ''}>
-              <b className={'side ' + m.side}>{sideLabel(m.side)}</b>
+              <b className={'side ' + m.side}>{sideLabel(m.side)}{m.side === 'pesadelo' ? ` · ${PES_NAMES[m.kind ?? 'carniceiro'].toUpperCase()}` : ''}</b>
               <span className="name">{m.name}{m.id === r.host ? ' ♛' : ''}</span>
               <i className={m.ready ? 'ok on' : 'ok'}>✔</i>
             </li>
@@ -111,6 +112,7 @@ export function RoomScreen({ session, onLeave }: { session: Session; onLeave: ()
         </div>
         <div className="lobby-actions">
           <button className="mp-btn swap" title="Trocar de lado" onClick={() => session.toggleSide()}>⇄ {me ? (me.side === 'sonhador' ? 'VIRAR PESADELO' : 'VIRAR SONHADOR') : ''}</button>
+          {me?.side === 'pesadelo' && <button className="mp-btn" title="Trocar de pesadelo" onClick={() => session.toggleKind()}>PESADELO: {PES_NAMES[me.kind ?? 'carniceiro'].toUpperCase()}</button>}
           <button className={'mp-btn ready' + (me?.ready ? ' on' : '')} onClick={() => session.setReady(!me?.ready)}>{me?.ready ? '✔ PRONTO' : 'PRONTO'}</button>
           <button className="mp-btn" onClick={onLeave}>SAIR</button>
           {!valid(r) && <p className="mp-note">Precisa de 1 a 2 pesadelos e 1 a 4 sonhadores</p>}

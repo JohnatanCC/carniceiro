@@ -1,6 +1,7 @@
 import { H, levelOf, zoneAt, idx, B_PALLET, Locker, Pallet } from './map';
 import { P3 } from './nav';
 import type { Game } from './game';
+import { type PesKind, type WireState, newWireState, BURST_CHARGES, BURST_GAP, BURST_RECHARGE, BURST_RANGE, wireBetween } from './zelador';
 
 export type MState = 'patrol' | 'wait' | 'investigate' | 'chase' | 'windup' | 'recover' | 'breaking' | 'stunned' | 'search' | 'toLocker' | 'inLocker' | 'exitLocker' | 'ceiling' | 'dropping';
 export interface Noise { x: number; y: number; z: number; radius: number; kind: string }
@@ -11,10 +12,18 @@ const BREAK_TIME = 2.2, AVOID_TIME = 4;
 const AROUND_SLACK = 3;
 /** m/s — player runs at 4.6: in a chase he is slightly slower, so breaking line of sight matters */
 const SP_PATROL = 2.0, SP_INVEST = 3.0, SP_CHASE = 4.4, SP_SEARCH = 2.7, SP_LUNGE = 5.4;
+/**
+ * O Zelador played by the game: a little slower than the Carniceiro all round, slower still with the blade down. He
+ * drags it wherever he is not closing in (so his rounds leave wire), has no lockers and no ceiling, and in a chase
+ * with the player in sight BURST_MIN..BURST_RANGE m away he stops to send a burst (BURST_STAND s on the spot).
+ */
+export const ZEL_SLOWER = 0.93, ZEL_DRAGGING = 0.85, BURST_MIN = 4, BURST_STAND = 0.7, DRAG_FROM = 6;
 
 export class Monster {
   x: number; y: number; z: number; yaw = 0;
   state: MState = 'patrol'; t = 0; path: P3[] = [];
+  /** which nightmare this is; the Zelador's blade and charges (null for the Carniceiro); seconds left of his burst's stab, for the view */
+  kind: PesKind; wire: WireState | null; burstT = 0;
   lockerId = -1; hops = 0; stay = 0; fog = false; onCeiling = false; chasing = false; sees = false;
   seeAcc = 0; noSight = 0; tension = 0; lost = 0; lastSeen: P3;
   interest: Float32Array; lastVisit: Float32Array;
@@ -29,7 +38,9 @@ export class Monster {
     this.x = s.x; this.y = s.y; this.z = s.z; this.lastSeen = { ...s };
     this.interest = new Float32Array(g.map.zones.length); this.lastVisit = new Float32Array(g.map.zones.length);
     this.lockerAfter = g.R.range(45, 70);
+    this.kind = g.kind; this.wire = this.kind === 'zelador' ? newWireState() : null;
   }
+  private get zel() { return this.kind === 'zelador'; }
   private set(s: MState) { this.state = s; this.t = 0; }
   private dist(): number { const p = this.g.player; return Math.hypot(p.x - this.x, p.z - this.z); }
   private sameLevel(): boolean { return Math.abs(this.g.player.y - this.y) < 1.3; }
@@ -54,7 +65,8 @@ export class Monster {
   }
   /** Follows the current path; true when it is finished. */
   private moveAlong(dt: number, speed: number): boolean {
-    let budget = speed * dt;
+    const w = this.wire;
+    let budget = speed * dt * (w ? (w.down ? ZEL_DRAGGING : ZEL_SLOWER) : 1);
     while (this.path.length && budget > 0) {
       const tgt = this.path[0], dx = tgt.x - this.x, dz = tgt.z - this.z, d = Math.hypot(dx, dz);
       if (d < 0.05) { this.y = tgt.y; this.path.shift(); continue; }
@@ -62,6 +74,8 @@ export class Monster {
       this.x += dx * k; this.z += dz * k; this.y += (tgt.y - this.y) * k; budget -= step;
       let da = Math.atan2(dx, dz) - this.yaw; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
       this.yaw += da * Math.min(1, dt * 10);
+      // the Zelador has no footsteps (he is heard breathing); his blade, when down, strings the floor he crosses
+      if (w) { if (w.down) this.g.wires.lay(levelOf(this.y), Math.floor(this.x), Math.floor(this.z)); continue; }
       this.stepAcc += step;
       if (this.stepAcc > 1.4) { this.stepAcc = 0; this.g.emit('mstep', { x: this.x, y: this.y, z: this.z }); }
     }
@@ -80,17 +94,25 @@ export class Monster {
     } else this.seeAcc = Math.max(0, this.seeAcc - dt);
     if (this.dist() < 12 && this.sameLevel()) this.tension = 0;
     const spotted = this.seeAcc > 0.35 || (this.sees && this.dist() < 4);
+    const z = this.wire;
+    if (z) {
+      // his clocks, as a player's (match.ts); the blade is down on his rounds and, in a chase, until he is close
+      z.gap = Math.max(0, z.gap - dt); this.burstT = Math.max(0, this.burstT - dt);
+      if (z.charges < BURST_CHARGES && (z.recharge += dt) >= BURST_RECHARGE - 1e-6) { z.charges++; z.recharge = 0; }
+      if (z.charges >= BURST_CHARGES) z.recharge = 0;
+      z.down = ['patrol', 'investigate', 'search'].includes(this.state) || (this.state === 'chase' && (!this.sees || this.dist() > DRAG_FROM));
+    }
 
     switch (this.state) {
       case 'patrol':
         if (spotted) return this.startChase();
-        if (this.noSight > this.lockerAfter) { this.noSight = 0; this.lockerAfter = g.R.range(45, 70); if (this.goLocker()) return; }
+        if (!this.zel && this.noSight > this.lockerAfter) { this.noSight = 0; this.lockerAfter = g.R.range(45, 70); if (this.goLocker()) return; }
         if (this.tension > 75) { this.tension = 35; this.directorPush(); }
         if (!this.path.length) this.pickPatrol();
         if (this.moveAlong(dt, SP_PATROL)) {
           const z = zoneAt(g.map, this.x, this.z, this.y); if (z >= 0) this.lastVisit[z] = g.time;
           // in a place where the player keeps showing up, sometimes wait on the ceiling instead
-          if (z >= 0 && this.interest[z] > 0.8 && Math.abs(this.y - levelOf(this.y) * H) < 0.05 && this.dist() > 6 && g.R.next() < 0.3) { this.path = []; this.onCeiling = true; this.set('ceiling'); g.emit('ceilingArrive', { x: this.x, y: this.y, z: this.z }); }
+          if (!this.zel && z >= 0 && this.interest[z] > 0.8 && Math.abs(this.y - levelOf(this.y) * H) < 0.05 && this.dist() > 6 && g.R.next() < 0.3) { this.path = []; this.onCeiling = true; this.set('ceiling'); g.emit('ceilingArrive', { x: this.x, y: this.y, z: this.z }); }
           else this.wait(g.R.range(1.5, 3.5));
         }
         break;
@@ -110,6 +132,7 @@ export class Monster {
         this.repath -= dt;
         if (this.repath <= 0) { this.repath = 0.25; const tgt = this.lost < 1.5 ? p : this.lastSeen; this.goTo(tgt.x, tgt.z, tgt.y); }
         if (this.checkPallet()) break;
+        if (this.tryBurst()) break;
         this.moveAlong(dt, SP_CHASE);
         if (this.sees && this.dist() < 1.7) { this.set('windup'); g.emit('swing', { x: this.x, y: this.y, z: this.z }); }
         break;
@@ -119,7 +142,7 @@ export class Monster {
         if (this.repath <= 0) { this.repath = 0.15; this.goTo(p.x, p.z, p.y); }
         if (!this.checkPallet()) this.moveAlong(dt, SP_LUNGE);
         if (this.t >= 0.4) {
-          const hit = this.dist() < 2.0 && this.sameLevel() && g.nav.los({ x: this.x, y: this.y, z: this.z }, p);
+          const hit = this.dist() < 2.0 && this.sameLevel() && g.nav.los({ x: this.x, y: this.y, z: this.z }, p) && !wireBetween(g.map, levelOf(this.y), this.x, this.z, p.x, p.z);
           if (hit) g.damagePlayer(2, this);
           this.dur = hit ? 2.7 : 1.3; this.set('recover');
         }
@@ -176,6 +199,17 @@ export class Monster {
     }
   }
 
+  /** The Zelador's burst: the player in sight on this floor, far enough and in reach, a charge to spend. He turns to them and stabs the floor. */
+  private tryBurst(): boolean {
+    const z = this.wire, g = this.g, p = g.player, d = this.dist();
+    if (!z || z.charges <= 0 || z.gap > 0 || !this.sees || !this.sameLevel() || d < BURST_MIN || d > BURST_RANGE || this.t < 0.3) return false;
+    const dx = (p.x - this.x) / d, dz = (p.z - this.z) / d;
+    z.charges--; z.gap = BURST_GAP; z.down = true; this.burstT = BURST_STAND; this.yaw = Math.atan2(dx, dz); this.path = [];
+    g.wires.start('zelador', levelOf(this.y), this.x, this.z, dx, dz);
+    g.emit('wireBurst', { x: this.x, y: this.y, z: this.z });
+    this.dur = BURST_STAND; this.set('recover');
+    return true;
+  }
   private wait(d: number) { this.dur = d; this.spin = this.g.R.next() < 0.5 ? -1 : 1; this.path = []; this.set('wait'); }
   private startChase() {
     if (!this.chasing) { this.chasing = true; this.g.emit('chaseStart', { x: this.x, y: this.y, z: this.z }); }
@@ -295,6 +329,8 @@ export class Monster {
   onKeyPicked() {
     const g = this.g, p = g.player;
     if (this.chasing || ['windup', 'recover', 'breaking', 'stunned', 'dropping'].includes(this.state)) return;
+    // the Zelador has no way but his feet: he comes walking
+    if (this.zel) { if (this.goTo(p.x, p.z, p.y)) this.set('investigate'); return; }
     const lvl = levelOf(p.y), zid = zoneAt(g.map, p.x, p.z, p.y), zone = zid >= 0 ? g.map.zones[zid] : null;
     const spots = zone && zone.kind === 'room' ? zone.doors.filter((d) => Math.hypot(d.ox + 0.5 - p.x, d.oz + 0.5 - p.z) >= 2.5) : [];
     const lockers = g.map.lockers.filter((l) => { if (l.level !== lvl) return false; const d = Math.hypot(l.cx + 0.5 + l.dx - p.x, l.cz + 0.5 + l.dz - p.z); return d >= 3.5 && d <= 18; })

@@ -8,9 +8,10 @@ const Vitrine = lazy(() => import('./vitrine'));
 const VitrineObjetos = lazy(() => import('./vitrineObjetos'));
 const VitrineMao = lazy(() => import('./vitrineMao'));
 const VitrineRetorcido = lazy(() => import('./vitrineRetorcido'));
+const VitrineZelador = lazy(() => import('./vitrineZelador'));
 const VitrineTexturas = lazy(() => import('./vitrineTexturas'));
 const showcase = new URLSearchParams(location.search).get('vitrine');
-const page = showcase === 'objetos' ? <VitrineObjetos /> : showcase === 'mao' ? <VitrineMao /> : showcase === 'retorcido' ? <VitrineRetorcido /> : showcase === 'texturas' ? <VitrineTexturas /> : showcase !== null ? <Vitrine /> : null;
+const page = showcase === 'objetos' ? <VitrineObjetos /> : showcase === 'mao' ? <VitrineMao /> : showcase === 'retorcido' ? <VitrineRetorcido /> : showcase === 'zelador' ? <VitrineZelador /> : showcase === 'texturas' ? <VitrineTexturas /> : showcase !== null ? <Vitrine /> : null;
 
 // the texture PNGs load once, before anything that draws the school
 const root = createRoot(document.getElementById('root')!);
