@@ -1,6 +1,6 @@
 import { rng, Rng } from './rng';
 import type { MapVisual } from './visual';
-import { parseLayout, type LayoutDef } from './layout';
+import { parseLayout, sizeLayout, type LayoutDef, type SchoolSize } from './layout';
 import { ESCOLA } from './layoutData';
 
 export const W = 64, H = 3.5, CEIL = 3.2, STEP = 0.7;
@@ -65,10 +65,10 @@ export function zoneAt(map: GameMap, x: number, z: number, y: number): number {
 }
 
 /** What a multiplayer match changes in the map: how many keys, no locks, a second exit. Without them the map is the single-player one. */
-export interface MapOpts { keys?: number; locks?: boolean; secondExit?: boolean }
+export interface MapOpts { keys?: number; locks?: boolean; secondExit?: boolean; size?: SchoolSize }
 /** A map from its drawn layout (the school by default, or one made in the editor) plus per-seed loot. */
 export function buildMap(seed: number, def: LayoutDef = ESCOLA, opts: MapOpts = {}): GameMap {
-  const map = parseLayout(def);
+  const map = parseLayout(opts.size ? sizeLayout(def, opts.size) : def);
   if (opts.keys !== undefined || opts.locks === false) assignMatchLoot(map, rng(seed), opts.keys ?? 3, opts.locks !== false, def.infirmaryMedkit);
   else if (def === ESCOLA) assignLoot(map, rng(seed), ESCOLA.infirmaryMedkit!);
   else assignLootAnywhere(map, rng(seed), def.infirmaryMedkit);

@@ -8,6 +8,10 @@ export interface ZoneDef {
   /** exact cells (idx) of the zone; without it the whole rectangle is used */
   cells?: number[];
 }
+/** The school's sizes: grande is the whole map, the others close wings of it (`LayoutDef.closed`). */
+export type SchoolSize = 'pequeno' | 'medio' | 'grande';
+/** A closed rectangle of cells on one floor (both ends included). */
+export interface Area { level: number; x0: number; z0: number; x1: number; z1: number }
 export interface LayoutDef {
   /** one string per row (z), one char per cell (x); W×W per floor */
   floors: [string[], string[]];
@@ -28,6 +32,8 @@ export interface LayoutDef {
   paint?: [string[], string[]];
   /** the look (visual.ts): seed of variations and automatic wear, how much wear, decals placed by hand */
   visualSeed?: number; wear?: Wear; decals?: DecalDef[];
+  /** wings closed in the smaller sizes (see sizeLayout); grande has none */
+  closed?: Partial<Record<'medio' | 'pequeno', Area[]>>;
 }
 
 import { WARM, COLD } from './colors';
@@ -40,6 +46,51 @@ const POST_Y = 4.2, POST_POWER = 1.1;
 const FLOORISH = new Set(['.', 'D', 'g', '*', '+']);
 const KNOWN = new Set(['#', '~', 'R', 'L', 'c', 'C', 'P', 'W', '^', ...FLOORISH, ...Object.keys(PROPS)]);
 const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+const PASSABLE = new Set([...FLOORISH, '^', 'R', 'L', 'c', 'C', 'P', 'W', ...Object.keys(PROPS)]);
+/**
+ * The layout of one size: inside each closed area every cell but the void becomes wall, and each closed cell that was
+ * passable and touches an open cell outside becomes rubble, so a closed wing shows as rubble in its doors. Stairs that
+ * touch a closed area go too (closed on both floors), and so do zones and marks inside. Grande is `def` itself.
+ * Throws when the start, an exit, the Carniceiro's start or the fixed medkit is closed.
+ */
+export function sizeLayout(def: LayoutDef, size: SchoolSize): LayoutDef {
+  const areas = size === 'grande' ? [] : def.closed?.[size] ?? [];
+  if (!areas.length) return def;
+  const N = W * W, shut = [new Uint8Array(N), new Uint8Array(N)];
+  for (const a of areas) for (let z = Math.max(0, a.z0); z <= Math.min(W - 1, a.z1); z++) for (let x = Math.max(0, a.x0); x <= Math.min(W - 1, a.x1); x++) shut[a.level][idx(x, z)] = 1;
+  const ramps = def.ramps.filter((r) => {
+    let hit = false;
+    for (let z = r.z0; z <= r.z1 && !hit; z++) for (let x = r.x0; x <= r.x1 && !hit; x++) hit = !!(shut[0][idx(x, z)] || shut[1][idx(x, z)]);
+    if (hit) for (let z = r.z0; z <= r.z1; z++) for (let x = r.x0; x <= r.x1; x++) if (def.floors[0][z][x] === '^' || def.floors[1][z][x] === '^') { shut[0][idx(x, z)] = 1; shut[1][idx(x, z)] = 1; }
+    return !hit;
+  });
+  const floors = def.floors.map((rows, level) => rows.map((row, z) => {
+    let out = '';
+    for (let x = 0; x < W; x++) {
+      const c = row[x];
+      if (!shut[level][idx(x, z)] || c === '~') { out += c; continue; }
+      const edge = PASSABLE.has(c) && DIRS.some(([dx, dz]) => { const nx = x + dx, nz = z + dz; return nx >= 0 && nz >= 0 && nx < W && nz < W && !shut[level][idx(nx, nz)] && PASSABLE.has(rows[nz][nx]); });
+      out += edge ? 'R' : '#';
+    }
+    return out;
+  })) as [string[], string[]];
+  const closedAt = (level: number, x: number, z: number) => shut[level][idx(Math.floor(x), Math.floor(z))] === 1;
+  const fail = (what: string) => { throw new Error(`layout: ${what} fica fechado no tamanho ${size}`); };
+  if (closedAt(0, def.spawn.x, def.spawn.z)) fail('o início');
+  if (closedAt(0, def.exit.x, def.exit.z)) fail('a saída');
+  if (def.exit2 && closedAt(0, def.exit2.x, def.exit2.z)) fail('a segunda saída');
+  if (closedAt(def.monsterSpawn.level, def.monsterSpawn.x, def.monsterSpawn.z)) fail('o início do Carniceiro');
+  if (def.infirmaryMedkit && closedAt(...def.infirmaryMedkit)) fail('o kit médico da enfermaria');
+  const zones = def.zones.filter((zd) => {
+    const cells = zd.cells ?? [];
+    if (cells.length) return cells.some((i) => !shut[zd.level][i]);
+    for (let z = zd.z0; z <= zd.z1; z++) for (let x = zd.x0; x <= zd.x1; x++) if (!shut[zd.level][idx(x, z)]) return true;
+    return false;
+  });
+  const marks = Object.fromEntries(Object.entries(def.marks).filter(([, [l, x, z]]) => !shut[l][idx(x, z)]));
+  return { ...def, floors, ramps, zones, marks };
+}
 
 /** Builds the map structure (no loot) from the text layout. Throws on malformed layouts, unless `problems`
  * is given: then each object problem is written there and the broken object is skipped (the editor draws half-made maps). */
