@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { terrorBand, isChase, pesHidden, TERROR_BANDS } from './terror';
+import { terrorBand, isChase, pesHidden, pesBand, TERROR_BANDS } from './terror';
 import type { SnapPlayer } from './sim/match';
 
 const FREE = { mode: 'livre' as const, locker: -1, t: 0, cooldown: 0, stealth: 0 };
@@ -41,5 +41,13 @@ describe('pesHidden', () => {
     for (const m of ['teleporte', 'armario', 'saindo', 'matando'] as const) expect(pesHidden(P(m))).toBe(true);
     expect(pesHidden(P('livre', 3))).toBe(true);
     expect(pesHidden(P('livre'))).toBe(false); expect(pesHidden(P('abrindo'))).toBe(false); expect(pesHidden(undefined)).toBe(false);
+  });
+});
+
+describe('pesBand: a música que o próprio pesadelo ouve', () => {
+  it('nada além de 16 m; perto e muito perto como o sonhador; a perseguição acima de tudo', () => {
+    expect(pesBand(Infinity, false)).toBeNull(); expect(pesBand(20, false)).toBeNull(); expect(pesBand(16.01, false)).toBeNull();
+    expect(pesBand(16, false)).toBe(1); expect(pesBand(8, false)).toBe(2); expect(pesBand(2, false)).toBe(2);
+    expect(pesBand(10, true)).toBe(3); expect(pesBand(Infinity, true)).toBe(3);
   });
 });

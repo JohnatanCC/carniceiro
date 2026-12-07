@@ -31,3 +31,12 @@ export function pesHidden(pes: SnapPlayer['pes'] | undefined): boolean {
   if (!w) return false;
   return w.mode === 'teleporte' || w.mode === 'armario' || w.mode === 'saindo' || w.mode === 'matando' || w.stealth > 0;
 }
+
+/**
+ * What a nightmare hears of its own music, with the nearest dreamer it could find at `dist`: the near sections from
+ * 16 m in (none farther: the far one would only tell it someone is out there), the chase over all.
+ */
+export function pesBand(dist: number, chase: boolean): Band | null {
+  const b = terrorBand(dist, chase);
+  return b === 0 ? null : b;
+}

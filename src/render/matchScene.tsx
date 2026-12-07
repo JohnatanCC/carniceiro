@@ -32,7 +32,7 @@ import { MatchMarks } from './matchMarks';
 import { pesAnim, spectateTarget, aimLocker, lockerMarks, quemMatou, ABATE_SECS, abateGolpeando, golpesAbate, olharAbate } from './matchLook';
 import { MenuList } from '../menuList';
 import { Nav } from '../sim/nav';
-import { terrorBand, isChase, pesHidden } from '../terror';
+import { terrorBand, isChase, pesHidden, pesBand } from '../terror';
 import { ScreenPass } from './ps2';
 import { ScreenFx } from './screenFx';
 import { FogView } from './fogView';
@@ -349,6 +349,17 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         if (isChase({ ...p, x: o.x, y: o.y, z: o.z }, me, seen)) chase = true;
       }
       if (any) { band = terrorBand(near, chase); tension = Math.max(0, Math.min(1, 1 - near / 30)); }
+    } else if (playing && mine?.pes && !pesHidden(mine.pes)) {
+      // a nightmare hears its own music too: from 16 m of the nearest dreamer it could see (not one hidden in a locker),
+      // and the chase when it runs at one in sight
+      let near = Infinity, chase = false;
+      for (const p of v.players) if (p.son?.life === 'vivo' && !p.son.hide) {
+        const o = v.others.get(p.id) ?? p, d = Math.hypot(o.x - me.x, o.z - me.z) + Math.abs(o.y - me.y) * 3;
+        const seen = d <= 12 && r.nav.los({ x: me.x, y: me.y + 1.5, z: me.z }, { x: o.x, y: o.y + 1.5, z: o.z });
+        near = Math.min(near, d);
+        if (isChase({ ...mine, x: me.x, y: me.y, z: me.z }, o, seen)) chase = true;
+      }
+      band = pesBand(near, chase); who = myId;
     }
     band = bandaNaDificuldade(band, session.dificuldade);   // the Pesadelo: only the chase is heard
     audio.terror(band, kindOf(who) === 'zelador' ? MUSICA : CARNE);
