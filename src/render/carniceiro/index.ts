@@ -40,6 +40,9 @@ function model(): BBModel {
   }
   return MODEL;
 }
+/** the model and its textures, read once and shared (the first-person bodies use them too) */
+export const carniceiroModelo = (): BBModel => model();
+export const carniceiroTexturas = (m: BBModel = model()) => textures(m);
 function textures(m: BBModel) {
   if (!TEX) {
     const load = (i: number) => (typeof document === 'undefined' || !m.textures[i]?.source ? new THREE.Texture() : bbTexture(m.textures[i].source));
