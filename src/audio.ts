@@ -1,20 +1,21 @@
 import { TERROR_BANDS } from './terror';
 import { SFX, TAKES, LOOPS } from './sfx';
 import { MUSICAS } from './musicas';
+import { Vozes } from './audioMix';
 const NAMES = ['ambiente', 'drip', 'exit_open', 'glass', 'growl', 'heal', 'hit', 'jumpscare', 'key', 'lock_break', 'lock_place', 'lock_struggle',
   'locker_burst', 'locker_shake', 'mstep', 'pallet_break', 'pallet_drop', 'pickup', 'roar1', 'roar2', 'scream1', 'scream2', 'scream3', 'search', 'skill_fail',
   'skill_good', 'skill_warn', 'step', 'vault'];
 type Pos = [number, number, number];
 /** the Retorcidos and the Lâmina (every sound named ret… or lam…): they were too loud against the rest */
-export const RETORCIDO_VOLUME = 0.45;
+export const RETORCIDO_VOLUME = 0.3;
 /**
  * Sounds that came out harsh, softened: played quieter (`vol` times) and through a low-pass at `corte` Hz that takes
  * the scrape off the top. The Carniceiro's screams and roars, and his teleport (the growl as he goes, the locker
  * bursting open as he comes out).
  */
 export const SUAVES: Record<string, { vol: number; corte: number }> = {
-  roar1: { vol: 0.55, corte: 3200 }, roar2: { vol: 0.55, corte: 3200 }, scream1: { vol: 0.5, corte: 3000 }, scream3: { vol: 0.5, corte: 3000 },
-  growl: { vol: 0.55, corte: 2600 }, locker_burst: { vol: 0.6, corte: 3800 },
+  roar1: { vol: 0.38, corte: 3200 }, roar2: { vol: 0.38, corte: 3200 }, scream1: { vol: 0.35, corte: 3000 }, scream3: { vol: 0.35, corte: 3000 },
+  growl: { vol: 0.4, corte: 2600 }, locker_burst: { vol: 0.6, corte: 3800 },
 };
 /** everything the game plays goes through this gain (was 0.9: too loud) */
 export const MASTER_VOLUME = 0.55;
@@ -150,9 +151,16 @@ export class AudioEngine {
     p.positionX.value = pos[0]; p.positionY.value = pos[1]; p.positionZ.value = pos[2];
     return p;
   }
+  /** the monsters' voices: spaced out, varied, never the same take twice running (audioMix.ts) */
+  private vozes = new Vozes();
   play(name: string, pos?: Pos | null, vol = 1, rate = 1, far = false) {
-    const ctx = this.ctx, b = this.buf.get(name) ?? this.buf.get(name + Math.floor(Math.random() * (TAKES[name] ?? 0)));   // a built sound: any of its takes
-    if (!ctx || !b || ctx.state !== 'running') return;
+    const ctx = this.ctx, whole = this.buf.get(name);
+    if (!ctx || ctx.state !== 'running' || (!whole && !this.buf.has(name + '0'))) return;
+    const v = this.vozes.tocar(name, ctx.currentTime, whole ? 0 : TAKES[name] ?? 0);
+    if (!v) return;   // the same voice just now: once is enough
+    const b = whole ?? this.buf.get(name + Math.max(0, v.take));   // a built sound: one of its takes
+    if (!b) return;
+    vol *= v.vol; rate *= v.rate;
     const src = ctx.createBufferSource(); src.buffer = b; src.playbackRate.value = rate;
     const g = ctx.createGain(); g.gain.value = vol * (/^(ret|lam)[A-Z]/.test(name) ? RETORCIDO_VOLUME : 1);
     const head = this.suave(name, src, g);
