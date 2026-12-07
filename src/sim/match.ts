@@ -318,7 +318,8 @@ export class Match implements Arena {
   }
   /** The events since the last call (sounds, messages), oldest first. */
   drainEvents(): GameEvent[] { const e = this.events; this.events = []; return e; }
-  alert(x: number, y: number, z: number) { this.alerts.push({ x, y, z, t: 0 }); this.emit('alert', { x, y, z }); this.twisted?.hear({ x, y, z, radius: 30, kind: 'alert' }); }
+  /** A noise the nightmares see for a moment; `loud` (its one-player radius) also wakes Retorcidos when it is loud enough. */
+  alert(x: number, y: number, z: number, loud = 0) { this.alerts.push({ x, y, z, t: 0 }); this.emit('alert', { x, y, z }); if (loud) this.twisted?.hear({ x, y, z, radius: loud, kind: 'alert' }); }
 
   // ---- the arena the school's enemies see: the dreamers out in the open ----
   targets(): Target[] {
@@ -330,7 +331,7 @@ export class Match implements Arena {
     }
     return out;
   }
-  noise(x: number, z: number, y: number, radius: number) { if (radius >= 20) this.alert(x, y, z); }
+  noise(x: number, z: number, y: number, radius: number) { if (radius >= 20) this.alert(x, y, z, radius); }
   hold(id: string, secs: number) {
     const p = this.players.get(id); if (!p?.son) return;
     this.cancel(p); p.son.held = secs; Object.assign(p.body, { moving: false, running: false });
@@ -542,7 +543,7 @@ export class Match implements Arena {
     else if (!wasVault && b.vault) { this.cancel(p); this.emit('vault', { x: b.x, y: b.y, z: b.z }); }
     if (!b.moving || b.vault) return;
     const cell = idx(Math.floor(b.x), Math.floor(b.z));
-    if (!i.sneak && a.glassCd <= 0 && this.map.glass[levelOf(b.y)][cell] && !this.map.ramp[cell]) { a.glassCd = 1.2; this.emit('glass', { x: b.x, y: b.y, z: b.z }); this.alert(b.x, b.y, b.z); }
+    if (!i.sneak && a.glassCd <= 0 && this.map.glass[levelOf(b.y)][cell] && !this.map.ramp[cell]) { a.glassCd = 1.2; this.emit('glass', { x: b.x, y: b.y, z: b.z }); this.alert(b.x, b.y, b.z, 28); }
     if (!b.running) return;
     a.walk += moved;
     while (a.walk >= SCRATCH_GAP) {
@@ -728,7 +729,7 @@ export class Match implements Arena {
     if (!act) return;
     if (ok) { act.progress = Math.min(0.999, act.progress + 0.05); this.emit('skillGood', { kind: p.id }); return; }
     act.progress = Math.max(0, act.progress - 0.3); p.aux.pause = 1;
-    this.emit('skillFail', { x: b.x, y: b.y, z: b.z, kind: p.id }); this.alert(b.x, b.y, b.z);
+    this.emit('skillFail', { x: b.x, y: b.y, z: b.z, kind: p.id }); this.alert(b.x, b.y, b.z, 40);
   }
   /** The shotgun: a shot stuns a nightmare up close and, with friendly fire, takes a bar off a teammate it hits. */
   private dreamerGun(p: MPlayer, i: Input) {

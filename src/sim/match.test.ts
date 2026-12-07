@@ -821,3 +821,15 @@ describe('Match 2.3: os inimigos na rede', () => {
     expect(sp.son!.held).toBe(1); expect(sp.frozen).toBe(true);
   });
 });
+
+describe('Match 2.3: revisão final', () => {
+  it('only loud noises wake a twisted, as in the one-player game (glass 28, a failed check 40), not a vault or a barricade', () => {
+    const mt = wild(), e = oneTwisted(mt);
+    mt.alert(e.x + 3, e.y, e.z);
+    drive(mt, 'g2', {}, 1);
+    expect(e.state).toBe('asleep');
+    mt.alert(e.x + 3, e.y, e.z, 28);
+    drive(mt, 'g2', {}, 1);
+    expect(e.state).not.toBe('asleep');
+  });
+});
