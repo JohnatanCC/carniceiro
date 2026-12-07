@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { spectateTarget, aurasFor, pesAnim, scratchAlpha, aimLocker, lockerMarks, tagShown, quemMatou } from './matchLook';
+import { spectateTarget, aurasFor, pesAnim, scratchAlpha, aimLocker, lockerMarks, quemMatou, ABATE_SECS, ABATE_GOLPES, abateGolpeando, golpesAbate, olharAbate } from './matchLook';
 import type { SnapPlayer, WorldState } from '../sim/match';
 import { SCRATCH_LIFE } from '../sim/mrules';
 
@@ -111,13 +111,19 @@ describe('pesAnim with the power', () => {
   });
 });
 
-describe('tagShown', () => {
-  const P = (mode: 'livre' | 'teleporte' | 'armario' | 'saindo' | 'matando', stealth = 0) => ({ attack: 'pronto' as const, stun: 0, breaking: false, power: { ...FREE, mode, stealth } });
-  it("a nightmare's name does not give away its locker or its quiet seconds to the dreamers", () => {
-    for (const m of ['teleporte', 'armario', 'saindo'] as const) expect(tagShown(P(m), 'sonhador')).toBe(false);
-    expect(tagShown(P('livre', 2), 'sonhador')).toBe(false);
-    expect(tagShown(P('livre'), 'sonhador')).toBe(true); expect(tagShown(P('matando'), 'sonhador')).toBe(true);
-    expect(tagShown(P('armario'), 'pesadelo')).toBe(true); expect(tagShown(undefined, 'sonhador')).toBe(true);
+describe('o abate na tela do pesadelo', () => {
+  it('os golpes caem dentro do abate, cada um uma vez, por mais que os quadros pulem', () => {
+    for (const g of ABATE_GOLPES) expect(g).toBeLessThan(ABATE_SECS - 0.5);
+    let n = 0; for (let t = 0; t < ABATE_SECS; t += 1 / 60) n += golpesAbate(t, t + 1 / 60);
+    expect(n).toBe(ABATE_GOLPES.length);
+    expect(golpesAbate(0, ABATE_SECS)).toBe(ABATE_GOLPES.length);
+    expect(abateGolpeando(ABATE_GOLPES[1] + 0.05)).toBe(true); expect(abateGolpeando(ABATE_GOLPES[1] - 0.05)).toBe(false); expect(abateGolpeando(ABATE_SECS)).toBe(false);
+  });
+  it('a vista vai para o corpo, para baixo', () => {
+    const eye = { x: 0, y: 1.6, z: 0 };
+    const ahead = olharAbate(eye, { x: 0, y: 0, z: -1.5 }); expect(ahead.yaw).toBeCloseTo(0, 5); expect(ahead.pitch).toBeLessThan(-0.3);
+    const right = olharAbate(eye, { x: 1.5, y: 0, z: 0 }); expect(right.yaw).toBeCloseTo(-Math.PI / 2, 5);
+    expect(Number.isFinite(olharAbate(eye, { x: 0, y: 0, z: 0 }).pitch)).toBe(true);
   });
 });
 

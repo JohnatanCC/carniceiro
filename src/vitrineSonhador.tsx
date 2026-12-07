@@ -3,16 +3,16 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { makeTextures } from './render/textures';
-import { SonhadorView, type SAnim, type SonhadorLike } from './render/sonhador';
+import { SonhadorView, MORRENDO_SECS, type SAnim, type SonhadorLike } from './render/sonhador';
 import { SP_RUN, SP_WALK, SP_SNEAK } from './sim/body';
 import { SON_KINDS, SON_NAMES, type SonKind } from './sim/sonhadores';
 
 /** Showcase page (?vitrine=denis, bianca, emy or douglas): the four dreamers side by side, an orbit camera and a button per animation. */
 const ANIMS: [SAnim, string][] = [['parado', 'Parado'], ['andando', 'Andando'], ['correndo', 'Correndo'], ['agachado', 'Agachado'], ['andandoAgachado', 'Andando agachado'],
-  ['saltando', 'Saltando (repete)'], ['mexendo', 'Vasculhando / curando'], ['preso', 'Preso'], ['caido', 'Caído']];
+  ['saltando', 'Saltando (repete)'], ['mexendo', 'Vasculhando / curando'], ['preso', 'Preso'], ['morrendo', 'Morrendo (repete)'], ['caido', 'Caído']];
 const SPEED: Partial<Record<SAnim, number>> = { andando: SP_WALK, correndo: SP_RUN, andandoAgachado: SP_SNEAK };
 
-function Showcase({ anim, light, first }: { anim: SAnim; light: boolean; first: SonKind }) {
+function Showcase({ anim, light, first, ferido, golpe }: { anim: SAnim; light: boolean; first: SonKind; ferido: boolean; golpe: number }) {
   const { scene, camera, gl } = useThree();
   const tex = useMemo(() => makeTextures(), []);
   // the chosen one in the middle, the others beside
@@ -33,12 +33,14 @@ function Showcase({ anim, light, first }: { anim: SAnim; light: boolean; first: 
     return () => { orbit.dispose(); scene.remove(floor, amb, stage); for (const o of views) { stage.remove(o.v.group); o.v.dispose(); } };
   }, [scene, camera, gl, views, floorTex, stage]);
   useEffect(() => () => Object.values(tex).forEach((x) => x.dispose()), [tex]);
+  useEffect(() => { if (golpe) for (const o of views) o.v.golpe(); }, [golpe, views]);
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.1); t.current += dt;
-    const a: SAnim = anim === 'saltando' ? (t.current % 1.6 < 0.5 ? 'saltando' : 'parado') : anim;
+    // the death: on the knees, the fall, lying a while, up again
+    const a: SAnim = anim === 'saltando' ? (t.current % 1.6 < 0.5 ? 'saltando' : 'parado') : anim === 'morrendo' ? (t.current % 4 < MORRENDO_SECS ? 'morrendo' : t.current % 4 < 3 ? 'caido' : 'parado') : anim;
     // treadmill: they walk for real (the steps follow the distance), the stage keeps them in place and the floor scrolls
     const z = (t.current * (SPEED[a] ?? 0));
-    for (const o of views) { o.m.anim = a; o.m.z = z; o.v.update(dt, o.m); }
+    for (const o of views) { o.m.anim = a; o.m.z = z; o.m.ferido = ferido; o.v.update(dt, o.m); }
     stage.position.set(0, 0, -z); floorTex.offset.set(0, z / 3.5);
     spot.current.intensity = light ? 40 : 0;
   });
@@ -50,19 +52,21 @@ function Showcase({ anim, light, first }: { anim: SAnim; light: boolean; first: 
 
 export default function VitrineSonhador({ quem }: { quem: SonKind }) {
   const [anim, setAnim] = useState<SAnim>('parado');
-  const [light, setLight] = useState(true);
+  const [light, setLight] = useState(true), [ferido, setFerido] = useState(false), [golpe, setGolpe] = useState(0);
   const btn = (on: boolean): React.CSSProperties => ({ display: 'block', width: '100%', margin: '2px 0', padding: '4px 8px', textAlign: 'left', cursor: 'pointer', background: on ? '#6b2a22' : '#1c1d20', color: '#ddd', border: '1px solid #333', fontSize: 12 });
   return (
     <div className="app">
       <Canvas camera={{ fov: 60, near: 0.08, far: 70 }} dpr={[1, 1.5]} gl={{ antialias: true }}
         onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.15; }}>
-        <Showcase anim={anim} light={light} first={quem} />
+        <Showcase anim={anim} light={light} first={quem} ferido={ferido} golpe={golpe} />
       </Canvas>
       <div style={{ position: 'absolute', left: 10, top: 10, width: 190, fontFamily: 'system-ui, sans-serif', color: '#ccc', fontSize: 12, background: 'rgba(0,0,0,0.6)', padding: 8 }}>
         <b>Vitrine dos sonhadores</b>
         <div style={{ marginTop: 4, color: '#999' }}>No meio: {SON_NAMES[quem]}</div>
         <div style={{ marginTop: 6, color: '#999' }}>Animação</div>
         {ANIMS.map(([s, label]) => <button key={s} style={btn(anim === s)} onClick={() => setAnim(s)}>{label}</button>)}
+        <button style={{ ...btn(ferido), marginTop: 8 }} onClick={() => setFerido(!ferido)}>Machucado (2 de vida ou menos)</button>
+        <button style={btn(false)} onClick={() => setGolpe(golpe + 1)}>Golpe</button>
         <button style={{ ...btn(light), marginTop: 8 }} onClick={() => setLight(!light)}>Lanterna</button>
       </div>
     </div>

@@ -5,7 +5,7 @@ import rawBianca from '../assets/modelos/bianca.bbmodel?raw';
 import rawEmy from '../assets/modelos/emy.bbmodel?raw';
 import rawDouglas from '../assets/modelos/douglas.bbmodel?raw';
 import { parseBB } from './bbmodel';
-import { SonhadorView, SON_OSSOS, sonAnim, type SAnim, type SonhadorLike } from './sonhador';
+import { SonhadorView, SON_OSSOS, sonAnim, animMorte, MORRENDO_SECS, type SAnim, type SonhadorLike } from './sonhador';
 import { SON_KINDS, type SonKind } from '../sim/sonhadores';
 
 const RAW: Record<SonKind, string> = { denis: rawDenis, bianca: rawBianca, emy: rawEmy, douglas: rawDouglas };
@@ -80,5 +80,41 @@ describe('Os sonhadores: animação', () => {
     };
     const still = swing('parado', 0), walk = swing('andando', 2.9), run = swing('correndo', 4.6);
     expect(still).toBeLessThan(0.05); expect(walk).toBeGreaterThan(0.3); expect(run).toBeGreaterThan(walk);
+  });
+});
+
+describe('Os sonhadores: golpe, machucado e morte', () => {
+  const V = new THREE.Vector3();
+  it('golpeado: o corpo dá um tranco (a cabeça sai do lugar) e pisca em vermelho, e volta em menos de um segundo', () => {
+    for (const k of SON_KINDS) {
+      const { v, m } = settle(k, 'parado'), h0 = v.bonePos('cabeca', new THREE.Vector3()), mat = (v as unknown as { material: THREE.MeshLambertMaterial }).material;
+      v.golpe(1); let most = 0;
+      for (let i = 0; i < 12; i++) { v.update(1 / 60, m); most = Math.max(most, v.bonePos('cabeca', V).distanceTo(h0)); if (i === 1) expect(mat.emissive.r, k).toBeGreaterThan(0.3); }
+      expect(most, k).toBeGreaterThan(0.08);
+      for (let i = 0; i < 60; i++) v.update(1 / 60, m);
+      expect(v.bonePos('cabeca', V).distanceTo(h0), k).toBeLessThan(0.03); expect(mat.emissive.r, k).toBeLessThan(0.06);
+    }
+  });
+  it('machucado: curvado (cabeça mais baixa), a mão esquerda solta a arma e vai ao corpo; mancando, o quadril afunda num passo', () => {
+    for (const k of SON_KINDS) {
+      const ok = settle(k, 'parado').v, hurt = new SonhadorView(k), m = { ...mk('parado'), ferido: true };
+      for (let i = 0; i < 120; i++) hurt.update(1 / 60, m);
+      expect(hurt.bonePos('cabeca', V).y, k).toBeLessThan(ok.bonePos('cabeca', new THREE.Vector3()).y - 0.03);
+      expect(hurt.bonePos('arma_apoio', new THREE.Vector3()).distanceTo(hurt.bonePos('mao_esq', V)), k).toBeGreaterThan(0.2);
+    }
+    const hip = (ferido: boolean) => { const m = { ...mk('andando'), ferido }, v = new SonhadorView('denis'); let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < 240; i++) { m.z += 2.9 / 60; v.update(1 / 60, m); if (i > 120) { const y = v.bonePos('quadril', V).y; lo = Math.min(lo, y); hi = Math.max(hi, y); } } return hi - lo; };
+    expect(hip(true)).toBeGreaterThan(hip(false) + 0.02);
+  });
+  it('morrendo: primeiro de joelhos (mais baixo, ainda em pé no chão), depois deitado', () => {
+    expect(animMorte(0)).toBe('morrendo'); expect(animMorte(MORRENDO_SECS + 0.01)).toBe('caido'); expect(animMorte(Infinity)).toBe('caido');
+    for (const k of SON_KINDS) {
+      const { v, m } = settle(k, 'parado'); let t = 0;
+      for (; t < MORRENDO_SECS; t += 1 / 60) v.update(1 / 60, { ...m, anim: animMorte(t) });
+      const knees = new THREE.Box3().setFromObject(v.group, true);
+      expect(knees.max.y, k).toBeLessThan(height(k) - 0.2); expect(knees.max.y, k).toBeGreaterThan(0.8); expect(knees.min.y, k).toBeGreaterThan(-0.15);
+      for (; t < 4; t += 1 / 60) v.update(1 / 60, { ...m, anim: animMorte(t) });
+      expect(new THREE.Box3().setFromObject(v.group, true).max.y, k).toBeLessThan(0.6);
+    }
   });
 });
