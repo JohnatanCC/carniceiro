@@ -13,7 +13,7 @@ import {
   type SonState, type PesState, type MAction, PES_SPEED, LUNGE_MUL, BOOST_MUL, BOOST_TIME, INVULN_TIME, SON_HP, CHANCES,
   RESPAWN_TIME, REVIVE_MUL, HEAL_RANGE, HOLD_LUNGE, LUNGE_MAX, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HIT_RANGE, HIT_CONE,
   PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, SKILL_CHANCE_HEAL, SKILL_CHANCE_SEARCH, ALERT_TIME,
-  SHOT_STUN, SHOT_STUN_RANGE, SCRATCH_GAP, SCRATCH_LIFE,
+  SHOT_STUN, SHOT_STUN_RANGE, SCRATCH_GAP, SCRATCH_LIFE, KEY_DEPOSIT, EXIT_WINDOW, ESCAPE_RANGE, WIN_KILLS,
 } from './mrules';
 import { RADIUS, SP_RUN, VAULT_FAST, startVault } from './body';
 import { SEARCH_TIME } from './game';
@@ -50,6 +50,9 @@ export interface Mods { speedMul: number; frozen: boolean; side: Side; /** a lun
 const FREE: Mods = { speedMul: 1, frozen: false, side: 'sonhador' };
 export interface Dropped { id: number; x: number; y: number; z: number; n: number }
 export interface MatchOpts { keys?: number; friendlyFire?: boolean; /** off in tests that hold E for a set time */ skillChecks?: boolean }
+/** the two doors count together: keys put in, keys needed, open (with seconds left) or shut with spikes */
+export interface Doors { keys: number; need: number; open: boolean; timer: number | null; spikes: boolean }
+export interface Result { dreamers: { id: string; outcome: 'fugiu' | 'caiu' | 'saiu' }[]; nightmareWins: boolean; kills: number }
 export interface Alert { x: number; y: number; z: number; t: number }
 export interface Scratch { x: number; y: number; z: number; yaw: number; t: number }
 export interface SnapPlayer { id: string; side: Side; x: number; y: number; z: number; yaw: number; moving: boolean; running: boolean; sneaking: boolean; vault: Vault | null; ack: number }
@@ -111,8 +114,9 @@ export class Match {
   dropped: Dropped[] = [];
   /** dreamers eliminated for good */
   kills = 0;
-  /** the doors shut with spikes: every death is final */
-  spikes = false;
+  doors: Doors;
+  /** set when the match is over; nothing moves after it */
+  result: Result | null = null;
   friendlyFire: boolean;
   private events: GameEvent[] = [];
   private nextDrop = 1;
@@ -125,6 +129,7 @@ export class Match {
   constructor(seed: number, members: { id: string; side: Side }[], opts: MatchOpts = {}) {
     this.map = buildMap(seed, undefined, { keys: opts.keys ?? 3, locks: false, secondExit: true });
     this.nav = new Nav(this.map); this.R = rng(seed * 31 + 7);
+    this.doors = { keys: 0, need: opts.keys ?? 3, open: false, timer: null, spikes: false };
     this.friendlyFire = opts.friendlyFire ?? true; this.skillChecks = opts.skillChecks ?? true;
     const place = (side: Side, near: { x: number; y: number; z: number }) => {
       const list = members.filter((x) => x.side === side), at = spawnPoints(this.map, list.length, near);
@@ -153,6 +158,7 @@ export class Match {
    * not repeat) and owes it: the late input for that step is skipped, so a player never gets more steps than time.
    */
   step(): void {
+    if (this.result) return;
     for (const p of this.players.values()) {
       // skipped inputs (owed, or too many waiting) still pass on their presses: a vault is never lost
       const carry: Partial<Input> = {};
@@ -167,7 +173,7 @@ export class Match {
       if (p.pes) this.nightmareActs(p, i);
       const ox = p.body.x, oz = p.body.z, mods = modsOf(p), wasVault = !!p.body.vault;
       stepPlayer(this.map, p.body, i, mods);
-      if (p.son?.life === 'vivo') this.dreamerMoved(p, i, Math.hypot(p.body.x - ox, p.body.z - oz), wasVault);
+      if (p.son?.life === 'vivo') { this.dreamerMoved(p, i, Math.hypot(p.body.x - ox, p.body.z - oz), wasVault); this.escape(p); }
       // a lunge that runs into something ends there
       if (p.pes?.attack === 'investida' && !p.body.vault && Math.hypot(p.body.x - ox, p.body.z - oz) < 0.3 * SP_RUN * mods.speedMul * SIM_DT) this.swing(p);
     }
@@ -177,7 +183,44 @@ export class Match {
     for (const c of this.scratches) c.t += SIM_DT;
     this.alerts = this.alerts.filter((a) => a.t < ALERT_TIME);
     this.scratches = this.scratches.filter((c) => c.t < SCRATCH_LIFE);
+    this.doorClock();
     this.time += SIM_DT;
+    this.result = this.over();
+  }
+
+  // ---- doors and the end ----
+  /** The doors: where each is (the floor cell in front of its wall cell) and where to look to use it. */
+  exits(): { x: number; z: number; fx: number; fz: number }[] {
+    return [this.map.exit, this.map.exit2].filter((e) => !!e).map((e) => ({ x: e!.x, z: e!.z, fx: e!.x + (e!.cx + 0.5 - e!.x) * 0.4, fz: e!.z + (e!.cz + 0.5 - e!.z) * 0.4 }));
+  }
+  private escape(p: MPlayer) {
+    const b = p.body;
+    if (!this.doors.open || levelOf(b.y) !== 0) return;
+    if (!this.exits().some((e) => Math.hypot(e.x - b.x, e.z - b.z) <= ESCAPE_RANGE)) return;
+    this.cancel(p); p.son!.life = 'fugiu'; b.vault = null; b.moving = false;
+    this.emit('escaped', { x: b.x, y: b.y, z: b.z, kind: p.id });
+  }
+  private doorClock() {
+    const d = this.doors;
+    if (!d.open || d.timer === null) return;
+    d.timer = Math.max(0, d.timer - SIM_DT);
+    if (d.timer > 0) return;
+    d.open = false; d.spikes = true;
+    for (const q of this.players.values()) if (q.son && (q.son.life === 'vivo' || q.son.life === 'morto')) q.son.aura = true;
+    this.emit('spikes');
+  }
+  /** The result once nobody is left inside, or one side has nobody left in the match. */
+  private over(): Result | null {
+    const son = [...this.players.values()].filter((q) => q.son), present = son.filter((q) => q.son!.life !== 'saiu');
+    const inside = son.filter((q) => q.son!.life === 'vivo' || q.son!.life === 'morto');
+    const noNightmare = ![...this.players.values()].some((q) => q.pes);
+    if (inside.length && present.length && !noNightmare) return null;
+    const outcome = (l: string): 'fugiu' | 'caiu' | 'saiu' => (l === 'fora' ? 'caiu' : l === 'saiu' ? 'saiu' : 'fugiu');
+    return {
+      dreamers: son.map((q) => ({ id: q.id, outcome: outcome(q.son!.life) })),
+      nightmareWins: !noNightmare && this.kills >= Math.min(WIN_KILLS, present.length),
+      kills: this.kills,
+    };
   }
   /** The events since the last call (sounds, messages), oldest first. */
   drainEvents(): GameEvent[] { const e = this.events; this.events = []; return e; }
@@ -267,7 +310,7 @@ export class Match {
     for (const q of this.players.values()) if (q.son?.action && q.son.action.target === p.id) this.cancel(q);
     b.vault = null; b.moving = false; b.running = false;
     s.corpse = { x: b.x, y: b.y, z: b.z };
-    if (s.chances > 0 && !this.spikes) { s.life = 'morto'; s.respawn = RESPAWN_TIME; s.chances--; }
+    if (s.chances > 0 && !this.doors.spikes) { s.life = 'morto'; s.respawn = RESPAWN_TIME; s.chances--; }
     else { s.life = 'fora'; this.kills++; this.dropKeys(p); }
     this.emit('death', { x: b.x, y: b.y, z: b.z, kind: p.id });
   }
@@ -299,6 +342,7 @@ export class Match {
   private dreamerFocus(p: MPlayer): Cand | null {
     const b = p.body, m = this.map, cands: Cand[] = [...mapCandidates(m, b, false), ...palletCandidates(m, b)];
     for (const d of this.dropped) if (Math.abs(d.y - b.y) < 1) cands.push({ type: 'keys', id: d.id, x: d.x, z: d.z, range: 1.7 });
+    if (levelOf(b.y) === 0 && !this.doors.open && !this.doors.spikes) this.exits().forEach((e, k) => cands.push({ type: 'door', id: k, x: e.fx, z: e.fz, range: 1.8 }));
     for (const q of this.players.values()) {
       const s = q.son;
       if (!s || q === p) continue;
@@ -319,6 +363,7 @@ export class Match {
       case 'keys': return '[E] Pegar as chaves';
       case 'mate': return p.son!.inv.medkit > 0 ? '[E] Curar (kit médico)' : '[E] Curar';
       case 'corpse': return '[E] Ajudar a renascer';
+      case 'door': return p.son!.inv.keys > 0 ? `[E] Colocar chave (${this.doors.keys}/${this.doors.need})` : `Porta trancada — chaves ${this.doors.keys}/${this.doors.need}`;
       default: return null;
     }
   }
@@ -348,7 +393,8 @@ export class Match {
     const hold: Omit<MAction, 'progress'> | null = !f || !i.interact ? null
       : f.type === 'container' && !m.containers[f.id as number].searched ? { kind: 'search', target: f.id }
       : f.type === 'mate' ? { kind: 'heal', target: f.id }
-      : f.type === 'corpse' ? { kind: 'revive', target: f.id } : null;
+      : f.type === 'corpse' ? { kind: 'revive', target: f.id }
+      : f.type === 'door' && s.inv.keys > 0 ? { kind: 'deposit', target: f.id } : null;
     const self = !hold && i.heal && !b.moving && s.inv.medkit > 0 && s.hp < SON_HP ? { kind: 'heal' as const, target: p.id } : null;
     const want = hold ?? self;
     if (!want) { if (s.action) this.cancel(p); return; }
@@ -363,6 +409,14 @@ export class Match {
         const c = m.containers[act.target as number], got = searchContainer(c, s.inv);
         this.cancel(p); this.emit('pickup', { kind: got, id: c.id, x: b.x, y: b.y, z: b.z });
         return;
+      }
+    } else if (act.kind === 'deposit') {
+      act.progress += SIM_DT / KEY_DEPOSIT;
+      if (act.progress >= 1) {
+        s.inv.keys--; this.doors.keys++; act.progress = 0;
+        this.emit('keyIn', { id: act.target as number, kind: p.id });
+        if (this.doors.keys >= this.doors.need) { this.doors.open = true; this.doors.timer = EXIT_WINDOW; this.emit('exitOpen'); }
+        if (this.doors.open || s.inv.keys <= 0) { this.cancel(p); return; }
       }
     } else if (act.kind === 'heal') {
       const t = this.players.get(act.target as string)?.son;
@@ -449,11 +503,22 @@ export class Match {
     }
     return best;
   }
-  remove(id: string): void { this.players.delete(id); }
+  /** A player left: a nightmare is gone; a dreamer still inside drops the keys and stays listed as gone. */
+  remove(id: string): void {
+    const p = this.players.get(id);
+    if (!p) return;
+    if (!p.son) { this.players.delete(id); return; }
+    const s = p.son;
+    if (s.life !== 'vivo' && s.life !== 'morto') return;
+    this.cancel(p);
+    for (const q of this.players.values()) if (q.son?.action && q.son.action.target === id) this.cancel(q);
+    this.dropKeys(p);
+    s.life = 'saiu'; s.corpse = null;
+  }
   snap(): Snap {
     return {
       t: this.time,
-      players: [...this.players.values()].map(({ id, side, body: b, ack }) => ({ id, side, x: b.x, y: b.y, z: b.z, yaw: b.yaw, moving: b.moving, running: b.running, sneaking: b.sneaking, vault: b.vault && { ...b.vault }, ack })),
+      players: [...this.players.values()].filter((p) => p.son?.life !== 'saiu').map(({ id, side, body: b, ack }) => ({ id, side, x: b.x, y: b.y, z: b.z, yaw: b.yaw, moving: b.moving, running: b.running, sneaking: b.sneaking, vault: b.vault && { ...b.vault }, ack })),
     };
   }
 }

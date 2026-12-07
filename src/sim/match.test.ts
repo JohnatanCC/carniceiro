@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { canStand, SP_RUN } from './body';
-import { SON_HP, CHANCES, RESPAWN_TIME, REVIVE_MUL, PES_SPEED, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HOLD_LUNGE, LUNGE_MAX, LUNGE_MUL, PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, ALERT_TIME, SHOT_STUN, SCRATCH_GAP, SCRATCH_LIFE } from './mrules';
+import { SON_HP, CHANCES, RESPAWN_TIME, REVIVE_MUL, PES_SPEED, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HOLD_LUNGE, LUNGE_MAX, LUNGE_MUL, PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, ALERT_TIME, SHOT_STUN, SCRATCH_GAP, SCRATCH_LIFE, KEY_DEPOSIT, EXIT_WINDOW } from './mrules';
 import { newSkill, BARRELS, START_SHELLS } from './rules';
 import { rng } from './rng';
 import { W, idx, FLOOR, B_NONE } from './map';
@@ -356,5 +356,79 @@ describe('Match: o sonhador', () => {
     expect(mt.scratches.length).toBeLessThanOrEqual(Math.ceil(SP_RUN / SCRATCH_GAP) + 1);
     drive(mt, 'h', {}, Math.round((SCRATCH_LIFE + 0.1) / SIM_DT));
     expect(mt.scratches).toHaveLength(0);
+  });
+});
+
+/** `id` in front of door k (0 = exit, 1 = exit2), looking at it */
+const atDoor = (mt: Match, id: string, k: 0 | 1) => {
+  const e = k ? mt.map.exit2! : mt.map.exit, b = put(mt, id, { x: e.x, z: e.z });
+  b.yaw = Math.atan2(-(e.cx + 0.5 - e.x), -(e.cz + 0.5 - e.z));
+  return b;
+};
+const crowd = (n: number, opts = {}) => new Match(7, [...Array.from({ length: n }, (_, k) => ({ id: `s${k}`, side: 'sonhador' as const })), { id: 'n', side: 'pesadelo' as const }], { skillChecks: false, ...opts });
+const finalKill = (mt: Match, id: string) => { son(mt, id).chances = 0; kill(mt, id); };
+
+describe('Match: portas e fim', () => {
+  it('keys from any dreamer at either door add to one counter; the last key opens both and starts 3 minutes', () => {
+    const mt = new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }], { skillChecks: false, keys: 2 });
+    expect(mt.doors).toMatchObject({ keys: 0, need: 2, open: false, timer: null, spikes: false });
+    son(mt, 'h').inv.keys = 1; son(mt, 'g1').inv.keys = 1;
+    atDoor(mt, 'h', 0); atDoor(mt, 'g1', 1);
+    drive(mt, 'h', { interact: true }, Math.round((KEY_DEPOSIT + 0.1) / SIM_DT));
+    expect(mt.doors.keys).toBe(1); expect(son(mt, 'h').inv.keys).toBe(0); expect(mt.doors.open).toBe(false);
+    drive(mt, 'g1', { interact: true }, Math.round((KEY_DEPOSIT + 0.1) / SIM_DT));
+    expect(mt.doors.keys).toBe(2); expect(mt.doors.open).toBe(true);
+    expect(mt.doors.timer).toBeGreaterThan(EXIT_WINDOW - 0.2);
+  });
+  it('a dreamer at an open door escapes', () => {
+    const mt = quiet(); put(mt, 'g1', lane(mt.map)); atDoor(mt, 'h', 1);
+    mt.doors.open = true; mt.doors.timer = EXIT_WINDOW;
+    drive(mt, 'h', {}, 1);
+    expect(son(mt, 'h').life).toBe('fugiu'); expect(son(mt, 'g1').life).toBe('vivo');
+  });
+  it('when the timer ends the doors shut with spikes, the ones inside get aura and any death is final', () => {
+    const mt = quiet(); put(mt, 'h', lane(mt.map)); put(mt, 'g1', lane(mt.map));
+    kill(mt, 'g1');
+    mt.doors.open = true; mt.doors.timer = 0.05;
+    drive(mt, 'h', {}, 6);
+    expect(mt.doors).toMatchObject({ open: false, spikes: true });
+    expect(son(mt, 'h').aura).toBe(true); expect(son(mt, 'g1').aura).toBe(true);
+    kill(mt, 'h');
+    expect(son(mt, 'h').life).toBe('fora');
+    drive(mt, 'g1', {}, Math.round((RESPAWN_TIME + 0.5) / SIM_DT));
+    expect(son(mt, 'g1').life).toBe('vivo'); expect(son(mt, 'g1').aura).toBe(true);
+  });
+  it('the match ends when no dreamer is left inside; the nightmare wins with 3 kills', () => {
+    const mt = crowd(4);
+    for (const id of ['s0', 's1', 's2']) finalKill(mt, id);
+    mt.step();
+    expect(mt.result).toBeNull();
+    mt.doors.open = true; mt.doors.timer = EXIT_WINDOW; atDoor(mt, 's3', 0); mt.step();
+    expect(mt.result).toMatchObject({ nightmareWins: true, kills: 3 });
+    expect(mt.result!.dreamers).toEqual([{ id: 's0', outcome: 'caiu' }, { id: 's1', outcome: 'caiu' }, { id: 's2', outcome: 'caiu' }, { id: 's3', outcome: 'fugiu' }]);
+    const t = mt.time; mt.step(); expect(mt.time).toBe(t); // nothing moves after the end
+
+    const two = crowd(2);
+    finalKill(two, 's0'); two.doors.open = true; atDoor(two, 's1', 0); two.step();
+    expect(two.result?.nightmareWins).toBe(false);
+    const both = crowd(2);
+    finalKill(both, 's0'); finalKill(both, 's1'); both.step();
+    expect(both.result?.nightmareWins).toBe(true);
+  });
+  it('a dreamer who leaves drops their keys and is listed as gone', () => {
+    const mt = quiet(), b = put(mt, 'h', lane(mt.map));
+    son(mt, 'h').inv.keys = 2;
+    mt.remove('h'); mt.step();
+    expect(mt.dropped).toEqual([expect.objectContaining({ n: 2, x: b.x, z: b.z })]);
+    expect(son(mt, 'h').life).toBe('saiu');
+    expect(mt.result).toBeNull();
+    expect(mt.snap().players.map((p) => p.id)).not.toContain('h');
+    mt.remove('g1'); mt.step();
+    expect(mt.result?.dreamers).toEqual([{ id: 'h', outcome: 'saiu' }, { id: 'g1', outcome: 'saiu' }]);
+  });
+  it('if the last nightmare leaves, the dreamers inside escape', () => {
+    const mt = quiet(); kill(mt, 'g1');
+    mt.remove('g2'); mt.step();
+    expect(mt.result).toMatchObject({ nightmareWins: false, dreamers: [{ id: 'h', outcome: 'fugiu' }, { id: 'g1', outcome: 'fugiu' }] });
   });
 });
