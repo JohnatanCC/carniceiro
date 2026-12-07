@@ -1,0 +1,40 @@
+/* ── MULTIPLAYER entry and the room over the yard: same PS2 look as the menus ── */
+.mp-panel { width: min(520px, 86vw); display: flex; flex-direction: column; gap: 8px; }
+.mp-panel .ps2-list { margin: 0 0 0 -20px; }
+.mp-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; letter-spacing: 0.24em; color: #8d8676; }
+.mp-field input { all: unset; padding: 6px 10px; font: 18px 'Times New Roman', Georgia, serif; letter-spacing: 0.08em; color: #f3ece0; background: rgba(0, 0, 0, 0.55); border: 1px solid #4a4038; outline: 1px solid #000; user-select: text; }
+.mp-field input:focus { border-color: #8a2a20; }
+.mp-row { display: flex; gap: 8px; }
+.mp-code { width: 9ch; text-transform: uppercase; letter-spacing: 0.3em !important; }
+.mp-btn { all: unset; cursor: pointer; padding: 6px 16px; font: 15px 'Times New Roman', Georgia, serif; letter-spacing: 0.18em; color: #d8cfbd; text-shadow: 2px 2px 0 #000; background: rgba(0, 0, 0, 0.5); border: 1px solid #4a4038; outline: 1px solid #000; }
+.mp-btn:hover { color: #f3ece0; border-color: #8a2a20; background: rgba(120, 14, 12, 0.55); }
+.mp-btn[disabled] { opacity: 0.5; cursor: default; }
+.mp-note { margin: 4px 0 0; font-size: 13px; letter-spacing: 0.14em; color: #8d8676; }
+.mp-err { margin: 4px 0 0; font-size: 14px; letter-spacing: 0.06em; color: #e0463c; text-shadow: 1px 1px 0 #000; }
+
+.lobby { position: absolute; inset: 0; pointer-events: none; font-family: 'Times New Roman', Georgia, serif; text-shadow: 2px 2px 0 #000; }
+.lobby > * { pointer-events: auto; }
+.lobby-code { position: absolute; top: 6vh; left: 5vw; font-size: clamp(30px, 4vw, 52px); letter-spacing: 0.3em; color: #e6dccb; }
+.lobby-code span { font-size: 0.45em; letter-spacing: 0.3em; color: #8d8676; vertical-align: middle; }
+.lobby-side { position: absolute; top: 16vh; left: 5vw; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-height: 64vh; }
+.lobby-members { margin: 0; padding: 10px 14px; list-style: none; min-width: 300px; background: linear-gradient(rgba(12, 11, 12, 0.82), rgba(5, 5, 7, 0.88)); border: 1px solid #3d3631; outline: 1px solid rgba(0, 0, 0, 0.7); outline-offset: 3px; }
+.lobby-members li { display: flex; align-items: center; gap: 12px; padding: 5px 4px; font-size: 17px; color: #c9c0ad; }
+.lobby-members li.me { color: #f3ece0; box-shadow: inset 3px 0 0 #e9dcc6; padding-left: 9px; }
+.lobby-members .side { width: 92px; font-size: 11px; font-weight: 400; letter-spacing: 0.22em; }
+.lobby-members .side.sonhador { color: #9fb4c8; }
+.lobby-members .side.pesadelo { color: #e0463c; }
+.lobby-members .name { flex: 1; }
+.lobby-members .ok { font-style: normal; color: #3a3530; }
+.lobby-members .ok.on { color: #b9dc9a; }
+.lobby-settings { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px; font-size: 15px; color: #c9c0ad; background: linear-gradient(rgba(12, 11, 12, 0.82), rgba(5, 5, 7, 0.88)); border: 1px solid #3d3631; }
+.lobby-settings .set { display: flex; align-items: center; gap: 6px; }
+.lobby-settings .set > span { width: 72px; font-size: 11px; letter-spacing: 0.24em; color: #8d8676; }
+.lobby-settings em { font-size: 13px; color: #8d8676; }
+.lobby-settings .num { min-width: 2ch; text-align: center; color: #f3ece0; }
+.chip { all: unset; cursor: pointer; padding: 3px 9px; font-size: 13px; letter-spacing: 0.08em; color: #a39c8c; border: 1px solid #3d3631; background: rgba(0, 0, 0, 0.45); }
+.chip:hover { color: #f3ece0; }
+.chip.on { color: #f3ece0; border-color: #8a2a20; background: rgba(120, 14, 12, 0.6); }
+.lobby-actions { position: absolute; left: 5vw; bottom: 8vh; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: 70vw; }
+.lobby-actions .mp-note { flex-basis: 100%; }
+.mp-btn.ready.on { color: #e7f5d8; border-color: #6f9a52; background: rgba(50, 80, 36, 0.6); }
+.lobby-count { position: absolute; left: 0; right: 0; top: 42vh; text-align: center; font-size: clamp(28px, 4vw, 48px); letter-spacing: 0.16em; color: #f3ece0; animation: fadein 0.4s ease-out; }

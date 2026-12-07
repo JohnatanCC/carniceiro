@@ -1,0 +1,101 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import { buildMap, type GameMap } from '../sim/map';
+import type { Member } from '../net/room';
+import { makeTextures, type Textures } from './textures';
+import { buildWorld } from './world';
+import { MonsterView } from './carniceiro';
+import type { MonsterLike } from './carniceiro/choreo';
+import { nameSprite, standInColor, standInGeometry, STAND_IN_H } from './stand-in';
+
+/** the school the lobby stands in (the match itself uses its own seed) */
+const LOBBY_SEED = 1;
+const FOG = 0x0d1013;
+const GAP = 1.2, FACE_OFF = 5, WALL_OFF = 0.9;
+
+/** Where everyone stands: dreamers in a row along the yard's north wall facing south, nightmares 5 m south facing north. */
+export function lobbyPlaces(map: GameMap, members: Member[]) {
+  const y = map.zones.find((z) => z.kind === 'yard');
+  const cx = y ? (y.x0 + y.x1 + 1) / 2 : map.spawn.x, z0 = y ? y.z0 + WALL_OFF : map.spawn.z;
+  const row = (list: Member[], z: number, yaw: number, gap: number) => list.map((m, k) => ({ m, x: cx + (k - (list.length - 1) / 2) * gap, z, yaw, place: k }));
+  return {
+    // a dreamer looks along (-sin yaw, -cos yaw): yaw π is south; the Carniceiro looks along (sin yaw, cos yaw): yaw π is north
+    dreamers: row(members.filter((m) => m.side === 'sonhador'), z0, Math.PI, GAP),
+    nightmares: row(members.filter((m) => m.side === 'pesadelo'), z0 + FACE_OFF, Math.PI, GAP * 2.2),
+    centre: { x: cx, z: z0 },
+  };
+}
+
+interface Props { members: Member[]; myId: string }
+
+function Lobby({ members, myId }: Props) {
+  const { scene, camera, gl } = useThree();
+  const base = useMemo(() => {
+    const map = buildMap(LOBBY_SEED), tex: Textures = makeTextures(), world = buildWorld(map, tex);
+    return { map, tex, world };
+  }, []);
+  const figs = useRef<{ group: THREE.Group; views: { mv: MonsterView; m: MonsterLike }[] } | null>(null);
+  const t = useRef(0);
+
+  useEffect(() => {
+    scene.background = new THREE.Color(FOG); scene.fog = new THREE.FogExp2(FOG, 0.05);
+    const hemi = new THREE.HemisphereLight(0x8090a8, 0x201814, 1.1);
+    scene.add(base.world.group, hemi);
+    return () => { scene.remove(base.world.group, hemi); base.world.dispose(); Object.values(base.tex).forEach((x) => x.dispose()); };
+  }, [scene, base]);
+
+  // the figures, rebuilt whenever the room changes
+  useEffect(() => {
+    const group = new THREE.Group(), geo = standInGeometry(), views: { mv: MonsterView; m: MonsterLike }[] = [];
+    const { dreamers, nightmares } = lobbyPlaces(base.map, members);
+    for (const d of dreamers) {
+      const body = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: standInColor(d.place) }));
+      body.position.set(d.x, 0, d.z); body.rotation.y = d.yaw; group.add(body);
+      const tag = nameSprite(d.m.name, d.m.ready); tag.position.set(d.x, STAND_IN_H + 0.35, d.z); group.add(tag);
+      const lamp = new THREE.PointLight(0xffe2b8, 2.2, 3.5, 2); lamp.position.set(d.x, 2.6, d.z + 0.8); group.add(lamp);
+    }
+    for (const n of nightmares) {
+      const mv = new MonsterView(base.tex, base.map), m: MonsterLike = { x: n.x, y: 0, z: n.z, yaw: n.yaw, state: 'wait', t: 0, chasing: false, lockerId: -1 };
+      group.add(mv.group); views.push({ mv, m });
+      const lamp = new THREE.PointLight(0xd8c0a8, 3, 5.5, 2); lamp.position.set(n.x, 3.2, n.z - 1.4); group.add(lamp);
+      const tag = nameSprite(n.m.name, n.m.ready); tag.position.set(n.x, 3.1, n.z); group.add(tag);
+    }
+    scene.add(group); figs.current = { group, views };
+    return () => {
+      scene.remove(group);
+      group.traverse((o) => { if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose(); } else if (o instanceof THREE.Mesh && o.geometry === geo) (o.material as THREE.Material).dispose(); });
+      geo.dispose(); views.forEach((v) => v.mv.dispose()); figs.current = null;
+    };
+  }, [members, base, scene]);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.1); t.current += dt;
+    const { dreamers, nightmares, centre } = lobbyPlaces(base.map, members);
+    const me = members.find((x) => x.id === myId), mine = nightmares.find((n) => n.m.id === myId);
+    if (me?.side === 'pesadelo' && mine) {
+      // over the shoulder of my own body, facing the row
+      camera.position.set(mine.x + 1.2, 3.1, mine.z + 3.2);
+      camera.lookAt(centre.x, 1.3, centre.z);
+    } else {
+      // off to the side, halfway between the row and the nightmares: the whole row in view, the nightmares facing it
+      const w = Math.max(dreamers.length * GAP, nightmares.length * GAP * 2.2, GAP);
+      camera.position.set(centre.x + w / 2 + 7 + Math.sin(t.current * 0.2) * 0.1, 2.1, centre.z + FACE_OFF * 0.5);
+      // aimed south of the middle, so the scene sits right of the panels on the left
+      camera.lookAt(centre.x, 1.2, centre.z + FACE_OFF * 0.5 + 1);
+    }
+    for (const v of figs.current?.views ?? []) { v.m.t += dt; v.mv.update(dt, v.m, camera); }
+    gl.render(scene, camera);
+  }, 1);
+  return null;
+}
+
+/** The yard behind the room screen: the dreamers in their row, the nightmares facing them. */
+export function LobbyCanvas(props: Props) {
+  return (
+    <Canvas className="menu-bg" camera={{ fov: 55, near: 0.08, far: 60 }} dpr={[1, 1.5]} gl={{ antialias: true }}
+      onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.2; }}>
+      <Lobby {...props} />
+    </Canvas>
+  );
+}
