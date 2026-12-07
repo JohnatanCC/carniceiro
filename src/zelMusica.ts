@@ -1,15 +1,12 @@
 import type { Rnd } from './sfx';
 
 /**
- * The Zelador's music, built sample by sample: heavy orchestral rock. Two versions to choose between ('a', 'b'), each in
- * four sections by distance (terror.ts): far, near, very near, the chase. The four sections of a version share tempo,
+ * The Zelador's music, built sample by sample: heavy orchestral rock ("Marcha de Ferro"), in four sections by distance
+ * (terror.ts): far, near, very near, the chase. The four sections share tempo,
  * key and length and are layers of one piece (each adds instruments to the one before), so audio.ts can cross from one
  * to the next at the same point in the bar and the music grows instead of changing. Stereo, and every section loops
  * clean: notes and the reverb's tail that run past the end are written back over the start.
  */
-export type Versao = 'a' | 'b';
-export const VERSOES: Versao[] = ['a', 'b'];
-export const NOMES: Record<Versao, string> = { a: 'Marcha de Ferro', b: 'Rito do Arame' };
 export type Musica = (sr: number, rnd?: Rnd) => [Float32Array, Float32Array];
 
 const TAU = Math.PI * 2;
@@ -258,7 +255,7 @@ const dur = (g: Grade) => g.passo * g.porCompasso * g.compassos;
 /** when step `s` of bar `c` falls */
 const quando = (g: Grade, c: number, s: number) => (c * g.porCompasso + s) * g.passo;
 
-// ---- A: Marcha de Ferro — D minor, 100 bpm, 8 bars of 4/4 in sixteenths (Dm Dm B♭ B♭ Gm Gm A A) ----
+// ---- Marcha de Ferro — D minor, 100 bpm, 8 bars of 4/4 in sixteenths (Dm Dm B♭ B♭ Gm Gm A A) ----
 const GA: Grade = { passo: 0.15, porCompasso: 16, compassos: 8 };
 const ACA = [
   { g: 38, pad: [50, 57, 62, 65], coro: [62, 65, 69] }, { g: 38, pad: [50, 57, 62, 65], coro: [62, 65, 69] },
@@ -337,107 +334,17 @@ function arranjoA(x: Mix, b: number) {
   subida(x, q(6, 8), q(8, 0), 0.8);
 }
 
-// ---- B: Rito do Arame — E phrygian, 6/8 at 83 dotted-quarter beats, 12 bars in eighths (Em Em F F Em Em Dm Dm C C B B) ----
-const GB: Grade = { passo: 0.24, porCompasso: 6, compassos: 12 };
-const ACB = ([
-  [40, [52, 59, 64, 67], [64, 67, 71]], [40, [52, 59, 64, 67], [64, 67, 71]], [41, [53, 60, 65, 69], [65, 69, 72]], [41, [53, 60, 65, 69], [65, 69, 72]],
-  [40, [52, 59, 64, 67], [64, 67, 71]], [40, [52, 59, 64, 67], [64, 67, 71]], [38, [50, 57, 62, 65], [62, 65, 69]], [38, [50, 57, 62, 65], [62, 65, 69]],
-  [36, [48, 55, 64, 67], [60, 64, 67]], [36, [48, 55, 64, 67], [60, 64, 67]], [35, [47, 54, 63, 66], [63, 66, 71]], [35, [47, 54, 63, 66], [63, 66, 71]],
-] as [number, number[], number[]][]).map(([g, pad, coro]) => ({ g, pad, coro }));
-/** [bar, eighth, eighths, note] */
-const TEMA_B: [number, number, number, number][] = [
-  [0, 0, 3, 76], [0, 3, 2, 77], [0, 5, 1, 76], [1, 0, 6, 71], [2, 0, 3, 72], [2, 3, 3, 69], [3, 0, 3, 77], [3, 3, 2, 76], [3, 5, 1, 77],
-  [4, 0, 3, 79], [4, 3, 3, 77], [5, 0, 6, 76], [6, 0, 3, 74], [6, 3, 3, 77], [7, 0, 4, 81], [7, 4, 2, 79],
-  [8, 0, 3, 79], [8, 3, 3, 76], [9, 0, 6, 72], [10, 0, 3, 75], [10, 3, 3, 78], [11, 0, 6, 71],
-];
-function arranjoB(x: Mix, b: number) {
-  const g = GB, q = (c: number, s: number) => quando(g, c, s), bar = g.passo * 6, C = g.compassos;
-  // far: a low chant and the strings under it, a deep drum like a slow heart, wire bowed and steel struck far off
-  for (let c = 0; c < C; c += 2) {
-    toca(x, q(c, 0), bar * 2 - 0.15, [ACB[c].g - 12, ACB[c].g - 5], 0.4 + 0.15 * b, CORDAS_GRAVES);
-    taiko(x, x.solto(q(c, 0)), b === 0 ? 0.3 : 0.6, 0.75); taiko(x, x.solto(q(c, 3)), b === 0 ? 0.16 : 0.4, 0.75);
-  }
-  for (let c = 0; c < C; c += 4) toca(x, q(c, 0) + 0.2, bar * 4 - 0.4, [40, 47], 0.4 + 0.2 * b, CORO_O, 0.15);
-  arranhao(x, q(0, 2), 3.4, 0.45 + 0.1 * b, 1700); arranhao(x, q(6, 2), 3.4, 0.4 + 0.1 * b, 2100);
-  bigorna(x, q(3, 3), 0.25, 360, -0.7); bigorna(x, q(9, 3), 0.25, 340, 0.7);
-  if (b < 1) return;
-  // near: low strings struck in the rite's rhythm, with the half step above the root on the last eighth; brass swelling
-  for (let c = 0; c < C; c++) {
-    const r = ACB[c].g + 12;
-    [0, 2, 3, 5].forEach((e) => toca(x, x.solto(q(c, e), 4), 0.12, [e === 5 ? r + 1 : r], e === 0 || e === 3 ? 0.95 : 0.6, CELLO_STAC, -0.3));
-    taiko(x, x.solto(q(c, 2)), 0.35, 1.2, 0.4); taiko(x, x.solto(q(c, 5)), 0.4, 1.3, -0.4);
-  }
-  for (let c = 0; c < C; c += 2) toca(x, q(c, 0) + 0.1, bar * 2 - 0.3, [ACB[c].g, ACB[c].g + 7], 0.55, TROMPAS, 0.2);
-  if (b < 2) return;
-  // very near: muted guitars on every eighth, the kick on the beats, chant and strings on the chords, violins rubbing a half step
-  for (let c = 0; c < C; c++) {
-    const r = ACB[c].g;
-    for (let e = 0; e < 6; e++) {
-      const t = x.solto(q(c, e), 3), acc = e === 0 || e === 3;
-      if (b === 2) toca(x, t, acc ? 0.2 : 0.12, [r, r + 7], acc ? 1 : 0.65, acc ? GUITARRA : ABAFADA);
-      if (b === 2 && (acc || (c % 2 === 1 && e === 5))) bumbo(x, t, 0.9);
-    }
-    toca(x, q(c, 0), bar - 0.05, ACB[c].pad, 0.55, CORDAS);
-  }
-  for (let c = 0; c < C; c += 2) toca(x, q(c, 0) + 0.1, bar * 2 - 0.3, ACB[c].coro, 0.8, CORO_A);
-  for (let c = 0; c < C; c += 4) toca(x, q(c, 0), bar * 4, [76, 77], 0.55 + 0.05 * c / 4, TREMOLO, 0.3);
-  for (let c = 1; c < C; c += 2) bigorna(x, q(c, 3), 0.65, 400, c % 4 === 1 ? -0.5 : 0.5);
-  if (b === 2) { subida(x, q(10, 0), q(12, 0), 0.6); return; }
-  // the chase: the guitars gallop the triplets open, kick on every eighth, the theme on the brass over a full choir
-  for (let c = 0; c < C; c++) {
-    const r = ACB[c].g;
-    for (let e = 0; e < 6; e++) {
-      const t = x.solto(q(c, e), 3), acc = e === 0 || e === 3;
-      toca(x, t, acc ? 0.22 : 0.14, acc ? [r, r + 7, r + 12] : [r, r + 7], acc ? 1.1 : 0.75, acc ? GUITARRA : ABAFADA);
-      toca(x, t, 0.18, [r - 12], 0.85, BAIXO);
-      bumbo(x, t, acc ? 1 : 0.7);
-      toca(x, t, 0.12, [ACB[c].coro[[0, 1, 2, 2, 1, 0][e]] + 12], acc ? 0.9 : 0.65, SPICCATO, -0.35);
-    }
-    caixa(x, x.solto(q(c, 3)), 1);
-    chimbal(x, q(c, 0), 0.9); chimbal(x, q(c, 3), 0.9);
-    timpano(x, q(c, 0), r - 12, 0.8);
-    taiko(x, q(c, 0), 0.9, 0.9, -0.4); taiko(x, q(c, 3), 0.8, 1.05, 0.4);
-    bigorna(x, q(c, 4), 0.75, 430, c % 2 ? 0.6 : -0.6);
-    if (c % 2 === 0) prato(x, q(c, 0), c % 4 === 0 ? 1 : 0.7);
-  }
-  for (const [c, e, n, m] of TEMA_B) {
-    toca(x, q(c, e) + 0.01, n * g.passo - 0.04, [m, m - 12], 0.9, METAIS, -0.15);
-    toca(x, q(c, e) + 0.02, n * g.passo - 0.04, [m - 24], 0.7, TROMPAS, 0.15);
-  }
-  for (let c = 0; c < C; c += 2) toca(x, q(c, 0) + 0.05, bar * 2 - 0.2, [...ACB[c].coro, ACB[c].coro[0] + 12], 0.95, CORO_A);
-  toca(x, q(0, 0), bar * 1.5, [28, 40, 47], 1, BRAAM); toca(x, q(6, 0), bar * 1.5, [26, 38, 45], 0.9, BRAAM);
-  for (let e = 0; e < 6; e++) taiko(x, q(11, e), 0.6 + e * 0.07, e % 2 ? 1.2 : 0.95, e % 2 ? 0.5 : -0.5);
-  subida(x, q(10, 3), q(12, 0), 0.8);
-}
-
-const ARRANJOS: Record<Versao, { grade: Grade; arranjo: (x: Mix, b: number) => void; ganho: number }> = {
-  a: { grade: GA, arranjo: arranjoA, ganho: 0.3 },
-  b: { grade: GB, arranjo: arranjoB, ganho: 0.3 },
-};
-/** Seconds in one loop of a version (all four sections are this long). */
-export const duracao = (v: Versao) => dur(ARRANJOS[v].grade);
-/** Section `band` (0 far … 3 chase) of version `v`. */
-export function zelMusica(v: Versao, band: number): Musica {
+/** Seconds in one loop (all four sections are this long). */
+export const DURACAO = dur(GA);
+/** Section `band` (0 far … 3 chase). */
+export function zelMusica(band: number): Musica {
   return (sr, rnd = Math.random) => {
-    const A = ARRANJOS[v], x = new Mix(sr, Math.round(dur(A.grade) * sr), rnd);
-    A.arranjo(x, clamp(Math.round(band), 0, 3));
+    const x = new Mix(sr, Math.round(DURACAO * sr), rnd);
+    arranjoA(x, clamp(Math.round(band), 0, 3));
     hall(x, 2.6);
-    return mestre(x, A.ganho);
+    return mestre(x, 0.3);
   };
 }
-/** The built loops by name, as audio.ts asks for them: `zelA0` … `zelB3`. */
-export const MUSICAS: Record<string, Musica> = Object.fromEntries(VERSOES.flatMap((v) => [0, 1, 2, 3].map((b) => [`zel${v.toUpperCase()}${b}`, zelMusica(v, b)])));
-/** The name audio.terror plays a version under (`own`): the section is added to it. */
-export const musicaNome = (v: Versao) => `zel${v.toUpperCase()}`;
-
-let escolhida: Versao | null = null;
-/** Which version plays: the menu's choice this visit, else ?musica=a|b, else the choice kept from before, else A. */
-export function musicaEscolhida(): Versao {
-  if (escolhida) return escolhida;
-  try {
-    const p = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('musica');
-    const v = (p ?? localStorage.getItem('carniceiro.zelMusica') ?? 'a').toLowerCase();
-    return VERSOES.includes(v as Versao) ? (v as Versao) : 'a';
-  } catch { return 'a'; }
-}
-export function escolherMusica(v: Versao) { escolhida = v; try { localStorage.setItem('carniceiro.zelMusica', v); } catch { /* sem armazenamento: vale só agora */ } }
+/** The name audio.terror plays it under (`own`; the section is added to it), and the built loops by name: `zelMusica0` … `zelMusica3`. */
+export const MUSICA = 'zelMusica';
+export const MUSICAS: Record<string, Musica> = Object.fromEntries([0, 1, 2, 3].map((b) => [MUSICA + b, zelMusica(b)]));
