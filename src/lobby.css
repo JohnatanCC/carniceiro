@@ -68,3 +68,5 @@
 .mh-result { list-style: none; margin: 10px auto; padding: 0; min-width: 260px; font-size: 15px; letter-spacing: 0.14em; text-transform: uppercase; }
 .mh-result li { display: flex; justify-content: space-between; gap: 30px; padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
 .mh-result b.fugiu { color: #9fcf86; } .mh-result b.caiu { color: #d0453a; } .mh-result b.saiu { color: #8a8476; }
+/* inside a locker: the dark slats of its door, a narrow view between them */
+.mh-slats { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 35%, rgba(0, 0, 0, 0.85) 80%), repeating-linear-gradient(to bottom, rgba(4, 4, 5, 0.94) 0 7.5vh, transparent 7.5vh 10vh); }

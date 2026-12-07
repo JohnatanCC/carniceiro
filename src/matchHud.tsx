@@ -79,6 +79,7 @@ export function SonhadorHud({ session, skill }: { session: Session; skill: { cur
   const a = s.action, sk = skill.current, alive = s.life === 'vivo';
   return (
     <div className="hud">
+      {alive && s.hide && <div className="mh-slats" />}
       <div className="cross" />
       <Team rows={teamRows(v.players, session.roster)} full me={session.myId} />
       <Top doors={v.world.doors} />

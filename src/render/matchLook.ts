@@ -1,6 +1,7 @@
 import type { SnapPlayer, WorldState } from '../sim/match';
 import type { MState } from '../sim/monster';
-import { SCRATCH_LIFE } from '../sim/mrules';
+import { SCRATCH_LIFE, AIM_CONE } from '../sim/mrules';
+import { H } from '../sim/map';
 
 /**
  * What the match draws, decided apart from three: who a fallen dreamer watches, which auras each side sees, the
@@ -37,8 +38,13 @@ export function aurasFor(view: { players: SnapPlayer[]; world: WorldState | null
   return out;
 }
 
-/** The Carniceiro's pose for a nightmare: stunned and breaking first, then the attack, then walking or running. */
+/** The Carniceiro's pose for a nightmare: gone in a locker or killing first, then stunned and breaking, then the attack, then walking or running. */
 export function pesAnim(pes: SnapPlayer['pes'] | undefined, moving: boolean, running: boolean): MState {
+  switch (pes?.power?.mode) {
+    case 'teleporte': case 'armario': case 'saindo': return 'inLocker';
+    case 'matando': return 'dropping';
+    case 'abrindo': return 'search';
+  }
   if (pes?.stun) return 'stunned';
   if (pes?.breaking) return 'breaking';
   switch (pes?.attack) {
@@ -52,3 +58,26 @@ export function pesAnim(pes: SnapPlayer['pes'] | undefined, moving: boolean, run
 
 /** A scratch mark's brightness `t` seconds after it was left: 1, fading to 0 over its life. */
 export const scratchAlpha = (t: number): number => Math.max(0, Math.min(1, 1 - t / SCRATCH_LIFE));
+
+type LockerAt = { id: number; level: number; cx: number; cz: number };
+type V3 = { x: number; y: number; z: number };
+/** The locker nearest the centre of the view (`dir` a unit vector), at most AIM_CONE off it, any floor, any distance; -1 none. */
+export function aimLocker(eye: V3, dir: V3, lockers: LockerAt[]): number {
+  let best = -1, ba = AIM_CONE;
+  for (const l of lockers) {
+    const vx = l.cx + 0.5 - eye.x, vy = l.level * H + 1 - eye.y, vz = l.cz + 0.5 - eye.z, d = Math.hypot(vx, vy, vz);
+    if (d < 0.3) continue;
+    const a = Math.acos(Math.max(-1, Math.min(1, (vx * dir.x + vy * dir.y + vz * dir.z) / d)));
+    if (a <= ba) { ba = a; best = l.id; }
+  }
+  return best;
+}
+export interface LockerMark { id: number; x: number; y: number; z: number; kind: 'livre' | 'trancado' | 'exposto'; aimed: boolean }
+/** The nightmare's locker view: every locker (on the floor of its cell), locked, holding an exposed dreamer, or free. */
+export function lockerMarks(lockers: LockerAt[], players: SnapPlayer[], world: WorldState | null, aim: number): LockerMark[] {
+  const exposed = new Set(players.filter((p) => p.son?.hide?.exposed).map((p) => p.son!.hide!.locker));
+  return lockers.map((l) => ({
+    id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5, aimed: l.id === aim,
+    kind: world?.lockers[l.id] === '1' ? 'trancado' : exposed.has(l.id) ? 'exposto' : 'livre',
+  }));
+}

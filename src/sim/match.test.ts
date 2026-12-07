@@ -571,6 +571,8 @@ describe('Match 2.2: o poder do pesadelo', () => {
     expect(mt.drainEvents().some((e) => e.type === 'lockerShake' && e.id === L.id)).toBe(true);
     expect(pw(mt).cooldown).toBe(0);
     expect(mt.lockerHolder(L.id)).toBe('pesadelo');
+    drive(mt, 'g2', {}, 60);
+    expect(pw(mt).t).toBeGreaterThanOrEqual(1 - 1e-9);
   });
   it('Space gets out: the recharge and the 6 quiet seconds start; no teleport while recharging', () => {
     const mt = quiet(), [A, B] = freeLockers(mt);

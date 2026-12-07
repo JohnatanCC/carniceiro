@@ -303,6 +303,7 @@ export class Match {
         if (end(TELEPORT_TIME)) this.arrive(p);
         return true;
       case 'armario':
+        w.t += SIM_DT;
         if (i.aim >= 0 && i.aim !== w.locker && i.firePressed) this.teleport(p, i.aim);
         else if (i.skillPressed) {
           w.mode = 'saindo'; w.t = 0;

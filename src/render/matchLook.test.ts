@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { spectateTarget, aurasFor, pesAnim, scratchAlpha } from './matchLook';
+import { spectateTarget, aurasFor, pesAnim, scratchAlpha, aimLocker, lockerMarks } from './matchLook';
 import type { SnapPlayer, WorldState } from '../sim/match';
 import { SCRATCH_LIFE } from '../sim/mrules';
 
@@ -78,5 +78,35 @@ describe('scratchAlpha', () => {
     expect(scratchAlpha(SCRATCH_LIFE / 2)).toBeCloseTo(0.5);
     expect(scratchAlpha(SCRATCH_LIFE)).toBe(0);
     expect(scratchAlpha(SCRATCH_LIFE + 3)).toBe(0);
+  });
+});
+
+describe('the locker view', () => {
+  const L = (id: number, cx: number, cz: number, level = 0) => ({ id, level, cx, cz, dx: 0, dz: 1 });
+  const lockers = [L(0, 10, 0), L(1, 0, -10), L(2, 0, -20, 1)];
+  const eye = { x: 0.5, y: 1.6, z: 0.5 };
+  it('aims at the locker nearest the centre of the view, within ~8 degrees, any floor and distance', () => {
+    expect(aimLocker(eye, { x: 0, y: 0, z: -1 }, lockers)).toBe(1);
+    expect(aimLocker(eye, { x: 1, y: 0, z: 0 }, lockers)).toBe(0);
+    const up = Math.atan2(3 - 0.6, 20); // the one upstairs, further along
+    expect(aimLocker(eye, { x: 0, y: Math.sin(up), z: -Math.cos(up) }, lockers)).toBe(2);
+    expect(aimLocker(eye, { x: Math.sin(0.3), y: 0, z: -Math.cos(0.3) }, lockers)).toBe(-1);
+  });
+  it('each locker marked free, locked or exposed, and the aimed one', () => {
+    const p = son('a', 'vivo', { hide: { mode: 'dentro', locker: 1, exposed: true } });
+    const q = son('b', 'vivo', { hide: { mode: 'dentro', locker: 0, exposed: false } });
+    const m = lockerMarks(lockers, [p, q], world({ lockers: '002' }), 0);
+    expect(m.map((x) => x.kind)).toEqual(['livre', 'exposto', 'livre']);
+    expect(m.map((x) => x.aimed)).toEqual([true, false, false]);
+    expect(lockerMarks(lockers, [], world({ lockers: '100' }), -1)[0].kind).toBe('trancado');
+    expect(m[1]).toMatchObject({ x: 0.5, z: -9.5, y: 0 });
+  });
+});
+describe('pesAnim with the power', () => {
+  const P = (mode: 'teleporte' | 'armario' | 'saindo' | 'matando' | 'abrindo') => ({ attack: 'pronto' as const, stun: 0, breaking: false, power: { ...FREE, mode } });
+  it('gone in the locker while teleporting, waiting or getting out; the blows in the capture', () => {
+    for (const m of ['teleporte', 'armario', 'saindo'] as const) expect(pesAnim(P(m), false, false)).toBe('inLocker');
+    expect(pesAnim(P('matando'), false, false)).toBe('dropping');
+    expect(pesAnim(P('abrindo'), false, false)).toBe('search');
   });
 });

@@ -3,7 +3,7 @@ import type { GameMap } from '../sim/map';
 import type { SnapPlayer, WorldState } from '../sim/match';
 import { ALERT_TIME } from '../sim/mrules';
 import { scratchList } from '../sim/match';
-import { aurasFor, scratchAlpha } from './matchLook';
+import { aurasFor, scratchAlpha, type LockerMark } from './matchLook';
 import { standInColor, standInGeometry, STAND_IN_H } from './stand-in';
 
 const MAX_SCRATCH = 256, SPIKES_X = 5, SPIKES_Y = 6;
@@ -37,6 +37,10 @@ export class MatchMarks {
   private corpseMats = new Map<string, THREE.MeshLambertMaterial>();
   private auraMat = { yellow: this.seeThrough(0xffd23a), red: this.seeThrough(0xff2a1a) };
   private alertMat = this.seeThrough(0xff1a10);
+  private boxGeo = new THREE.BoxGeometry(0.9, 1.9, 0.9).translate(0, 0.95, 0);
+  private lockerMat = { livre: this.seeThrough(0xffd23a, 0.28), aimed: this.seeThrough(0xfff4b0, 0.62), exposto: this.seeThrough(0xff2a1a, 0.5), trancado: this.seeThrough(0x8a8a8a, 0.22), ghost: this.seeThrough(0xfff0e8, 0.7) };
+  private lockerBoxes: THREE.Mesh[] = [];
+  private ghosts: THREE.Mesh[] = [];
   private scratchMat = new THREE.MeshBasicMaterial({ map: this.scratchTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -2 });
   private spikeMat = new THREE.MeshLambertMaterial({ color: 0x5a0d08, emissive: 0x2a0402 });
   private corpses = new Map<string, THREE.Mesh>();
@@ -67,8 +71,8 @@ export class MatchMarks {
     this.spikes.visible = false;
     this.group.add(this.scratches, this.spikes);
   }
-  private seeThrough(color: number) {
-    return new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false, fog: false });
+  private seeThrough(color: number, opacity = 0.45) {
+    return new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false, fog: false });
   }
 
   update(view: { players: SnapPlayer[]; world: WorldState | null; meState: SnapPlayer | null }, mySide: 'sonhador' | 'pesadelo', time: number) {
@@ -130,7 +134,22 @@ export class MatchMarks {
     this.spikes.visible = !!w?.doors.spikes;
   }
 
+  /** The nightmare's locker view (null: closed): every locker through the walls; an exposed one red, with a pale figure inside. */
+  lockers(marks: LockerMark[] | null, time: number) {
+    const list = marks ?? [], exposed = list.filter((m) => m.kind === 'exposto');
+    while (this.lockerBoxes.length < list.length) { const m = new THREE.Mesh(this.boxGeo, this.lockerMat.livre); m.renderOrder = 7; this.group.add(m); this.lockerBoxes.push(m); }
+    while (this.ghosts.length < exposed.length) { const m = new THREE.Mesh(this.geo, this.lockerMat.ghost); m.renderOrder = 8; m.scale.setScalar(0.85); this.group.add(m); this.ghosts.push(m); }
+    this.lockerBoxes.forEach((b, i) => {
+      const m = list[i]; b.visible = !!m; if (!m) return;
+      b.material = m.aimed ? this.lockerMat.aimed : this.lockerMat[m.kind];
+      b.position.set(m.x, m.y, m.z); b.scale.setScalar(m.aimed ? 1.08 : 1);
+    });
+    this.ghosts.forEach((g, i) => { const m = exposed[i]; g.visible = !!m; if (m) g.position.set(m.x, m.y + 0.1, m.z); });
+    this.lockerMat.exposto.opacity = 0.4 + 0.2 * Math.sin(time * 5);
+  }
+
   dispose() {
+    [this.boxGeo, ...Object.values(this.lockerMat)].forEach((x) => x.dispose());
     [this.geo, this.keyGeo, this.ringGeo, this.beamGeo, this.quad, this.spikeGeo].forEach((g) => g.dispose());
     [this.auraMat.yellow, this.auraMat.red, this.alertMat, this.scratchMat, this.spikeMat, ...this.corpseMats.values()].forEach((m) => m.dispose());
     this.scratchTex.dispose(); this.scratches.dispose(); this.spikes.dispose();
