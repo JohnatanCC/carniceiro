@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { makeTextures } from './textures';
+import { wallBands } from './wallBands';
+import { wallFinish, DEFAULT_WALL } from '../sim/finishes';
 import { MonsterView, type MonsterLike } from './carniceiro';
 import { lockerBodyGeo, lockerDoorGeo } from './objects/models';
 import { Flicker } from './flicker';
@@ -31,21 +33,26 @@ function Corridor({ ps2, music }: { ps2: boolean; music?: MenuMusic }) {
 
   useEffect(() => {
     const geos: THREE.BufferGeometry[] = [], mats: THREE.Material[] = [], texs: THREE.Texture[] = [];
-    const rep = (t: THREE.Texture, x: number, y: number) => { const c = t.clone(); c.wrapS = c.wrapT = THREE.RepeatWrapping; c.repeat.set(x, y); c.needsUpdate = true; texs.push(c); return c; };
+    const rep = (t: THREE.Texture, x: number, y: number, oy = 0) => { const c = t.clone(); c.wrapS = c.wrapT = THREE.RepeatWrapping; c.repeat.set(x, y); c.offset.y = oy; c.needsUpdate = true; texs.push(c); return c; };
     const lam = (o: THREE.MeshLambertMaterialParameters) => { const m = new THREE.MeshLambertMaterial(o); mats.push(m); return m; };
     const g = new THREE.Group();
     scene.background = new THREE.Color(FOG); scene.fog = new THREE.FogExp2(FOG, 0.06);
 
-    // shell of the corridor: 4.2 m wide, 3 m high, from just behind the camera to the far wall
+    // shell of the corridor: 4.2 m wide, 3 m high, from just behind the camera to the far wall; 2 m per texture tile,
+    // walls in the school's green half wall (dado up to 1.2 m, plaster above), as in the game
     const plane = (w: number, h: number) => { const p = new THREE.PlaneGeometry(w, h); geos.push(p); return p; };
     const zc = (2 + END_Z - 0.6) / 2, zl = 2 - (END_Z - 0.6);
-    const floor = new THREE.Mesh(plane(2 * HW, zl), lam({ map: rep(tex.floor, 2 * HW, zl) })); floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, zc);
+    const floor = new THREE.Mesh(plane(2 * HW, zl), lam({ map: rep(tex.floor, HW, zl / 2) })); floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, zc);
     const ceil = new THREE.Mesh(plane(2 * HW, zl), lam({ map: rep(tex.ceil, HW, zl / 2) })); ceil.rotation.x = Math.PI / 2; ceil.position.set(0, 3, zc);
-    const wallMat = lam({ map: rep(tex.wall, zl / 3, 1) });
-    const wl = new THREE.Mesh(plane(zl, 3), wallMat); wl.rotation.y = Math.PI / 2; wl.position.set(-HW, 1.5, zc);
-    const wr = new THREE.Mesh(plane(zl, 3), wallMat); wr.rotation.y = -Math.PI / 2; wr.position.set(HW, 1.5, zc);
-    const back = new THREE.Mesh(plane(2 * HW, 3), lam({ map: rep(tex.wall, 1.4, 1) })); back.position.set(0, 1.5, END_Z - 0.6);
-    g.add(floor, ceil, wl, wr, back);
+    for (const b of wallBands(wallFinish(DEFAULT_WALL), 3)) {
+      const h = b.y1 - b.y0, y = (b.y0 + b.y1) / 2;
+      const side = lam({ map: rep(tex[b.map], zl / 2, h / 2, b.y0 / 2), color: b.tint }), end = lam({ map: rep(tex[b.map], HW, h / 2, b.y0 / 2), color: b.tint });
+      const wl = new THREE.Mesh(plane(zl, h), side); wl.rotation.y = Math.PI / 2; wl.position.set(-HW, y, zc);
+      const wr = new THREE.Mesh(plane(zl, h), side); wr.rotation.y = -Math.PI / 2; wr.position.set(HW, y, zc);
+      const back = new THREE.Mesh(plane(2 * HW, h), end); back.position.set(0, y, END_Z - 0.6);
+      g.add(wl, wr, back);
+    }
+    g.add(floor, ceil);
 
     // lockers along the left wall only, a few doors left ajar; classroom doors on the right
     const body = lockerBodyGeo(), doorGeo = lockerDoorGeo(); geos.push(body, doorGeo);

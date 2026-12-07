@@ -1,4 +1,7 @@
-import { W, idx, type Ramp, type ZoneKind } from '../sim/map';
+import { W, idx, isOpen, type Ramp, type ZoneKind, type GameMap } from '../sim/map';
+import { decalById } from '../render/textureSet';
+import { seedOf, type Wear, type DecalDef, type Face } from '../sim/visual';
+import { fitDecal, spotKeys } from '../sim/decals';
 import { parseLayout, type LayoutDef, type ZoneDef } from '../sim/layout';
 import { ESCOLA } from '../sim/layoutData';
 
@@ -9,7 +12,9 @@ import { ESCOLA } from '../sim/layoutData';
  */
 export interface RegionMeta { level: number; x: number; z: number; name: string; kind: ZoneKind; type: string }
 export interface EditMap {
-  v: 1; name: string;
+  v: 2; name: string;
+  /** the look (sim/visual.ts): seed of texture variations and automatic wear, how much wear, decals placed by hand */
+  visualSeed: number; wear: Wear; decals: DecalDef[];
   /** lot side in cells (cells outside stay solid ground) and number of floors */
   size: number; floors: 1 | 2;
   grid: [string[], string[]];
@@ -36,7 +41,8 @@ const row = (ch: string) => ch.repeat(W);
 
 export function blankMap(name: string, size: number, floors: 1 | 2): EditMap {
   return {
-    v: 1, name, size: Math.min(W, size), floors,
+    v: 2, name, size: Math.min(W, size), floors,
+    visualSeed: 1 + Math.floor(Math.random() * 2147483646), wear: 'pouco', decals: [],
     grid: [Array.from({ length: W }, () => row('#')), Array.from({ length: W }, () => row('#'))],
     paint: [Array.from({ length: W }, () => row(' ')), Array.from({ length: W }, () => row(' '))],
     ramps: [], regions: [], lampPower: {}, spawn: null, monster: null, exit: null,
@@ -238,6 +244,75 @@ export function setRegionMeta(m: EditMap, r: Region, patch: Partial<Pick<RegionM
   return { ...m, regions: [...others, next] };
 }
 
+// ── wear decals ──
+// a decal fits by the game's own rules (sim/decals.ts), so the editor reads the map as the game will
+const games = new WeakMap<EditMap, GameMap>();
+const gameOf = (m: EditMap) => { let g = games.get(m); if (!g) { g = parseLayout(toLayout(m), []); games.set(m, g); } return g; };
+const spotsOf = (g: GameMap, d: DecalDef) => { const fit = fitDecal(g, d); return fit ? spotKeys(g, d, fit.cells) : [`${d.level}:x:${idx(d.x, d.z)}`]; };
+/** Sticks a decal on the map, in place of any it covers; the map stays as it is when the decal does not fit there. */
+export function placeDecal(m: EditMap, d: DecalDef): EditMap {
+  const g = gameOf(m), fit = fitDecal(g, d);
+  if (!fit) return m;
+  const mine = new Set(spotKeys(g, d, fit.cells));
+  return { ...m, decals: [...m.decals.filter((o) => !spotsOf(g, o).some((k) => mine.has(k))), { ...d }] };
+}
+/** Index of the hand-placed decal over cell (x, z) of a level (on its floor, ceiling or walls), or -1. */
+export function decalAt(m: EditMap, level: number, x: number, z: number, face?: Face): number {
+  const g = gameOf(m), at = idx(x, z);
+  for (let k = m.decals.length - 1; k >= 0; k--) {
+    const d = m.decals[k];
+    if (d.level !== level || (face && d.face !== face)) continue;
+    const cells = fitDecal(g, d)?.cells ?? [idx(d.x, d.z)];
+    if (cells.includes(at)) return k;
+  }
+  return -1;
+}
+/** Index of the decal at the same place (level, cell, face) as `d`, or -1: a selection that survives undo and reordering. */
+export const decalIndex = (m: EditMap, d: Pick<DecalDef, 'level' | 'x' | 'z' | 'face'>): number =>
+  m.decals.findIndex((o) => o.level === d.level && o.x === d.x && o.z === d.z && o.face === d.face);
+export function eraseDecal(m: EditMap, level: number, x: number, z: number, face?: Face): EditMap {
+  const k = decalAt(m, level, x, z, face);
+  return k < 0 ? m : { ...m, decals: m.decals.filter((_, i) => i !== k) };
+}
+export const setWear = (m: EditMap, wear: Wear): EditMap => (m.wear === wear ? m : { ...m, wear });
+/** Floor cell → the face of its wall on that side: a wall north of the floor cell is its 'n' face. */
+const SIDES: { dx: number; dz: number; face: Exclude<Face, 'chao' | 'teto'> }[] = [{ dx: 0, dz: -1, face: 'n' }, { dx: 0, dz: 1, face: 's' }, { dx: 1, dz: 0, face: 'l' }, { dx: -1, dz: 0, face: 'o' }];
+/**
+ * Where a click puts a decal: (fx, fz) is the pointer inside cell (x, z). A wall cell takes it on its face toward the
+ * nearest floor cell; on a floor cell a wall decal goes to the wall nearer than 0.35 m, a floor or ceiling one right there.
+ * A wide decal slides back along the wall (or the floor) until it fits; null when there is nowhere to stick it.
+ */
+export function aimDecal(m: EditMap, level: number, x: number, z: number, fx: number, fz: number, id: string): DecalDef | null {
+  const t = decalById(id), g = gameOf(m);
+  if (!t) return null;
+  const open = (cx: number, cz: number) => isOpen(g, level, cx, cz);
+  const base = { level, id, rot: 0 as const, flip: false, scale: 1 };
+  const tryAll = (list: DecalDef[]) => list.find((d) => fitDecal(g, d)) ?? null;
+  const wc = Math.max(1, Math.ceil(t.w / 32 - 0.01)), hc = Math.max(1, Math.ceil(t.h / 32 - 0.01));
+  if (t.where === 'chao' || t.where === 'teto') {
+    if (!open(x, z)) return null;
+    const out: DecalDef[] = [];
+    for (let oz = 0; oz < hc; oz++) for (let ox = 0; ox < wc; ox++) out.push({ ...base, x: x - ox, z: z - oz, face: t.where });
+    return tryAll(out);
+  }
+  let fx0 = x, fz0 = z, side: (typeof SIDES)[number] | undefined;
+  if (cell(m, level, x, z) === '#') {
+    // the floor cell next to the wall that is nearest to the pointer
+    const px = x + fx, pz = z + fz;
+    const near = SIDES.map((s) => ({ s, cx: x - s.dx, cz: z - s.dz })).filter((c) => open(c.cx, c.cz))
+      .sort((a, b) => Math.hypot(a.cx + 0.5 - px, a.cz + 0.5 - pz) - Math.hypot(b.cx + 0.5 - px, b.cz + 0.5 - pz))[0];
+    if (!near) return null;
+    side = near.s; fx0 = near.cx; fz0 = near.cz;
+  } else {
+    if (!open(x, z)) return null;
+    const edge: Record<string, number> = { n: fz, s: 1 - fz, l: 1 - fx, o: fx };
+    side = SIDES.filter((s) => edge[s.face] < 0.35 && !open(x + s.dx, z + s.dz)).sort((a, b) => edge[a.face] - edge[b.face])[0];
+    if (!side) return null;
+  }
+  const ax = side.dx === 0 ? 1 : 0, az = 1 - ax;
+  return tryAll(Array.from({ length: wc }, (_, k) => ({ ...base, x: fx0 - ax * k, z: fz0 - az * k, face: side!.face })));
+}
+
 // ── to the game ──
 export function toLayout(m: EditMap): LayoutDef {
   const levels = m.floors === 2 ? [0, 1] : [0];
@@ -247,6 +322,7 @@ export function toLayout(m: EditMap): LayoutDef {
   return {
     floors: [m.grid[0], m.floors === 2 ? m.grid[1] : Array.from({ length: W }, () => row('#'))],
     paint: [m.paint[0], m.paint[1]],
+    visualSeed: m.visualSeed, wear: m.wear, decals: m.decals.map((d) => ({ ...d })),
     zones, ramps: m.ramps.map((r) => ({ ...r })), marks: {}, lampPower: { ...m.lampPower },
     spawn: { x: sp.x + 0.5, z: sp.z + 0.5, yaw: sp.yaw },
     monsterSpawn: { level: mo.level, x: mo.x + 0.5, z: mo.z + 0.5 },
@@ -327,4 +403,11 @@ export function fromMiddle([x, z]: Cell, size: number): string {
   if (Math.abs(dz) >= 1) p.push(`${Math.floor(Math.abs(dz))} m ${dz < 0 ? 'ao norte' : 'ao sul'}`);
   if (Math.abs(dx) >= 1) p.push(`${Math.floor(Math.abs(dx))} m ${dx < 0 ? 'a oeste' : 'a leste'}`);
   return p.length ? p.join(', ') + ' do meio' : 'no meio';
+}
+
+/** A saved map in any older format, brought up to the current one (v1 had no look: seed from its id, a little wear). */
+export function migrate(raw: unknown, id = ''): EditMap {
+  const m = raw as Omit<EditMap, 'v' | 'visualSeed' | 'wear' | 'decals'> & { v: number } & Partial<EditMap>;
+  if (m.v === 2) return m as EditMap;
+  return { ...m, v: 2, visualSeed: seedOf(id || m.name || 'mapa'), wear: 'pouco', decals: [] } as EditMap;
 }

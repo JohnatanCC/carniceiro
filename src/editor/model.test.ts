@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { fromMiddle,
+import { fromMiddle, decalIndex, aimDecal, placeDecal, eraseDecal, decalAt, setWear,
   blankMap, fromSchool, cell, drawWall, drawRoom, eraseWalls, paintWalls, paintFloor, fillRegion, removeFloor,
   place, erase, setSpawn, setExit, setMonster, detectRegions, setRegionMeta, toLayout, validate, rectCells, lineCells, History,
 } from './model';
 import { buildMap, idx, W } from '../sim/map';
 import { Game, noInput } from '../sim/game';
+import type { DecalDef } from '../sim/visual';
 
 /** A small playable map: a room with 3 drawers and a locker, a door to a corridor, spawn, exit and the Carniceiro. */
 const playable = () => {
@@ -179,5 +180,62 @@ describe('fromMiddle', () => {
     expect(fromMiddle([31, 32], 64)).toBe('no meio');
     expect(fromMiddle([37, 28], 64)).toBe('3 m ao norte, 5 m a leste do meio');
     expect(fromMiddle([10, 40], 64)).toBe('8 m ao sul, 21 m a oeste do meio');
+  });
+});
+
+describe('adesivos de desgaste', () => {
+  // sala com interior 3..11 × 3..8: a parede norte fica em z = 2
+  const room = () => drawRoom(blankMap('Teste', 32, 1), 0, [2, 2], [12, 9]);
+  const D = (o: Partial<DecalDef>): DecalDef => ({ level: 0, x: 4, z: 3, face: 'n', id: 'racha_p', rot: 0, flip: false, scale: 1, ...o });
+  it('cola numa parede que tem chão na frente', () => {
+    expect(placeDecal(room(), D({})).decals).toEqual([D({})]);
+  });
+  it('não cola onde não cabe', () => {
+    const m = room();
+    expect(placeDecal(m, D({ z: 5 }))).toBe(m);
+    expect(placeDecal(m, D({ face: 'chao' }))).toBe(m);
+  });
+  it('colar em cima de outro substitui o anterior', () => {
+    let m = placeDecal(room(), D({ x: 5, z: 5, face: 'chao', id: 'mancha_1' }));
+    m = placeDecal(m, D({ x: 5, z: 5, face: 'chao', id: 'mancha_3' }));
+    expect(m.decals.map((d) => d.id)).toEqual(['mancha_3']);
+  });
+  it('acha e apaga pelo ponto', () => {
+    let m = placeDecal(room(), D({ x: 4, z: 3, face: 'n', id: 'racha_m' }));
+    m = placeDecal(m, D({ x: 6, z: 6, face: 'chao', id: 'mancha_1' }));
+    expect(decalAt(m, 0, 5, 3)).toBe(0);
+    expect(decalAt(m, 0, 6, 6)).toBe(1);
+    expect(decalAt(m, 0, 9, 9)).toBe(-1);
+    expect(eraseDecal(m, 0, 5, 3).decals.map((d) => d.id)).toEqual(['mancha_1']);
+    expect(eraseDecal(m, 0, 6, 6, 'n').decals).toHaveLength(2);
+  });
+  it('densidade do automático e o mapa levam tudo para o jogo', () => {
+    const m = setWear(placeDecal(room(), D({})), 'muito');
+    expect(m.wear).toBe('muito');
+    const l = toLayout(m);
+    expect(l.wear).toBe('muito'); expect(l.decals).toEqual([D({})]); expect(l.visualSeed).toBe(m.visualSeed);
+  });
+  it('a mira: parede clicada cola na face voltada para o chão mais perto do ponteiro', () => {
+    expect(aimDecal(room(), 0, 5, 2, 0.5, 0.9, 'racha_p')).toMatchObject({ x: 5, z: 3, face: 'n' });
+  });
+  it('a mira: no chão, um adesivo de parede vai para a parede a menos de 0,35 da borda', () => {
+    expect(aimDecal(room(), 0, 5, 3, 0.5, 0.1, 'racha_p')).toMatchObject({ x: 5, z: 3, face: 'n' });
+    expect(aimDecal(room(), 0, 3, 5, 0.2, 0.5, 'racha_p')).toMatchObject({ x: 3, z: 5, face: 'o' });
+    expect(aimDecal(room(), 0, 5, 5, 0.5, 0.5, 'racha_p')).toBeNull();
+  });
+  it('a mira: um adesivo largo recua para caber antes do canto', () => {
+    expect(aimDecal(room(), 0, 11, 3, 0.5, 0.1, 'racha_m')).toMatchObject({ x: 10, z: 3, face: 'n' });
+  });
+  it('a mira: mancha no chão, goteira no teto', () => {
+    expect(aimDecal(room(), 0, 6, 6, 0.5, 0.5, 'mancha_1')).toMatchObject({ x: 6, z: 6, face: 'chao', rot: 0, flip: false, scale: 1 });
+    expect(aimDecal(room(), 0, 6, 6, 0.5, 0.5, 'goteira')).toMatchObject({ x: 6, z: 6, face: 'teto' });
+    expect(aimDecal(room(), 0, 11, 8, 0.5, 0.5, 'mancha_2')).toMatchObject({ x: 10, z: 7, face: 'chao' });
+  });
+  it('a seleção segue o adesivo pelo lugar, não pela posição na lista (desfazer, trocar de andar)', () => {
+    const a = D({ x: 4, z: 3, face: 'n', id: 'racha_p' }), b = D({ x: 6, z: 6, face: 'chao', id: 'mancha_1' });
+    const m = placeDecal(placeDecal(room(), a), b), swapped = { ...m, decals: [m.decals[1], m.decals[0]] };
+    expect(decalIndex(m, a)).toBe(0); expect(decalIndex(swapped, a)).toBe(1);
+    expect(decalIndex(m, { ...a, level: 1 })).toBe(-1);
+    expect(decalIndex(eraseDecal(m, 0, 4, 3), a)).toBe(-1);
   });
 });

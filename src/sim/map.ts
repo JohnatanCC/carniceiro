@@ -1,4 +1,5 @@
 import { rng, Rng } from './rng';
+import type { MapVisual } from './visual';
 import { parseLayout, type LayoutDef } from './layout';
 import { ESCOLA } from './layoutData';
 
@@ -21,6 +22,8 @@ export interface GameMap {
   cells: Uint8Array[]; block: Uint8Array[]; glass: Uint8Array[]; zoneOf: Int16Array[];
   /** per-cell finish char code (0 = default), see finishes.ts */
   paint: Uint8Array[];
+  /** the look: visual seed, automatic wear, hand-placed decals (visual.ts) */
+  visual: MapVisual;
   /** ramp index + 1 per cell, 0 = no ramp */
   ramp: Uint8Array; ramps: Ramp[]; marks: Record<string, { x: number; y: number; z: number }>;
   /** every doorway cell (drawn with a lintel) */

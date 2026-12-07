@@ -5,9 +5,13 @@ import { WALL_FINISHES, FLOOR_FINISHES, wallFinish, floorFinish, type Finish } f
 import {
   type EditMap, type Cell, type Region, History, fromMiddle, cell, rectCells, lineCells, roomOutline, drawRoom, drawWall, eraseWalls, paintWalls,
   paintFloor, fillRegion, removeFloor, place, canPlace, erase, setSpawn, setExit, setMonster, exitFront, detectRegions, setRegionMeta,
-  validate, rampAt, rampCells, setLampPower, inLot, ROOM_TYPES, KIND_NAMES, type Problem,
+  validate, rampAt, rampCells, setLampPower, inLot, ROOM_TYPES, KIND_NAMES, type Problem, aimDecal, placeDecal, eraseDecal, decalAt, decalIndex, setWear,
 } from './model';
+import { DECALS, decalById, decalKey } from '../render/textureSet';
+import { TEXTURE_URLS } from '../render/textures';
+import type { DecalDef, Wear } from '../sim/visual';
 import { TABS, WALL_TOOLS, FLOOR_TOOLS, ITEMS, itemByCh, cellName, type TabId, type ToolId, type Item } from './catalog';
+import { Swatch } from './swatch';
 import { Icon, ItemArt } from './icons';
 import type { WallMode, Preview, PointerInfo, ViewMode } from './EditorView';
 import type { ZoneKind } from '../sim/map';
@@ -18,6 +22,9 @@ export interface Session { history: History; id: string | null; saved: EditMap |
 interface Props { session: Session; onSave(map: EditMap): void; onTest(map: EditMap): void; onExit(): void }
 
 const SPAWN_DIRS: [string, number][] = [['Norte', 0], ['Leste', -Math.PI / 2], ['Sul', Math.PI], ['Oeste', Math.PI / 2]];
+const WEARS: [string, Wear][] = [['Nenhum', 'nenhum'], ['Pouco', 'pouco'], ['Muito', 'muito']];
+const WHERE_NAMES: Record<string, string> = { topo: 'No alto da parede', meio: 'No meio da parede', rodape: 'Junto do rodapé', chao: 'No chão', teto: 'No teto' };
+const FACE_NAMES: Record<string, string> = { chao: 'chão', teto: 'teto', n: 'parede norte', s: 'parede sul', l: 'parede leste', o: 'parede oeste' };
 const FLOORISH_ITEMS = new Set(['k', 't', 'b', 's', 'a', 'v', 'n', 'B', 'z', 'p', 'i', 'L', 'c', 'C', '*', '+', 'y', 'q', 'f', 'x', 'h', 'e', 'g', 'o', 'R', '~', 'D', 'W']);
 
 export default function Editor({ session, onSave, onTest, onExit }: Props) {
@@ -48,6 +55,13 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
   const dragRef = useRef<typeof drag>(null);
   const setDrag = (d: typeof drag) => { dragRef.current = d; setDragState(d); };
   const [selected, setSelected] = useState<Cell | null>(null);
+  // wear decals: the one chosen to stick on clicks, and the place of the hand-placed one selected on the map
+  // (kept by place, not list index: undo, redo and edits reorder the list; another floor hides it)
+  const [decalId, setDecalId] = useState<string | null>(null);
+  const [decalPick, setDecalPick] = useState<DecalDef | null>(null);
+  const decalSel = decalPick && decalPick.level === level ? decalIndex(map, decalPick) : -1;
+  const selDecal: DecalDef | null = map.decals[decalSel] ?? null;
+  const setDecalSel = (k: number, m = map) => setDecalPick(m.decals[k] ?? null);
   const [regionSel, setRegionSel] = useState<number | null>(null);
   const [filter, setFilter] = useState('');
   const [open, setOpen] = useState<Record<number, boolean>>({});
@@ -121,7 +135,12 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
       return;
     }
     if (kind === 'down') {
-      if (tool === 'select') { setSelected(inLot(map, c[0], c[1]) ? c : null); setRegionSel(null); return; }
+      if (tool === 'decal') {
+        const d = decalId ? aimDecal(map, level, c[0], c[1], e.fx, e.fz, decalId) : null, next = d ? placeDecal(map, d) : map;
+        if (next === map) say(decalHint(decalId)); else { commit(next); setDecalSel(next.decals.length - 1, next); }
+        return;
+      }
+      if (tool === 'select') { setSelected(inLot(map, c[0], c[1]) ? c : null); setRegionSel(null); setDecalSel(tab === 'decoracao' ? decalAt(map, level, c[0], c[1]) : -1); return; }
       if (tool === 'pick') { pick(c); return; }
       setDrag({ a: c, b: c, path: [c] });
       return;
@@ -136,6 +155,16 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
       void e;
     }
   };
+  const decalHint = (id: string | null) => { const w = id ? decalById(id)?.where : null; return w === 'chao' ? 'Esse vai no chão livre, sem móvel nem escada.' : w === 'teto' ? 'Esse vai no teto, fora do pátio.' : 'Clique numa parede, ou no chão bem junto dela. Não passa de canto, porta nem janela.'; };
+  /** Changes the selected decal (turn, mirror), keeping it only if it still fits. */
+  const editDecal = (patch: Partial<DecalDef>) => {
+    if (!selDecal) return;
+    const rest = { ...map, decals: map.decals.filter((_, i) => i !== decalSel) }, next = placeDecal(rest, { ...selDecal, ...patch });
+    if (next === rest) { say('Girado assim não cabe aqui.'); return; }
+    commit(next); setDecalSel(next.decals.length - 1, next);
+  };
+  const turnDecal = () => { if (selDecal && (selDecal.face === 'chao' || selDecal.face === 'teto')) editDecal({ rot: ((selDecal.rot + 1) % 4) as DecalDef['rot'] }); };
+  const delDecal = () => { if (selDecal) { commit({ ...map, decals: map.decals.filter((_, i) => i !== decalSel) }); setDecalSel(-1); } };
   const placeHint = (ch: string) => ch === 'exit' ? 'A saída vai numa parede do térreo com chão de um lado só.' : ch === 'D' || ch === 'W' ? 'Portas e janelas vão numa parede.' : ch === '^' ? 'A escada precisa de 8 × 2 células de chão no térreo e de 2 andares.' : ch === '~' ? 'O vão aberto é só para o 2º andar.' : 'Isso vai no chão livre, dentro do terreno.';
   const pick = ([x, z]: Cell) => {
     const ch = cell(map, level, x, z), pt = map.paint[level][z][x];
@@ -154,12 +183,15 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
     if (ctrl && e.code === 'KeyZ') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if (ctrl && e.code === 'KeyY') { e.preventDefault(); redo(); return; }
     if (ctrl && e.code === 'KeyS') { e.preventDefault(); onSave(map); return; }
-    if (e.code === 'Escape') { if (drag) setDrag(null); else if (item) { setItem(null); setTool('select'); } else { setSelected(null); setRegionSel(null); } return; }
+    if (e.code === 'Escape') { if (drag) setDrag(null); else if (decalId) { setDecalId(null); setTool('select'); } else if (item) { setItem(null); setTool('select'); } else { setSelected(null); setRegionSel(null); } return; }
     if (e.code === 'KeyV') setMode(mode === 'planta' ? '3d' : 'planta');
     if (e.code === 'KeyG') setGrid((g) => !g);
     if (e.code === 'KeyQ') setRot((r) => r - 1);
     if (e.code === 'KeyE') setRot((r) => r + 1);
+    if (e.code === 'KeyF' && selDecal) editDecal({ flip: !selDecal.flip });
+    if (e.code === 'KeyR' && selDecal && !item) { turnDecal(); return; }
     if (e.code === 'KeyR') { if (item === 'P') setAlongX((v) => !v); else if (item === '^') setRise((v) => (v === 1 ? -1 : 1)); else if (selected && level === 0 && map.spawn && map.spawn.x === selected[0] && map.spawn.z === selected[1]) commit({ ...map, spawn: { ...map.spawn, yaw: map.spawn.yaw - Math.PI / 2 } }); }
+    if ((e.code === 'Delete' || e.code === 'Backspace') && selDecal) { delDecal(); return; }
     if ((e.code === 'Delete' || e.code === 'Backspace') && selected) { commit(erase(map, level, selected[0], selected[1])); }
     if (e.code === 'PageUp' && map.floors === 2) setLevel(1);
     if (e.code === 'PageDown') setLevel(0);
@@ -167,10 +199,11 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
   useEffect(() => { const kd = (e: KeyboardEvent) => keyRef.current(e); window.addEventListener('keydown', kd); return () => window.removeEventListener('keydown', kd); }, []);
 
   const chooseTab = (t: TabId) => {
-    setTab(t); setSub('Todos'); setItem(null); setDrag(null);
+    setTab(t); setSub('Todos'); setItem(null); setDrag(null); setDecalId(null); setDecalSel(-1);
     setTool(t === 'paredes' ? 'room' : t === 'pisos' ? 'bucket' : 'select');
   };
-  const chooseItem = (it: Item) => { if (item === it.ch) { setItem(null); setTool('select'); return; } setItem(it.ch); setTool('place'); setSelected(null); };
+  const chooseItem = (it: Item) => { setDecalId(null); setDecalSel(-1); if (item === it.ch) { setItem(null); setTool('select'); return; } setItem(it.ch); setTool('place'); setSelected(null); };
+  const chooseDecal = (id: string) => { setItem(null); setSelected(null); setDecalSel(-1); if (decalId === id) { setDecalId(null); setTool('select'); return; } setDecalId(id); setTool('decal'); };
   const tryTest = () => {
     if (errors.length) { say('Ainda há problemas: veja a lista à direita.'); return; }
     onTest(map);
@@ -179,11 +212,12 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
   const tools = tab === 'paredes' ? WALL_TOOLS : tab === 'pisos' ? FLOOR_TOOLS : null;
   const finishes: Finish[] | null = tab === 'paredes' ? WALL_FINISHES : tab === 'pisos' ? FLOOR_FINISHES : null;
   const tabItems = ITEMS.filter((i) => i.tab === tab);
-  const subs = ['Todos', ...new Set(finishes ? finishes.map((f) => f.group) : tabItems.map((i) => i.sub))];
+  const subs = ['Todos', ...new Set(finishes ? finishes.map((f) => f.group) : tabItems.map((i) => i.sub)), ...(tab === 'decoracao' ? ['Desgaste'] : [])];
   const curTool = [...WALL_TOOLS, ...FLOOR_TOOLS].find((t) => t.id === tool);
   const hint = drag ? dragHint() : tool === 'select' ? 'Selecionar: clique numa célula · arraste com o botão direito para mover a vista · Q/E giram · roda dá zoom'
     : tool === 'pick' ? 'Conta-gotas: clique em algo do mapa para pegar o mesmo item ou acabamento'
     : tool === 'erase' ? 'Apagar: clique ou arraste sobre objetos, portas, escadas e marcadores'
+    : tool === 'decal' && decalId ? `${decalById(decalId)?.name}: clique para colar · numa parede, a face é a do lado do ponteiro · Esc solta`
     : tool === 'place' && item ? `${itemByCh(item)?.name}: clique para colocar${['^', 'P'].includes(item) ? ' · R gira' : ' · arraste para colocar vários'} · Esc solta` : curTool?.hint ?? '';
   function dragHint() {
     if (!drag) return '';
@@ -276,18 +310,22 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
                     return (
                       <button key={f.id} className={'ed-card' + (on ? ' on' : '')} onClick={() => {
                         if (tab === 'paredes') { setWallFin(f.id); if (tool !== 'paintwall') setTool('paintwall'); } else { setFloorFin(f.id); if (!['tile', 'area', 'bucket'].includes(tool)) setTool('bucket'); }
-                      }}><i className="ed-swatch" style={{ background: f.swatch }} /><span>{f.name}</span></button>
+                      }}><Swatch f={f} /><span>{f.name}</span></button>
                     );
                   })
                   : tabItems.filter((i) => sub === 'Todos' || i.sub === sub).map((it) => (
                     <button key={it.ch} className={'ed-card' + (item === it.ch ? ' on' : '')} title={it.hint} onClick={() => chooseItem(it)}><ItemArt ch={it.ch} /><span>{it.name}</span></button>
                   ))}
+                {tab === 'decoracao' && (sub === 'Todos' || sub === 'Desgaste') && DECALS.map((d) => (
+                  <button key={d.id} className={'ed-card' + (decalId === d.id ? ' on' : '')} title={WHERE_NAMES[d.where]} onClick={() => chooseDecal(d.id)}><img className="ed-decal" src={TEXTURE_URLS[decalKey(d.id)]} alt="" /><span>{d.name}</span></button>
+                ))}
               </div>
             </div>
           </div>
         </div>
         <Inspector map={map} level={level} tool={tool} tab={tab} item={item} alongX={alongX} rise={rise} wallFin={wallFin} floorFin={floorFin}
-          sel={sel} region={selRegion} commit={commit} setAlongX={setAlongX} setRise={setRise} onErase={() => sel && commit(erase(map, level, sel.x, sel.z))} />
+          sel={selDecal ? null : sel} region={selDecal ? null : selRegion} commit={commit} setAlongX={setAlongX} setRise={setRise} onErase={() => sel && commit(erase(map, level, sel.x, sel.z))}
+          decalId={tool === 'decal' ? decalId : null} decal={selDecal} onTurn={turnDecal} onFlip={() => selDecal && editDecal({ flip: !selDecal.flip })} onDelDecal={delDecal} />
       </section>
     </div>
   );
@@ -346,9 +384,26 @@ function Outliner(p: {
 function Inspector(p: {
   map: EditMap; level: number; tool: ToolId; tab: TabId; item: string | null; alongX: boolean; rise: 1 | -1; wallFin: string; floorFin: string;
   sel: { x: number; z: number; ch: string } | null; region: Region | null; commit(m: EditMap): void; setAlongX(v: boolean): void; setRise(v: 1 | -1): void; onErase(): void;
+  decalId: string | null; decal: DecalDef | null; onTurn(): void; onFlip(): void; onDelDecal(): void;
 }) {
   const { map, level, sel, region } = p;
   const body = (() => {
+    // a wear decal: the one being stuck, or the one selected on the map
+    const dc = p.decal ? decalById(p.decal.id) : p.decalId ? decalById(p.decalId) : null;
+    if (dc) {
+      const d = p.decal, onWall = dc.where !== 'chao' && dc.where !== 'teto';
+      return (
+        <>
+          <div className="ed-ins-item"><img className="ed-decal big" src={TEXTURE_URLS[decalKey(dc.id)]} alt="" /><div><b>{dc.name}</b><span>{d ? `X ${d.x} · Z ${d.z} · ${FACE_NAMES[d.face]}` : WHERE_NAMES[dc.where]}</span></div></div>
+          {d && (
+            <div className="ed-chips">
+              <button className="ed-chip" disabled={onWall} title={onWall ? 'Na parede o adesivo fica sempre de pé' : 'Girar (R)'} onClick={p.onTurn}>Girar (R)</button>
+              <button className={'ed-chip' + (d.flip ? ' on' : '')} title="Espelhar (F)" onClick={p.onFlip}>Espelhar (F)</button>
+            </div>
+          )}
+        </>
+      );
+    }
     // placing an item: what it is
     if (p.tool === 'place' && p.item) {
       const it = itemByCh(p.item)!;
@@ -363,9 +418,15 @@ function Inspector(p: {
     if (!sel && !region) {
       if (p.tab === 'paredes' || p.tab === 'pisos') {
         const f = p.tab === 'paredes' ? wallFinish(p.wallFin) : floorFinish(p.floorFin);
-        return <div className="ed-ins-item"><i className="ed-swatch big" style={{ background: f.swatch }} /><div><b>{f.name}</b><span>{p.tab === 'paredes' ? 'Acabamento escolhido para a ferramenta Pintar parede.' : 'Piso escolhido para Preencher, Ladrilho e Área.'}</span></div></div>;
+        return <div className="ed-ins-item"><Swatch f={f} big /><div><b>{f.name}</b><span>{p.tab === 'paredes' ? 'Acabamento escolhido para a ferramenta Pintar parede.' : 'Piso escolhido para Preencher, Ladrilho e Área.'}</span></div></div>;
       }
-      return <p className="ed-empty">Escolha um item no catálogo para colocar, ou use Selecionar para ver e mudar o que já está no mapa.</p>;
+      const empty = <p key="e" className="ed-empty">Escolha um item no catálogo para colocar, ou use Selecionar para ver e mudar o que já está no mapa.</p>;
+      if (p.tab !== 'decoracao') return empty;
+      return [
+        <Chips key="wear" label="Desgaste automático" items={WEARS} value={map.wear} set={(w) => p.commit(setWear(map, w))} />,
+        <p key="wn" className="ed-note">Rachaduras, mofo e manchas espalhados pelo mapa. Os colados à mão ficam por cima.</p>,
+        empty,
+      ];
     }
     const parts: JSX.Element[] = [];
     if (sel) {
@@ -376,7 +437,7 @@ function Inspector(p: {
       const art = isSpawn ? 'spawn' : isExit ? 'exit' : isMonster ? 'monster' : itemByCh(ch) || ch === '^' ? ch : null;
       parts.push(
         <div key="head" className="ed-ins-item">
-          {art ? <div className="ed-ins-art"><ItemArt ch={art} size={44} /></div> : <i className="ed-swatch big" style={{ background: ch === '#' ? wallFinish(pt === ' ' ? 'a' : pt).swatch : floorFinish(pt === ' ' ? 'a' : pt).swatch }} />}
+          {art ? <div className="ed-ins-art"><ItemArt ch={art} size={44} /></div> : <Swatch f={ch === '#' ? wallFinish(pt === ' ' ? 'a' : pt) : floorFinish(pt === ' ' ? 'a' : pt)} big />}
           <div><b>{name}</b><span>X {x} · Z {z} · {level === 0 ? 'Térreo' : '2º andar'}{ch === '#' ? ` · ${wallFinish(pt === ' ' ? 'a' : pt).name}` : !art || ch === '.' ? ` · ${floorFinish(pt === ' ' ? 'a' : pt).name}` : ''}</span></div>
         </div>,
       );
@@ -409,8 +470,13 @@ function Inspector(p: {
   const canErase = !!p.sel && (p.sel.ch !== '#' && p.sel.ch !== '.' || (map.spawn?.x === p.sel.x && map.spawn?.z === p.sel.z) || (map.exit?.cx === p.sel.x && map.exit?.cz === p.sel.z) || (map.monster?.x === p.sel.x && map.monster?.z === p.sel.z));
   return (
     <aside className="ed-ins">
-      <div className="ed-ins-top"><span className="ed-h">INSPETOR</span><span className="ed-dim">{p.tool === 'place' && p.item ? 'colocando' : p.sel ? 'célula escolhida' : p.region ? 'cômodo' : ''}</span></div>
+      <div className="ed-ins-top"><span className="ed-h">INSPETOR</span><span className="ed-dim">{p.decal ? 'adesivo' : p.decalId ? 'colando' : p.tool === 'place' && p.item ? 'colocando' : p.sel ? 'célula escolhida' : p.region ? 'cômodo' : ''}</span></div>
       <div className="ed-ins-body">{body}</div>
+      {p.decal && (
+        <div className="ed-ins-foot">
+          <button className="ed-btn ghost danger" onClick={p.onDelDecal}><Icon name="trash" size={15} />APAGAR</button>
+        </div>
+      )}
       {p.sel && (
         <div className="ed-ins-foot">
           <button className="ed-btn ghost danger" disabled={!canErase} onClick={p.onErase}><Icon name="trash" size={15} />APAGAR</button>

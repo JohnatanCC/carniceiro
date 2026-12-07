@@ -2,12 +2,20 @@ import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import './styles.css';
+import { loadTextures } from './render/textures';
 
 const Vitrine = lazy(() => import('./vitrine'));
 const VitrineObjetos = lazy(() => import('./vitrineObjetos'));
 const VitrineMao = lazy(() => import('./vitrineMao'));
 const VitrineRetorcido = lazy(() => import('./vitrineRetorcido'));
+const VitrineTexturas = lazy(() => import('./vitrineTexturas'));
 const showcase = new URLSearchParams(location.search).get('vitrine');
-const page = showcase === 'objetos' ? <VitrineObjetos /> : showcase === 'mao' ? <VitrineMao /> : showcase === 'retorcido' ? <VitrineRetorcido /> : showcase !== null ? <Vitrine /> : null;
+const page = showcase === 'objetos' ? <VitrineObjetos /> : showcase === 'mao' ? <VitrineMao /> : showcase === 'retorcido' ? <VitrineRetorcido /> : showcase === 'texturas' ? <VitrineTexturas /> : showcase !== null ? <Vitrine /> : null;
 
-createRoot(document.getElementById('root')!).render(page ? <Suspense fallback={null}>{page}</Suspense> : <App />);
+// the texture PNGs load once, before anything that draws the school
+const root = createRoot(document.getElementById('root')!);
+root.render(<div className="ps2-screen"><p className="ps2-note">CARREGANDO…</p></div>);
+loadTextures().then(
+  () => root.render(page ? <Suspense fallback={null}>{page}</Suspense> : <App />),
+  (e: Error) => root.render(<div className="ps2-screen"><p className="ps2-note">{e.message}</p></div>),
+);

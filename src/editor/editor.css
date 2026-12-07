@@ -85,8 +85,11 @@
 .ed-card span { font-size: 11px; color: #2a2522; text-align: center; line-height: 1.15; }
 .ed-card:hover { transform: translateY(-2px); border-color: #b8ad92; box-shadow: 0 4px 0 #000; }
 .ed-card.on { border-color: #c9473b; box-shadow: 0 0 0 2px #9e1c16; }
-.ed-swatch { display: block; width: 88px; height: 50px; outline: 1px solid #000; flex: none; }
+.ed-swatch { display: flex; flex-direction: column; width: 88px; height: 50px; outline: 1px solid #000; flex: none; overflow: hidden; }
+.ed-swatch > span { display: block; image-rendering: pixelated; }
 .ed-swatch.big { width: 44px; height: 44px; }
+.ed-decal { width: 56px; height: 56px; object-fit: contain; image-rendering: pixelated; background: #9d968a; outline: 1px solid #000; flex: none; }
+.ed-decal.big { width: 44px; height: 44px; }
 
 /* inspector */
 .ed-ins { width: 360px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: #16171a; border-left: 1px solid #2a2b2f; min-height: 0; }
