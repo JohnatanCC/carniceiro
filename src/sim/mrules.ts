@@ -45,6 +45,8 @@ export interface SonState {
   aura: boolean;
   /** in a locker: getting in, inside (for `hidden` s) or getting out */
   hide: Hide | null;
+  /** held by a nightmare in the capture, waiting for the last blow */
+  caught: boolean;
 }
 export interface Hide { mode: 'entrando' | 'dentro' | 'saindo'; locker: number; t: number; hidden: number }
 export interface Power {

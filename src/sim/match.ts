@@ -14,7 +14,7 @@ import {
   RESPAWN_TIME, REVIVE_MUL, HEAL_RANGE, HOLD_LUNGE, LUNGE_MAX, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HIT_RANGE, HIT_CONE,
   PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, SKILL_CHANCE_HEAL, SKILL_CHANCE_SEARCH, ALERT_TIME,
   SHOT_STUN, SHOT_STUN_RANGE, SCRATCH_GAP, SCRATCH_LIFE, KEY_DEPOSIT, EXIT_WINDOW, ESCAPE_RANGE, WIN_KILLS,
-  HIDE_TIME, EXPOSE_TIME, LOCK_TIME,
+  HIDE_TIME, EXPOSE_TIME, LOCK_TIME, TELEPORT_TIME, POWER_CD, STEALTH_TIME, LOCKER_EXIT, LOCK_DELAY, OPEN_TIME, KILL_TIME, KILL_HITS,
 } from './mrules';
 import { RADIUS, SP_RUN, VAULT_FAST, startVault } from './body';
 import { SEARCH_TIME } from './game';
@@ -123,12 +123,12 @@ export function stepPlayer(m: GameMap, b: Body, i: Input, mods: Mods = FREE): vo
 /** How this player's body moves this step. */
 export function modsOf(p: MPlayer): Mods {
   if (p.pes) {
-    const busy = p.pes.attack === 'golpe' || p.pes.attack === 'pausa' || p.pes.stun > 0 || !!p.pes.breaking;
+    const busy = p.pes.attack === 'golpe' || p.pes.attack === 'pausa' || p.pes.stun > 0 || !!p.pes.breaking || p.pes.power.mode !== 'livre';
     const lunge = p.pes.attack === 'investida';
     return { side: 'pesadelo', frozen: busy, speedMul: PES_SPEED * (lunge ? LUNGE_MUL : 1), forward: lunge };
   }
   const s = p.son!;
-  return { side: 'sonhador', frozen: s.life !== 'vivo' || !!s.hide, speedMul: s.boost > 0 ? BOOST_MUL : 1 };
+  return { side: 'sonhador', frozen: s.life !== 'vivo' || !!s.hide || s.caught, speedMul: s.boost > 0 ? BOOST_MUL : 1 };
 }
 
 const held = (i: Input): Input => ({ ...i, interactPressed: false, skillPressed: false, firePressed: false, reloadPressed: false });
@@ -186,7 +186,7 @@ export class Match {
         const body: Body = { x: s.x, y: s.y, z: s.z, yaw: this.map.spawn.yaw, vault: null, moving: false, running: false, sneaking: false };
         const none: Input = { ...noInput(), yaw: body.yaw };
         const p: MPlayer = { id: x.id, side, body, ack: 0, queue: [], qseq: 0, owed: 0, last: none, aux: { focus: null, walk: 0, glassCd: 0, pause: 0, skillTimer: 0 } };
-        if (side === 'sonhador') p.son = { hp: SON_HP, chances: CHANCES, life: 'vivo', respawn: 0, corpse: null, inv: { keys: 0, locks: 0, medkit: 0, gun: newGun() }, boost: 0, invuln: 0, action: null, skill: null, aura: false, hide: null };
+        if (side === 'sonhador') p.son = { hp: SON_HP, chances: CHANCES, life: 'vivo', respawn: 0, corpse: null, inv: { keys: 0, locks: 0, medkit: 0, gun: newGun() }, boost: 0, invuln: 0, action: null, skill: null, aura: false, hide: null, caught: false };
         else p.pes = { attack: 'pronto', t: 0, stun: 0, pause: 0, breaking: null, power: { mode: 'livre', locker: -1, t: 0, cooldown: 0, stealth: 0, victim: null } };
         this.players.set(x.id, p);
       });
@@ -218,7 +218,7 @@ export class Match {
       const i = { ...(next ?? held(p.last)), ...carry };
       p.ack = p.qseq - p.queue.length;
       p.last = i;
-      if (p.pes) this.nightmareActs(p, i);
+      if (p.pes && !this.nightmarePower(p, i)) this.nightmareActs(p, i);
       const ox = p.body.x, oz = p.body.z, mods = modsOf(p), wasVault = !!p.body.vault;
       stepPlayer(this.map, p.body, i, mods);
       if (p.son?.life === 'vivo') { this.dreamerMoved(p, i, Math.hypot(p.body.x - ox, p.body.z - oz), wasVault); this.escape(p); }
@@ -276,6 +276,106 @@ export class Match {
   emit(type: string, e: Omit<GameEvent, 'type'> = {}) { this.events.push({ type, ...e }); if (this.events.length > 400) this.events.splice(0, 200); }
 
   // ---- nightmares ----
+  /**
+   * The power, before the attack: aim at a locker and click to teleport (1.5 s), wait inside, teleport on, get out with
+   * Space (the recharge and the quiet start then); E opens a locker up close; the capture. True while it holds the
+   * nightmare (and while it aims: no attack then).
+   */
+  private nightmarePower(p: MPlayer, i: Input): boolean {
+    const s = p.pes!, w = s.power, b = p.body, end = (t: number) => w.t >= t - 1e-6;
+    if (w.mode === 'livre') { w.cooldown = Math.max(0, w.cooldown - SIM_DT); w.stealth = Math.max(0, w.stealth - SIM_DT); }
+    switch (w.mode) {
+      case 'livre': {
+        if (s.stun > 0 || s.breaking || s.attack !== 'pronto' || b.vault) return false;
+        if (i.interactPressed) { const l = this.lockerAhead(b); if (l) { w.mode = 'abrindo'; w.locker = l.id; w.t = 0; this.emit('lockerOpen', { id: l.id, kind: p.id }); return true; } }
+        if (i.aim < 0) return false;
+        if (i.firePressed && w.cooldown <= 0) this.teleport(p, i.aim);
+        return true;
+      }
+      case 'teleporte':
+        w.t += SIM_DT;
+        if (end(TELEPORT_TIME)) this.arrive(p);
+        return true;
+      case 'armario':
+        if (i.aim >= 0 && i.aim !== w.locker && i.firePressed) this.teleport(p, i.aim);
+        else if (i.skillPressed) {
+          w.mode = 'saindo'; w.t = 0;
+          if (this.map.lockers[w.locker].locked) this.emit('lockStruggle', { id: w.locker, x: b.x, y: b.y, z: b.z, kind: p.id });
+        }
+        return true;
+      case 'saindo': {
+        w.t += SIM_DT;
+        const l = this.map.lockers[w.locker];
+        if (!end(LOCKER_EXIT + (l.locked ? LOCK_DELAY : 0))) return true;
+        if (l.locked) { l.locked = false; this.emit('lockBreak', { id: l.id, x: b.x, y: b.y, z: b.z }); }
+        this.emit('lockerBurst', { id: l.id, x: b.x, y: b.y, z: b.z, kind: p.id });
+        Object.assign(w, { mode: 'livre', locker: -1, t: 0, cooldown: POWER_CD, stealth: STEALTH_TIME });
+        return true;
+      }
+      case 'abrindo': {
+        if (s.stun > 0) { Object.assign(w, { mode: 'livre', locker: -1, t: 0 }); return false; }
+        w.t += SIM_DT;
+        if (!end(OPEN_TIME)) return true;
+        const q = this.hiderIn(w.locker);
+        if (q) this.capture(p, q, w.locker); else Object.assign(w, { mode: 'livre', locker: -1, t: 0 });
+        return true;
+      }
+      case 'matando': {
+        const q = w.victim ? this.players.get(w.victim) : undefined;
+        if (!q?.son || q.son.life !== 'vivo') { if (q?.son) q.son.caught = false; Object.assign(w, { mode: 'livre', locker: -1, t: 0, victim: null }); return true; }
+        const was = w.t; w.t += SIM_DT;
+        for (const h of KILL_HITS) if (was < h - 1e-6 && w.t >= h - 1e-6) this.emit('hit', { x: q.body.x, y: q.body.y, z: q.body.z, kind: q.id });
+        if (!end(KILL_TIME)) return true;
+        q.son.caught = false; this.die(q);
+        Object.assign(w, { mode: 'livre', locker: -1, t: 0, victim: null, cooldown: POWER_CD });
+        s.attack = 'pausa'; s.t = 0; s.pause = PAUSE_HIT;
+        return true;
+      }
+    }
+  }
+  /** Gone from here, on the way to locker `id` (if it exists and no other nightmare is in it or going to it). */
+  private teleport(p: MPlayer, id: number) {
+    if (!this.map.lockers[id]) return;
+    for (const q of this.players.values()) if (q !== p && q.pes && q.pes.power.mode !== 'livre' && q.pes.power.locker === id) return;
+    const w = p.pes!.power, b = p.body;
+    this.emit('teleportOut', { id, x: b.x, y: b.y, z: b.z, kind: p.id });
+    Object.assign(w, { mode: 'teleporte', locker: id, t: 0 });
+    Object.assign(b, { vault: null, moving: false, running: false });
+  }
+  /** At the end of the transition: inside the locker (it shakes), or on the dreamer hiding there. */
+  private arrive(p: MPlayer) {
+    const w = p.pes!.power, at = this.lockerFront(w.locker), q = this.hiderIn(w.locker);
+    Object.assign(p.body, { x: at.x, y: at.y, z: at.z, yaw: at.yaw });
+    if (q) { this.capture(p, q, w.locker); return; }
+    w.mode = 'armario'; w.t = 0;
+    this.emit('lockerShake', { id: w.locker, x: at.x, y: at.y, z: at.z, kind: p.id });
+  }
+  /** The dreamer getting into or waiting in this locker. */
+  private hiderIn(id: number): MPlayer | null {
+    for (const q of this.players.values()) { const h = q.son?.life === 'vivo' ? q.son.hide : null; if (h && h.locker === id && h.mode !== 'saindo') return q; }
+    return null;
+  }
+  /** The capture: the dreamer thrown out in front of the locker, both still, three blows, then death. */
+  private capture(p: MPlayer, q: MPlayer, id: number) {
+    const s = q.son!, at = this.lockerFront(id), l = this.map.lockers[id];
+    this.cancel(q);
+    s.hide = null; s.caught = true;
+    const fx = at.x + l.dx * 0.8, fz = at.z + l.dz * 0.8, out = canStand(this.map, q.body, fx, fz);
+    Object.assign(q.body, { x: out ? fx : at.x, y: at.y, z: out ? fz : at.z, yaw: at.yaw + Math.PI, vault: null, moving: false, running: false });
+    Object.assign(p.body, { x: at.x, y: at.y, z: at.z, yaw: at.yaw, vault: null, moving: false, running: false });
+    Object.assign(p.pes!.power, { mode: 'matando', locker: id, t: 0, victim: q.id });
+    this.emit('capture', { id, x: at.x, y: at.y, z: at.z, kind: q.id });
+  }
+  /** A locker in front of the nightmare, close enough to open (not a locked one). */
+  private lockerAhead(b: Body) {
+    const fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw);
+    for (const l of this.map.lockers) {
+      if (l.level !== levelOf(b.y) || l.locked) continue;
+      const dx = l.cx + 0.5 - b.x, dz = l.cz + 0.5 - b.z, d = Math.hypot(dx, dz);
+      if (d <= 1.7 && (dx * fx + dz * fz) / d > 0.5) return l;
+    }
+    return null;
+  }
   /** The nightmare's attack (click: swing; hold: lunge, then swing), breaking a barricade with Space, a stun wearing off. */
   private nightmareActs(p: MPlayer, i: Input) {
     const s = p.pes!, b = p.body;
@@ -356,7 +456,7 @@ export class Match {
     const s = p.son!, b = p.body;
     this.cancel(p);
     for (const q of this.players.values()) if (q.son?.action && q.son.action.target === p.id) this.cancel(q);
-    b.vault = null; b.moving = false; b.running = false; s.hide = null;
+    b.vault = null; b.moving = false; b.running = false; s.hide = null; s.caught = false;
     s.corpse = { x: b.x, y: b.y, z: b.z };
     if (s.chances > 0 && !this.doors.spikes) { s.life = 'morto'; s.respawn = RESPAWN_TIME; s.chances--; }
     else { s.life = 'fora'; this.kills++; this.dropKeys(p); }
@@ -523,7 +623,9 @@ export class Match {
     this.emit('hideIn', { id, x: at.x, y: at.y, z: at.z, kind: p.id });
   }
   /** A dreamer opens the locker a nightmare waits in (the capture comes with the power). */
-  protected caughtEntering(_p: MPlayer, _id: number) { /* Task 3 */ }
+  private caughtEntering(p: MPlayer, id: number) {
+    for (const q of this.players.values()) if (q.pes?.power.locker === id && q.pes.power.mode === 'armario') { this.capture(q, p, id); return; }
+  }
   /** Getting in, waiting inside (exposed after a while), getting out with E. */
   private hiding(p: MPlayer, i: Input) {
     const h = p.son!.hide!, b = p.body;
@@ -575,6 +677,7 @@ export class Match {
       if (q === p) continue;
       const dmg = shotDamageAt(this.nav, b, q.body.x, q.body.z, q.body.y);
       if (dmg <= 0) continue;
+      if (q.pes && q.pes.power.mode !== 'livre' && q.pes.power.mode !== 'abrindo') continue;
       if (q.pes && Math.hypot(q.body.x - b.x, q.body.z - b.z) <= SHOT_STUN_RANGE) {
         q.pes.stun = SHOT_STUN; q.pes.attack = 'pronto'; q.pes.breaking = null;
         this.emit('stun', { x: q.body.x, y: q.body.y, z: q.body.z, kind: q.id });
@@ -613,13 +716,17 @@ export class Match {
   remove(id: string): void {
     const p = this.players.get(id);
     if (!p) return;
-    if (!p.son) { this.players.delete(id); return; }
+    if (!p.son) {
+      const v = p.pes?.power.victim ? this.players.get(p.pes.power.victim) : undefined;
+      if (v?.son) v.son.caught = false;
+      this.players.delete(id); return;
+    }
     const s = p.son;
     if (s.life !== 'vivo' && s.life !== 'morto') return;
     this.cancel(p);
     for (const q of this.players.values()) if (q.son?.action && q.son.action.target === id) this.cancel(q);
     this.dropKeys(p);
-    s.life = 'saiu'; s.corpse = null; s.hide = null;
+    s.life = 'saiu'; s.corpse = null; s.hide = null; s.caught = false;
   }
   /** Everything a guest needs for this moment; `events` are the ones since the last snap. */
   snap(events: GameEvent[] = []): Snap {
