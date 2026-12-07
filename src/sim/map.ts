@@ -86,8 +86,8 @@ export interface MapOpts { keys?: number; locks?: boolean; secondExit?: boolean;
 export function buildMap(seed: number, def: LayoutDef = ESCOLA, opts: MapOpts = {}): GameMap {
   const map = parseLayout(opts.size ? sizeLayout(def, opts.size) : def);
   if (opts.keys !== undefined || opts.locks === false) assignMatchLoot(map, rng(seed), opts.keys ?? 3, opts.locks !== false, def.infirmaryMedkit);
-  // a school (fixed infirmary medkit, rooms on both floors): keys spread over the floors
-  else if (def.infirmaryMedkit && [0, 1].every((l) => map.zones.some((z) => z.level === l && z.kind === 'room'))) assignLoot(map, rng(seed), def.infirmaryMedkit);
+  // a school (a drawer at the fixed infirmary medkit, two rooms with drawers on each floor): keys spread over the floors
+  else if (def.infirmaryMedkit && schoolLoot(map, def.infirmaryMedkit)) assignLoot(map, rng(seed), def.infirmaryMedkit);
   else assignLootAnywhere(map, rng(seed), def.infirmaryMedkit);
   if (opts.secondExit && def.exit2) map.exit2 = { ...def.exit2 };
   return map;
@@ -128,6 +128,13 @@ export function assignLootAnywhere(map: GameMap, R: Rng, medkitAt?: [level: numb
   const rest = order.filter((c) => !c.loot), meds = med ? 2 : 3;
   rest.slice(0, meds).forEach((c) => (c.loot = 'medkit'));
   rest.slice(meds, meds + 12).forEach((c) => (c.loot = 'lock'));
+}
+/** What assignLoot needs: a container at medkitAt, and on each floor two key rooms with a container besides that one. */
+function schoolLoot(map: GameMap, [ml, mx, mz]: [number, number, number]): boolean {
+  if (!map.containers.some((c) => c.level === ml && c.cx === mx && c.cz === mz)) return false;
+  const rooms = (level: number) => new Set(map.containers.filter((c) => c.level === level && c.zone >= 0 && !(c.level === ml && c.cx === mx && c.cz === mz)
+    && map.zones[c.zone].kind === 'room' && !['lobby', 'reception'].includes(map.zones[c.zone].type)).map((c) => c.zone)).size;
+  return rooms(0) >= 2 && rooms(1) >= 2;
 }
 /** 3 keys in 3 different rooms (at least one per floor, never lobby/reception), a medkit at medkitAt plus 2 more, 12 locks. */
 export function assignLoot(map: GameMap, R: Rng, medkitAt: [level: number, cx: number, cz: number]): void {

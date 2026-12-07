@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { fromMiddle, decalIndex, aimDecal, placeDecal, eraseDecal, decalAt, setWear,
   blankMap, fromSchool, cell, drawWall, drawRoom, eraseWalls, paintWalls, paintFloor, fillRegion, removeFloor,
   place, erase, setSpawn, setExit, setMonster, detectRegions, setRegionMeta, toLayout, validate, rectCells, lineCells, History,
-  fromLayout, exportJson, closeArea, openAreaAt, sized,
+  fromLayout, exportJson, closeArea, openAreaAt, sized, validateSizes,
 } from './model';
 import { ESCOLA } from '../sim/layoutData';
 import { parseLayout } from '../sim/layout';
@@ -283,6 +283,23 @@ describe('a escola no editor (projeto 3)', () => {
     // dragged past the edge of the lot: kept inside it; wholly outside: nothing
     expect(closeArea(m, 'medio', { level: 1, x0: -7, z0: 10, x1: 3, z1: 21 }).keep!.closed!.medio!.slice(-1)[0]).toEqual({ level: 1, x0: 0, z0: 10, x1: 3, z1: 21 });
     expect(closeArea(m, 'medio', { level: 1, x0: -7, z0: 10, x1: -1, z1: 21 })).toBe(m);
+  });
+  it('apagar a gaveta do kit médico fixo é erro na validação', () => {
+    const m = fromLayout(ESCOLA, 'Escola'), [l, x, z] = ESCOLA.infirmaryMedkit!;
+    expect(validate(m).some((p) => p.level === 'erro' && /kit médico/.test(p.msg))).toBe(false);
+    expect(validate(erase(m, l, x, z)).some((p) => p.level === 'erro' && /kit médico/.test(p.msg))).toBe(true);
+  });
+  it('num tamanho da escola, a partida de 12 chaves precisa de 15 gavetas alcançáveis', () => {
+    let m = fromLayout(ESCOLA, 'Escola'), kept = 0;
+    expect(validate(m, 'pequeno').filter((p) => p.level === 'erro')).toEqual([]);
+    for (let l = 0; l < 2; l++) for (let z = 0; z < W; z++) for (let x = 0; x < W; x++) if ('cC'.includes(cell(m, l, x, z)) && ++kept > 10) m = erase(m, l, x, z);
+    expect(validate(m, 'pequeno').some((p) => p.level === 'erro' && /15/.test(p.msg))).toBe(true);
+  });
+  it('a validação de todos os tamanhos diz em qual tamanho está o erro', () => {
+    const ok = fromLayout(ESCOLA, 'Escola');
+    expect(validateSizes(ok).filter((p) => p.level === 'erro')).toEqual([]);
+    const bad = setSpawn(ok, 40, 42);
+    expect(validateSizes(bad).some((p) => p.level === 'erro' && /^Médio:/.test(p.msg) && /fechad/.test(p.msg))).toBe(true);
   });
   it('a borracha não desmancha a escada em espiral', () => {
     const m = fromLayout(ESCOLA, 'Escola');

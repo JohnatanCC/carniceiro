@@ -5,7 +5,7 @@ import { WALL_FINISHES, FLOOR_FINISHES, wallFinish, floorFinish, type Finish } f
 import {
   type EditMap, type Cell, type Region, History, fromMiddle, cell, rectCells, lineCells, roomOutline, drawRoom, drawWall, eraseWalls, paintWalls,
   paintFloor, fillRegion, removeFloor, place, canPlace, erase, setSpawn, setExit, setMonster, exitFront, detectRegions, setRegionMeta,
-  validate, rampAt, rampCells, setLampPower, inLot, ROOM_TYPES, KIND_NAMES, type Problem, aimDecal, placeDecal, eraseDecal, decalAt, decalIndex, setWear,
+  validate, validateSizes, rampAt, rampCells, setLampPower, inLot, ROOM_TYPES, KIND_NAMES, type Problem, aimDecal, placeDecal, eraseDecal, decalAt, decalIndex, setWear,
   sized, closeArea, openAreaAt, exportJson,
 } from './model';
 import { SIZE_NAME, type SchoolSize } from '../sim/layout';
@@ -85,6 +85,9 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
     return { shut, rubble };
   }, [map, size, level]);
   const exportFile = () => {
+    // the game builds every size from this file: refuse it while any size would not start
+    const bad = validateSizes(map).filter((p) => p.level === 'erro');
+    if (bad.length) { say(`Não exportei: ${bad[0].msg}${bad.length > 1 ? ` (e mais ${bad.length - 1})` : ''}`); return; }
     const url = URL.createObjectURL(new Blob([exportJson(map)], { type: 'application/json' })), a = document.createElement('a');
     a.href = url; a.download = 'escola.json'; a.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     say('Baixado como escola.json: ponha em src/sim/ no lugar do arquivo da escola.');

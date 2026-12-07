@@ -2,7 +2,8 @@ import { W, idx, isOpen, isSpiral, type Ramp, type ZoneKind, type GameMap } from
 import { decalById } from '../render/textureSet';
 import { seedOf, type Wear, type DecalDef, type Face } from '../sim/visual';
 import { fitDecal, spotKeys } from '../sim/decals';
-import { parseLayout, sizeLayout, type LayoutDef, type ZoneDef, type SchoolSize, type Area } from '../sim/layout';
+import { MAX_KEYS } from '../net/room';
+import { parseLayout, sizeLayout, SIZE_NAME, type LayoutDef, type ZoneDef, type SchoolSize, type Area } from '../sim/layout';
 import { layoutJson } from '../sim/layoutJson';
 import { DEFAULT_VISUAL } from '../sim/visual';
 import { ESCOLA } from '../sim/layoutData';
@@ -410,6 +411,8 @@ export function validate(m: EditMap, size: SchoolSize = 'grande'): Problem[] {
     if (c === 'L') lockers++;
   }
   if (containers.length < 3) out.push({ level: 'erro', msg: `Faltam gavetas ou armários de busca para as 3 chaves: há ${containers.length} de 3 (aba Interativos).` });
+  const med = m.keep?.infirmaryMedkit;
+  if (med && !'cC'.includes(cell(m, med[0], med[1], med[2]))) out.push({ level: 'erro', msg: `O kit médico fixo da enfermaria fica numa gaveta em ${med[1]},${med[2]} (andar ${med[0]}): ponha uma gaveta ou armário de busca lá.`, at: { level: med[0], x: med[1], z: med[2] } });
   if (!lockers) out.push({ level: 'aviso', msg: 'Nenhum armário do Carniceiro: ele não terá onde se esconder, nem você.' });
   const problems: string[] = [];
   parseLayout(toLayout(m), problems);
@@ -425,7 +428,20 @@ export function validate(m: EditMap, size: SchoolSize = 'grande'): Problem[] {
     if (front && !at(0, front[0], front[1])) out.push({ level: 'erro', msg: 'A saída não se alcança a partir do início.', at: { level: 0, x: m.exit!.cx, z: m.exit!.cz } });
     const ok = containers.filter((c) => near(c.level, c.x, c.z)).length;
     if (containers.length >= 3 && ok < 3) out.push({ level: 'erro', msg: `Só ${ok} gavetas/armários de busca se alcançam do início; as 3 chaves precisam de 3.` });
+    // a school with sizes is the multiplayer map: a match can ask for MAX_KEYS keys plus 3 medkits
+    const need = MAX_KEYS + 3;
+    if (m.keep?.closed && ok >= 3 && ok < need) out.push({ level: 'erro', msg: `Só ${ok} gavetas/armários de busca se alcançam; uma partida de ${MAX_KEYS} chaves precisa de ${need} (aba Interativos).` });
     if (m.monster && !at(m.monster.level, m.monster.x, m.monster.z)) out.push({ level: 'aviso', msg: 'O Carniceiro começa num lugar que não se liga ao início.', at: { ...m.monster } });
+  }
+  return out;
+}
+/** validate for the three sizes of a school (just the map, for one without closed wings), each message led by its size. */
+export function validateSizes(m: EditMap): Problem[] {
+  if (!m.keep?.closed) return validate(m);
+  const out: Problem[] = [], seen = new Set<string>();
+  for (const size of ['grande', 'medio', 'pequeno'] as SchoolSize[]) for (const p of validate(m, size)) {
+    const key = p.level + p.msg; if (seen.has(key)) continue; seen.add(key);
+    out.push({ ...p, msg: `${SIZE_NAME[size].replace(/^./, (c) => c.toUpperCase())}: ${p.msg}` });
   }
   return out;
 }

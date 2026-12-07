@@ -6,6 +6,8 @@ import { Game } from './game';
 import { Match } from './match';
 import type { SchoolSize } from './layout';
 
+/** ids of the rooms with search containers on a floor of the school */
+const parseLayoutRooms = (level: number) => [...new Set(buildMap(1, ESCOLA).containers.filter((c) => c.level === level && c.zone >= 0).map((c) => c.zone))];
 const SIZES: SchoolSize[] = ['pequeno', 'medio', 'grande'];
 const N = W * W;
 const build = (size: SchoolSize, seed = 5) => buildMap(seed, ESCOLA, { keys: 5, locks: true, secondExit: true, size });
@@ -95,6 +97,22 @@ describe('a escola nova', () => {
     const path = nav.findPath({ x: tx + 0.5, y: 0, z: tz + 0.5 }, { x: bx + 0.5, y: H, z: bz + 0.5 });
     expect(path).not.toBeNull();
   });
+  it('uma cópia da escola sem a gaveta do kit ou com gavetas num só quarto de cima ainda sobe (saque tolerante)', () => {
+    const edit = (cells: [number, number, number][]) => {
+      const floors = ESCOLA.floors.map((rows) => rows.map((r) => [...r])) as string[][][];
+      for (const [l, x, z] of cells) floors[l][z][x] = '.';
+      return { ...ESCOLA, floors: floors.map((rows) => rows.map((r) => r.join(''))) as [string[], string[]] };
+    };
+    const [ml, mx, mz] = ESCOLA.infirmaryMedkit!;
+    expect(() => buildMap(2, edit([[ml, mx, mz]]))).not.toThrow();
+    // drawers left upstairs in one room only
+    const g = parseLayoutRooms(1), keep = g[0], drop: [number, number, number][] = [];
+    for (const c of buildMap(1, ESCOLA).containers) if (c.level === 1 && c.zone !== keep) drop.push([1, c.cx, c.cz]);
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const m = buildMap(seed, edit(drop));
+      expect(m.containers.filter((c) => c.loot === 'key').length).toBe(3);
+    }
+  });
   it('toda sala tem uma porta de ao menos 2 m', () => {
     const { m } = maps.grande;
     for (const z of m.zones.filter((q) => q.kind === 'room')) {
@@ -105,5 +123,6 @@ describe('a escola nova', () => {
   it('o jogo de 1 jogador e a partida sobem nos três tamanhos', () => {
     expect(() => new Game(3)).not.toThrow();
     for (const size of SIZES) expect(() => new Match(3, [{ id: 'a', side: 'sonhador' }, { id: 'b', side: 'pesadelo' }], { size, enemies: true })).not.toThrow();
+    for (const size of SIZES) expect(new Match(3, [{ id: 'a', side: 'sonhador' }], { size, keys: 12 }).map.containers.filter((c) => c.loot === 'key').length).toBe(12);
   });
 });
