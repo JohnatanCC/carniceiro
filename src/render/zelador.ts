@@ -100,6 +100,12 @@ function model(): BBModel {
   }
   return MODEL;
 }
+/** the model and its texture, read once and shared (the first-person blade uses them too) */
+export const zeladorModelo = (): BBModel => model();
+export function zeladorTextura(m: BBModel = model()): THREE.Texture {
+  if (!TEX) TEX = typeof document === 'undefined' || !m.textures[0]?.source ? new THREE.Texture() : bbTexture(m.textures[0].source);
+  return TEX;
+}
 const _e = new THREE.Euler(0, 0, 0, 'ZYX'), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 const _a = new THREE.Vector3(), _pq = new THREE.Quaternion(), _nq = new THREE.Quaternion();
 

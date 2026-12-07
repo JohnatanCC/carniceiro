@@ -35,7 +35,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
   const rig = useRef<Rig | null>(null), pausedRef = useRef(paused);
   pausedRef.current = paused;
   useEffect(() => {
-    const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex), hands = new HandsView(game, tex.smoke), tw = new TwistedView(game.twisted.list), gun = new ShotgunView();
+    const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex), hands = new HandsView(game, tex.smoke), tw = new TwistedView(game.twisted.list), gun = new ShotgunView(game.sonhador);
     const zv = game.kind === 'zelador' ? new ZeladorView() : null, wires = new WiresView(), veil = new WireVeil();
     camera.add(veil.group);
     mv.group.visible = !zv; if (zv) { scene.add(zv.group); audio.warm(MUSICA); } scene.add(wires.group);

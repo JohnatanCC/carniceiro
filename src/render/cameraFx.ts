@@ -56,7 +56,11 @@ export class CameraRig {
   /** Adds shake (0..1); the shake felt is trauma², so small knocks stay subtle. */
   shake(amount: number) { this.trauma = Math.min(1, this.trauma + amount); }
   /** Shotgun kick: the view jumps up and settles. */
-  recoil() { this.kPitch.v += 1.4; this.kRoll.v += 0.25; this.shake(0.15); }
+  recoil() { this.kPitch.v += 1.4; this.kRoll.v += 0.25; this.kFov.v += 18; this.shake(0.2); }
+  /** A nightmare's own blow: the view lunges after the hands, dips into it and sweeps with it (`side` + : toward the left, the Zelador's blade). */
+  golpe(side = 0) { this.kPitch.v -= 0.9; this.kYaw.v += 1.4 * side; this.kRoll.v -= 1.1 * side; this.kFov.v += 45; this.shake(0.12); }
+  /** A nightmare's lunge starting: the view pushed ahead. */
+  investida() { this.kFov.v += 30; this.kPitch.v -= 0.4; this.shake(0.08); }
   /** Hit by something at (fx, fz): the head is knocked away from it. */
   hit(fx: number, fz: number) {
     const dx = fx - this.lx, dz = fz - this.lz, yaw = this.lyaw;

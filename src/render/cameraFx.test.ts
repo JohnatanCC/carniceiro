@@ -92,6 +92,14 @@ describe('CameraRig', () => {
     expect(peak).toBeGreaterThan(0.04); expect(peak).toBeLessThan(0.2);
   });
 
+  it("a nightmare's own blow throws the view after the hands: wider, dipping, swept to the side, then back", () => {
+    const rig = new CameraRig(); rig.update(DT, base()); rig.golpe(1); let fov = 0, pitch = 0, yaw = 0, o = rig.update(DT, base());
+    for (let t = 0; t < 0.3; t += DT) { o = rig.update(DT, base()); fov = Math.max(fov, o.fov); pitch = Math.min(pitch, o.pitch); yaw = Math.max(yaw, o.yaw); }
+    expect(fov).toBeGreaterThan(BASE_FOV + 2); expect(pitch).toBeLessThan(-0.02); expect(yaw).toBeGreaterThan(0.03);
+    for (let t = 0; t < 1.5; t += DT) o = rig.update(DT, base());
+    expect(o.fov).toBeCloseTo(BASE_FOV, 0); expect(Math.abs(o.yaw)).toBeLessThan(0.01);
+  });
+
   it('falls to the floor on its side when the player dies', () => {
     const rig = new CameraRig(); let o = rig.update(DT, base());
     for (let t = 0; t < 2.5; t += DT) { o = rig.update(DT, base({ dead: true })); expect(o.y).toBeGreaterThan(0.05); }

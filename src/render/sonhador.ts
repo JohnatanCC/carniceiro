@@ -66,6 +66,13 @@ const LIE_Y = 0.12, LIE_HIPS = 0.9;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 const MODELS = new Map<SonKind, BBModel>(), TEXS = new Map<SonKind, THREE.Texture>();
+/** the dreamer's model and texture, read once and shared (the first-person arms use them too) */
+export const sonModelo = (quem: SonKind): BBModel => model(quem);
+export function sonTextura(quem: SonKind, m: BBModel = model(quem)): THREE.Texture {
+  let tex = TEXS.get(quem);
+  if (!tex) { tex = typeof document === 'undefined' || !m.textures[0]?.source ? new THREE.Texture() : bbTexture(m.textures[0].source); TEXS.set(quem, tex); }
+  return tex;
+}
 function model(quem: SonKind): BBModel {
   let m = MODELS.get(quem);
   if (!m) {
@@ -95,8 +102,7 @@ export class SonhadorView {
   /** `from`: another model in place of the game's file (tests) */
   constructor(readonly quem: SonKind, from?: BBModel) {
     const m = from ?? model(quem);
-    let tex = TEXS.get(quem);
-    if (!tex) { tex = typeof document === 'undefined' || !m.textures[0]?.source ? new THREE.Texture() : bbTexture(m.textures[0].source); TEXS.set(quem, tex); }
+    const tex = sonTextura(quem, m);
     this.material = new THREE.MeshLambertMaterial({ map: tex, emissive: 0x0b0a09 });
     this.bb = buildBB(m, this.material);
     // Blockbench's front is −z and the game's is +z
