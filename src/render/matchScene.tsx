@@ -18,6 +18,8 @@ import { nameSprite, standInColor, standInGeometry, STAND_IN_H } from './stand-i
 import { MatchMarks } from './matchMarks';
 import { pesAnim, spectateTarget } from './matchLook';
 import { MenuList } from '../menuList';
+import { Nav } from '../sim/nav';
+import { terrorBand, isChase } from '../terror';
 import { SonhadorHud, PesadeloHud, ResultScreen, followSkill, type LocalSkill } from '../matchHud';
 
 const FOG = 0x101417;
@@ -25,7 +27,7 @@ interface Props { session: Session; controls: Controls; audio: AudioEngine }
 interface Other { id: string; group: THREE.Group; tag: THREE.Sprite; mv?: MonsterView; m?: MonsterLike }
 interface Rig {
   cam: CameraRig; others: Map<string, Other>; make: (id: string) => Other; spot: THREE.SpotLight; dyn: Dynamic; fake: GameLike;
-  marks: MatchMarks; gun: ShotgunView; look: { yaw: number; pitch: number }; time: number;
+  marks: MatchMarks; gun: ShotgunView; nav: Nav; look: { yaw: number; pitch: number }; time: number;
 }
 
 /** The match's own things the furniture views read: the map, a breaking nightmare, and this player's search. */
@@ -66,13 +68,13 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
     };
     controls.yaw = session.view().me.yaw; controls.pitch = 0;
     void audio.init(); audio.resume();
-    rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, gun, look: { yaw: controls.yaw, pitch: 0 }, time: 0 };
+    rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, gun, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0 };
     (window as unknown as Record<string, unknown>).__net = session; // for checking by hand in the console, like __dbg
     return () => {
       scene.remove(world.group, dyn.group, marks.group, camera, hemi, people); camera.remove(spot, spot.target, near, gun.group);
       for (const o of others.values()) { o.mv?.dispose(); o.tag.material.map?.dispose(); o.tag.material.dispose(); o.group.traverse((x) => { if (x instanceof THREE.Mesh && x.geometry === geo) (x.material as THREE.Material).dispose(); }); }
       geo.dispose(); world.dispose(); dyn.dispose(); marks.dispose(); gun.dispose(); Object.values(tex).forEach((t) => t.dispose());
-      audio.stopAllLoops(); rig.current = null;
+      audio.stopAllLoops(); audio.terror(null); rig.current = null;
     };
   }, [session, scene, camera, controls, audio]);
 
@@ -159,6 +161,21 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
     }
     if (act?.kind === 'heal' || act?.kind === 'revive') audio.loop('heal', 'heal', null, 0.5); else audio.stopLoop('heal', 0.15);
     r.marks.update(v, mySide, r.time);
+
+    // the terror radius: a living dreamer hears the nearest nightmare (the chase when it runs at them in sight)
+    let band: number | null = null;
+    if (playing && mine?.son?.life === 'vivo') {
+      let near = Infinity, chase = false, any = false;
+      for (const p of v.players) if (p.pes) {
+        const o = v.others.get(p.id) ?? p, d = Math.hypot(o.x - me.x, o.z - me.z) + Math.abs(o.y - me.y) * 3;
+        const seen = d <= 12 && r.nav.los({ x: me.x, y: me.y + 1.5, z: me.z }, { x: o.x, y: o.y + 1.5, z: o.z });
+        any = true; near = Math.min(near, d);
+        if (isChase({ ...p, x: o.x, y: o.y, z: o.z }, me, seen)) chase = true;
+      }
+      if (any) band = terrorBand(near, chase);
+    }
+    audio.terror(band);
+    (window as unknown as Record<string, unknown>).__terror = band;
 
     // the camera: first person while alive; a fallen or escaped dreamer watches another (a click changes who)
     const s = mine?.son, alive = !s || s.life === 'vivo';

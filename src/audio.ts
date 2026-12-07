@@ -1,4 +1,5 @@
-const NAMES = ['ambiente', 'perseguicao', 'drip', 'exit_open', 'glass', 'growl', 'heal', 'hit', 'jumpscare', 'key', 'lock_break', 'lock_place', 'lock_struggle',
+import { TERROR_BANDS } from './terror';
+const NAMES = ['ambiente', 'perseguicao', 'terror', 'drip', 'exit_open', 'glass', 'growl', 'heal', 'hit', 'jumpscare', 'key', 'lock_break', 'lock_place', 'lock_struggle',
   'locker_burst', 'locker_shake', 'mstep', 'pallet_break', 'pallet_drop', 'pickup', 'roar1', 'roar2', 'scream1', 'scream2', 'scream3', 'search', 'skill_fail',
   'skill_good', 'skill_warn', 'step', 'vault'];
 type Pos = [number, number, number];
@@ -12,6 +13,7 @@ export class AudioEngine {
   private amb: { gain: GainNode; filter: BiquadFilterNode } | null = null;
   private chase: Loop | null = null;
   private loops = new Map<string, Loop>();
+  private terrorNow: { band: number; src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private tension = 0;
   ready = false;
 
@@ -98,6 +100,20 @@ export class AudioEngine {
     const duck = this.chase ? 0.25 : 1, k = this.tension;
     this.amb.gain.gain.value = (0.1 + 0.8 * k) * duck;
     this.amb.filter.frequency.value = 260 + 9000 * k * k;
+  }
+  /** The terror radius: a section of the terror track looping (see terror.ts), crossfading in 0.6 s; null fades it out. */
+  terror(band: number | null) {
+    const ctx = this.ctx, b = this.buf.get('terror');
+    if (!ctx || !b || (this.terrorNow?.band ?? null) === band) return;
+    const now = ctx.currentTime, old = this.terrorNow;
+    if (old) { old.gain.gain.cancelScheduledValues(now); old.gain.gain.setValueAtTime(old.gain.gain.value, now); old.gain.gain.linearRampToValueAtTime(0, now + 0.6); old.src.stop(now + 0.7); }
+    this.terrorNow = null;
+    if (band === null) return;
+    const s = TERROR_BANDS[band], src = ctx.createBufferSource();
+    src.buffer = b; src.loop = true; src.loopStart = s.from; src.loopEnd = Math.min(s.to, b.duration);
+    const gain = ctx.createGain(); gain.gain.value = 0; gain.gain.linearRampToValueAtTime(0.9, now + 0.6);
+    src.connect(gain).connect(this.master); src.start(now, s.from);
+    this.terrorNow = { band, src, gain };
   }
   chaseStart() {
     const ctx = this.ctx, b = this.buf.get('perseguicao');
