@@ -5,7 +5,7 @@ import { ESCOLA } from './layoutData';
 
 export const W = 64, H = 3.5, CEIL = 3.2, STEP = 0.7;
 export const SOLID = 0, FLOOR = 1, VOID = 2;
-export const B_NONE = 0, B_LOCKER = 1, B_CONTAINER = 2, B_PROP = 3, B_RUBBLE = 4, B_WINDOW = 5, B_PALLET = 6, B_TALL = 7;
+export const B_NONE = 0, B_LOCKER = 1, B_CONTAINER = 2, B_PROP = 3, B_RUBBLE = 4, B_WINDOW = 5, B_PALLET = 6, B_TALL = 7, /** a fence of the Zelador's wire: nobody walks through, sight and shots pass */ B_WIRE = 8;
 export type Loot = 'key' | 'medkit' | 'lock';
 export type ZoneKind = 'room' | 'corridor' | 'yard' | 'stairs';
 export interface Door { cx: number; cz: number; ox: number; oz: number }

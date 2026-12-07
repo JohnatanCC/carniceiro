@@ -23,6 +23,7 @@ import { Hands } from './hands';
 import { TwistedPack, TKINDS, maxHp, type Twisted, type TState } from './twisted';
 import type { Hand, HandState } from './hands';
 import type { Arena, Target } from './arena';
+import { Wires, applyFences, newWireState, ZEL_SPEED, ZEL_DRAG, WIRE_SLOW, WIRE_SLOW_TIME, WIRE_GAP, WIRE_NOISE, BURST_CHARGES, BURST_GAP, BURST_RECHARGE, type PesKind, type WireState } from './zelador';
 /** a skill check the client never answered is a fail this long after it started (warning + one turn + slack) */
 export const SKILL_TIMEOUT = 2.3;
 
@@ -47,7 +48,7 @@ export interface MPlayer {
   owed: number;
   last: Input;
   /** what the player is looking at, and the small clocks of a dreamer's step */
-  aux: { focus: Cand | null; walk: number; glassCd: number; pause: number; skillTimer: number };
+  aux: { focus: Cand | null; walk: number; glassCd: number; wireCd: number; pause: number; skillTimer: number };
   /** a dreamer's life, keys and items; a nightmare's attack */
   son?: SonState; pes?: PesState;
 }
@@ -87,7 +88,7 @@ export interface SnapPlayer {
   id: string; side: Side; x: number; y: number; z: number; yaw: number; moving: boolean; running: boolean; sneaking: boolean; vault: Vault | null; ack: number;
   /** how the body moves now (the guest's prediction uses it) */
   speedMul: number; frozen: boolean; forward: boolean;
-  son?: SonSnap; pes?: { attack: PesState['attack']; stun: number; breaking: boolean; power: PowerSnap };
+  son?: SonSnap; pes?: { /** which nightmare (absent: the Carniceiro) */ kind?: PesKind; attack: PesState['attack']; stun: number; breaking: boolean; power: PowerSnap; /** the Zelador's blade and charges */ wire?: WireState };
   /** the text for what this player looks at */
   prompt: string | null;
 }
@@ -108,6 +109,8 @@ export interface WorldState {
   twisted: number[];
   /** the hands packed flat, x, z, level, wall (1) or floor (0), nx, nz, state, t each; read them with handList */
   hands: number[];
+  /** the Zelador's wire on the floor and his fences, packed flat; read them with wireList and fenceList (zelador.ts) */
+  wires?: number[]; fences?: number[];
   result: Result | null;
 }
 export interface Snap { t: number; players: SnapPlayer[]; world: WorldState; events: GameEvent[] }
@@ -150,6 +153,7 @@ export function applyWorld(m: GameMap, w: WorldState): void {
     if (st === 'd' && pl.state === 'up') dropPalletRule(m, pl);
     else if (st === 'b' && pl.state !== 'broken') { if (pl.state === 'up') dropPalletRule(m, pl); breakPallet(m, pl); }
   });
+  applyFences(m, w);
 }
 
 /**
@@ -171,10 +175,11 @@ export function modsOf(p: MPlayer): Mods {
   if (p.pes) {
     const busy = p.pes.attack === 'golpe' || p.pes.attack === 'pausa' || p.pes.stun > 0 || !!p.pes.breaking || p.pes.power.mode !== 'livre';
     const lunge = p.pes.attack === 'investida';
-    return { side: 'pesadelo', frozen: busy, speedMul: PES_SPEED * (lunge ? LUNGE_MUL : 1), forward: lunge };
+    const base = p.pes.kind === 'zelador' ? (p.pes.wire?.down ? ZEL_DRAG : ZEL_SPEED) : PES_SPEED;
+    return { side: 'pesadelo', frozen: busy, speedMul: base * (lunge ? LUNGE_MUL : 1), forward: lunge };
   }
   const s = p.son!;
-  return { side: 'sonhador', frozen: s.life !== 'vivo' || !!s.hide || s.caught || s.held > 0, speedMul: s.boost > 0 ? BOOST_MUL : 1 };
+  return { side: 'sonhador', frozen: s.life !== 'vivo' || !!s.hide || s.caught || s.held > 0, speedMul: (s.boost > 0 ? BOOST_MUL : 1) * (s.slow > 0 ? WIRE_SLOW : 1) };
 }
 
 const held = (i: Input): Input => ({ ...i, interactPressed: false, skillPressed: false, firePressed: false, reloadPressed: false });
@@ -223,11 +228,13 @@ export class Match implements Arena {
   private skillSeq = 0;
   /** the school's enemies (null: off) */
   hands: Hands | null = null; twisted: TwistedPack | null = null;
+  /** the Zelador's wire: trail, bursts and fences */
+  wires: Wires;
   onShot: Arena['onShot'] = null;
-  constructor(seed: number, members: { id: string; side: Side }[], opts: MatchOpts = {}) {
+  constructor(seed: number, members: { id: string; side: Side; /** which nightmare (the Carniceiro unless said) */ kind?: PesKind }[], opts: MatchOpts = {}) {
     this.size = opts.size ?? 'grande';
     this.map = buildMap(seed, opts.layout, { keys: opts.keys ?? 3, locks: true, secondExit: true, size: this.size });
-    this.nav = new Nav(this.map); this.R = rng(seed * 31 + 7);
+    this.nav = new Nav(this.map); this.R = rng(seed * 31 + 7); this.wires = new Wires(this.map);
     this.doors = { keys: 0, need: opts.keys ?? 3, open: false, timer: null, spikes: false };
     this.friendlyFire = opts.friendlyFire ?? true; this.skillChecks = opts.skillChecks ?? true;
     const place = (side: Side, near: { x: number; y: number; z: number }) => {
@@ -236,9 +243,9 @@ export class Match implements Arena {
         const s = at[k] ?? at[0] ?? near;
         const body: Body = { x: s.x, y: s.y, z: s.z, yaw: this.map.spawn.yaw, vault: null, moving: false, running: false, sneaking: false };
         const none: Input = { ...noInput(), yaw: body.yaw };
-        const p: MPlayer = { id: x.id, side, body, ack: 0, queue: [], qseq: 0, owed: 0, last: none, aux: { focus: null, walk: 0, glassCd: 0, pause: 0, skillTimer: 0 } };
-        if (side === 'sonhador') p.son = { hp: SON_HP, chances: CHANCES, life: 'vivo', respawn: 0, corpse: null, inv: { keys: 0, locks: 0, medkit: 0, gun: newGun() }, boost: 0, invuln: 0, action: null, skill: null, aura: false, hide: null, caught: false, held: 0 };
-        else p.pes = { attack: 'pronto', t: 0, stun: 0, pause: 0, breaking: null, power: { mode: 'livre', locker: -1, t: 0, cooldown: 0, stealth: 0, victim: null } };
+        const p: MPlayer = { id: x.id, side, body, ack: 0, queue: [], qseq: 0, owed: 0, last: none, aux: { focus: null, walk: 0, glassCd: 0, wireCd: 0, pause: 0, skillTimer: 0 } };
+        if (side === 'sonhador') p.son = { hp: SON_HP, chances: CHANCES, life: 'vivo', respawn: 0, corpse: null, inv: { keys: 0, locks: 0, medkit: 0, gun: newGun() }, boost: 0, invuln: 0, action: null, skill: null, aura: false, hide: null, caught: false, held: 0, slow: 0 };
+        else p.pes = { kind: x.kind ?? 'carniceiro', ...(x.kind === 'zelador' ? { wire: newWireState() } : {}), attack: 'pronto', t: 0, stun: 0, pause: 0, breaking: null, power: { mode: 'livre', locker: -1, t: 0, cooldown: 0, stealth: 0, victim: null } };
         this.players.set(x.id, p);
       });
     };
@@ -281,6 +288,7 @@ export class Match implements Arena {
     for (const p of this.players.values()) if (p.son) this.dreamerTimers(p);
     this.hands?.update(SIM_DT);
     this.twisted?.update(SIM_DT);
+    this.wires.update(SIM_DT, (level, cx, cz) => this.wireErupts(level, cx, cz), [...this.players.values()].filter((p) => p.pes || p.son?.life === 'vivo').map((p) => p.body));
     for (const a of this.alerts) a.t += SIM_DT;
     for (const c of this.scratches) c.t += SIM_DT;
     this.alerts = this.alerts.filter((a) => a.t < ALERT_TIME);
@@ -356,11 +364,14 @@ export class Match implements Arena {
    */
   private nightmarePower(p: MPlayer, i: Input): boolean {
     const s = p.pes!, w = s.power, b = p.body, end = (t: number) => w.t >= t - 1e-6;
+    const z = s.wire;
+    if (z) { z.gap = Math.max(0, z.gap - SIM_DT); if (z.charges < BURST_CHARGES && (z.recharge += SIM_DT) >= BURST_RECHARGE - 1e-6) { z.charges++; z.recharge = 0; } if (z.charges >= BURST_CHARGES) z.recharge = 0; z.down = false; }
     if (w.mode === 'livre') { w.cooldown = Math.max(0, w.cooldown - SIM_DT); w.stealth = Math.max(0, w.stealth - SIM_DT); }
     switch (w.mode) {
       case 'livre': {
         if (s.stun > 0 || s.breaking || s.attack !== 'pronto' || b.vault) return false;
         if (i.interactPressed) { const l = this.lockerAhead(b); if (l) { w.mode = 'abrindo'; w.locker = l.id; w.t = 0; this.emit('lockerOpen', { id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5, kind: p.id }); return true; } }
+        if (z) return this.dragBlade(p, i, z);
         if (i.aim < 0) return false;
         if (i.firePressed && w.cooldown <= 0) this.teleport(p, i.aim);
         return true;
@@ -405,6 +416,35 @@ export class Match implements Arena {
         s.attack = 'pausa'; s.t = 0; s.pause = PAUSE_HIT;
         return true;
       }
+    }
+  }
+  /**
+   * The Zelador's power: holding the power button (the dreamers' heal: Q or the right button) puts the blade on the
+   * floor, which strings the cell he walks on; the attack button then is the burst, if a charge is ready. True while the
+   * blade is down (no swing then).
+   */
+  private dragBlade(p: MPlayer, i: Input, z: WireState): boolean {
+    const b = p.body;
+    if (!i.heal) return false;
+    z.down = true;
+    if (b.moving) this.wires.lay(levelOf(b.y), Math.floor(b.x), Math.floor(b.z));
+    if (i.firePressed) {
+      if (z.charges > 0 && z.gap <= 0) {
+        z.charges--; z.gap = BURST_GAP;
+        this.wires.start(p.id, levelOf(b.y), b.x, b.z, -Math.sin(b.yaw), -Math.cos(b.yaw));
+        this.emit('wireBurst', { x: b.x, y: b.y, z: b.z, kind: p.id });
+      } else this.emit('wireDry', { x: b.x, y: b.y, z: b.z, kind: p.id });
+    }
+    return true;
+  }
+  /** Red wire comes up in a cell: every living dreamer standing there is cut (a bar) and slowed. */
+  private wireErupts(level: number, cx: number, cz: number) {
+    this.emit('wireUp', { x: cx + 0.5, y: level * H, z: cz + 0.5 });
+    for (const q of this.players.values()) {
+      const s = q.son, b = q.body;
+      if (!s || s.life !== 'vivo' || s.hide || s.caught || levelOf(b.y) !== level || Math.floor(b.x) !== cx || Math.floor(b.z) !== cz) continue;
+      const hp = s.hp; this.hurt(q.id, 1);
+      if (s.life === 'vivo' && s.hp < hp) s.slow = WIRE_SLOW_TIME;
     }
   }
   /** Gone from here, on the way to locker `id` (if it exists and no other nightmare is in it or going to it). */
@@ -546,12 +586,14 @@ export class Match implements Arena {
   /** After a living dreamer's body moved: glass underfoot, scratches when running, a fast vault just started. */
   private dreamerMoved(p: MPlayer, i: Input, moved: number, wasVault: boolean) {
     const b = p.body, a = p.aux;
-    a.glassCd = Math.max(0, a.glassCd - SIM_DT);
+    a.glassCd = Math.max(0, a.glassCd - SIM_DT); a.wireCd = Math.max(0, a.wireCd - SIM_DT);
     if (!wasVault && b.vault && b.vault.dur === VAULT_FAST) { this.cancel(p); this.emit('vault', { x: b.x, y: b.y, z: b.z }); this.alert(b.x, b.y, b.z); }
     else if (!wasVault && b.vault) { this.cancel(p); this.emit('vault', { x: b.x, y: b.y, z: b.z }); }
     if (!b.moving || b.vault) return;
     const cell = idx(Math.floor(b.x), Math.floor(b.z));
     if (!i.sneak && a.glassCd <= 0 && this.map.glass[levelOf(b.y)][cell] && !this.map.ramp[cell]) { a.glassCd = 1.2; this.emit('glass', { x: b.x, y: b.y, z: b.z }); this.alert(b.x, b.y, b.z, 28); }
+    // the Zelador's wire: as the glass, but it also catches at the legs
+    if (!i.sneak && a.wireCd <= 0 && this.wires.at(levelOf(b.y), Math.floor(b.x), Math.floor(b.z))) { a.wireCd = WIRE_GAP; p.son!.slow = WIRE_SLOW_TIME; this.emit('wire', { x: b.x, y: b.y, z: b.z, kind: p.id }); this.alert(b.x, b.y, b.z, WIRE_NOISE); }
     if (!b.running) return;
     a.walk += moved;
     while (a.walk >= SCRATCH_GAP) {
@@ -765,7 +807,7 @@ export class Match implements Arena {
   }
   private dreamerTimers(p: MPlayer) {
     const s = p.son!;
-    s.boost = Math.max(0, s.boost - SIM_DT); s.invuln = Math.max(0, s.invuln - SIM_DT); s.held = Math.max(0, s.held - SIM_DT);
+    s.boost = Math.max(0, s.boost - SIM_DT); s.invuln = Math.max(0, s.invuln - SIM_DT); s.held = Math.max(0, s.held - SIM_DT); s.slow = Math.max(0, s.slow - SIM_DT);
     if (s.life !== 'morto') return;
     const helpers = [...this.players.values()].filter((q) => q.son?.life === 'vivo' && q.son.action?.kind === 'revive' && q.son.action.target === p.id);
     s.respawn -= SIM_DT * (helpers.length ? REVIVE_MUL : 1);
@@ -817,7 +859,7 @@ export class Match implements Arena {
       id: p.id, side: p.side, x: b.x, y: b.y, z: b.z, yaw: b.yaw, moving: b.moving, running: b.running, sneaking: b.sneaking, vault: b.vault && { ...b.vault }, ack: p.ack,
       speedMul: mods.speedMul, frozen: mods.frozen, forward: !!mods.forward, prompt: this.promptOf(p.id),
       ...(s && g ? { son: { hp: s.hp, chances: s.chances, life: s.life, respawn: s.respawn, keys: s.inv.keys, medkit: s.inv.medkit, loaded: g.loaded, reserve: g.reserve, reloading: g.reloading, action: s.action && { ...s.action }, skill: s.skill && { ...s.skill }, aura: s.aura, corpse: s.corpse && { ...s.corpse }, hide: s.hide && { mode: s.hide.mode, locker: s.hide.locker, exposed: s.hide.hidden >= EXPOSE_TIME }, caught: s.caught, held: r2(s.held) } } : {}),
-      ...(p.pes ? { pes: { attack: p.pes.attack, stun: p.pes.stun, breaking: !!p.pes.breaking, power: powerSnap(p.pes.power) } } : {}),
+      ...(p.pes ? { pes: { kind: p.pes.kind, ...(p.pes.wire ? { wire: { down: p.pes.wire.down, charges: p.pes.wire.charges, gap: r2(p.pes.wire.gap), recharge: r2(p.pes.wire.recharge) } } : {}), attack: p.pes.attack, stun: p.pes.stun, breaking: !!p.pes.breaking, power: powerSnap(p.pes.power) } } : {}),
     };
   }
   world(): WorldState {
@@ -831,7 +873,7 @@ export class Match implements Arena {
       alerts: this.alerts.map((a) => ({ ...a })), scratches: this.scratches.flatMap((c) => [r2(c.x), r1(c.y), r2(c.z), r2(c.yaw), r1(c.t)]),
       twisted: (this.twisted?.list ?? []).flatMap((e) => [r2(e.x), r1(e.y), r2(e.z), r2(e.yaw), TSTATES.indexOf(e.state), r2(e.t), TKINDS.indexOf(e.kind)]),
       hands: (this.hands?.list ?? []).flatMap((h) => [r2(h.spot.x), r2(h.spot.z), h.spot.level, h.spot.mount === 'wall' ? 1 : 0, h.spot.nx, h.spot.nz, HSTATES.indexOf(h.state), r2(h.t)]),
-      result: this.result,
+      ...this.wires.pack(), result: this.result,
     };
   }
 }
