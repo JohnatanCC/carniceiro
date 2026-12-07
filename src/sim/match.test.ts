@@ -6,7 +6,7 @@ import { rng } from './rng';
 import { W, idx, FLOOR, B_NONE, surface } from './map';
 import { TWISTED_HP } from './twisted';
 import { noInput, SEARCH_TIME, type Input } from './game';
-import { Match, SIM_DT, MAX_QUEUE, SKILL_TIMEOUT, spawnPoints, modsOf, scratchList, applyWorld } from './match';
+import { Match, SIM_DT, MAX_QUEUE, SKILL_TIMEOUT, spawnPoints, modsOf, scratchList, applyWorld, twistedList, handList } from './match';
 import { lane } from './testLane';
 const fwd = (): Input => ({ ...noInput(), mz: 1 });
 const trio = () => new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }]);
@@ -799,5 +799,25 @@ describe('Match 2.3: os inimigos da escola', () => {
     const e = oneTwisted(mt), b = nearAt(mt, 'h', e, 3); b.yaw = Math.atan2(b.x - e.x, b.z - e.z);
     drive(mt, 'h', { firePressed: true }, 1);
     expect(e.hp).toBeLessThan(TWISTED_HP);
+  });
+});
+
+describe('Match 2.3: os inimigos na rede', () => {
+  it('the world carries every twisted and hand, and reads back the same', () => {
+    const mt = wild(), e = mt.twisted!.list[2], h = mt.hands!.list[1];
+    e.state = 'chase'; e.t = 1.234; h.state = 'emerging';
+    const w = mt.world(), tl = twistedList(w), hl = handList(w);
+    expect(tl).toHaveLength(8); expect(hl).toHaveLength(6);
+    expect(tl[2]).toMatchObject({ id: 2, state: 'chase', x: expect.closeTo(e.x, 2), z: expect.closeTo(e.z, 2), y: expect.closeTo(e.y, 1), t: expect.closeTo(1.23, 2) });
+    expect(hl[1]).toMatchObject({ id: 1, state: 'emerging', spot: { level: h.spot.level, mount: h.spot.mount, nx: h.spot.nx, nz: h.spot.nz, x: expect.closeTo(h.spot.x, 2), z: expect.closeTo(h.spot.z, 2) } });
+  });
+  it('with the enemies off the lists are empty', () => {
+    const w = quiet().world();
+    expect(twistedList(w)).toEqual([]); expect(handList(w)).toEqual([]);
+  });
+  it('a held dreamer: the snap says so, and frozen', () => {
+    const mt = wild(); son(mt, 'h').held = 1;
+    const sp = mt.snap().players.find((p) => p.id === 'h')!;
+    expect(sp.son!.held).toBe(1); expect(sp.frozen).toBe(true);
   });
 });

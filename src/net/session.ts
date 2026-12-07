@@ -189,7 +189,7 @@ export class Session {
       }
       case 'side': return this.applyFor(from, toggleSide(room, from));
       case 'ready': return this.applyFor(from, setReady(room, from, !!m.on));
-      case 'settings': { const p: Partial<Settings> = {}; if (m.size !== undefined) p.size = m.size; if (m.keys !== undefined) p.keys = m.keys; if (m.friendlyFire !== undefined) p.friendlyFire = !!m.friendlyFire; return this.applyFor(from, setSettings(room, from, p)); }
+      case 'settings': { const p: Partial<Settings> = {}; if (m.size !== undefined) p.size = m.size; if (m.keys !== undefined) p.keys = m.keys; if (m.friendlyFire !== undefined) p.friendlyFire = !!m.friendlyFire; if (m.enemies !== undefined) p.enemies = !!m.enemies; return this.applyFor(from, setSettings(room, from, p)); }
       case 'input': if (this.match && Array.isArray(m.inputs)) this.match.push(from, m.seq, m.inputs as Input[]); return;
       case 'leave': return this.dropGuest(from);
     }
@@ -219,10 +219,10 @@ export class Session {
   }
   private startMatch() {
     const room = this.room!, d = room.members.filter((x) => x.side === 'sonhador').length;
-    const settings = { size: resolveSize(room.settings, d), keys: resolveKeys(room.settings, d), friendlyFire: room.settings.friendlyFire };
+    const settings = { size: resolveSize(room.settings, d), keys: resolveKeys(room.settings, d), friendlyFire: room.settings.friendlyFire, enemies: room.settings.enemies };
     this.seed = Math.floor(Math.random() * 2 ** 31);
     this.members = room.members.map((x) => ({ ...x })); this.roster = this.members.map((x) => ({ ...x }));
-    this.match = new Match(this.seed, this.members, { keys: settings.keys, friendlyFire: settings.friendlyFire });
+    this.match = new Match(this.seed, this.members, { keys: settings.keys, friendlyFire: settings.friendlyFire, enemies: settings.enemies });
     this.sceneEvents = []; this.netEvents = []; this.steps = 0; this.prev = null;
     this.map = this.match.map;
     this.phase = 'partida';

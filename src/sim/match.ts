@@ -19,7 +19,8 @@ import {
 import { RADIUS, SP_RUN, VAULT_FAST, startVault } from './body';
 import { SEARCH_TIME } from './game';
 import { Hands } from './hands';
-import { TwistedPack } from './twisted';
+import { TwistedPack, TWISTED_HP, type Twisted, type TState } from './twisted';
+import type { Hand, HandState } from './hands';
 import type { Arena, Target } from './arena';
 /** a skill check the client never answered is a fail this long after it started (warning + one turn + slack) */
 export const SKILL_TIMEOUT = 2.3;
@@ -71,6 +72,8 @@ export interface SonSnap {
   /** in a locker (exposed: hidden long enough to show in the nightmare's locker view) */
   hide: { mode: Hide['mode']; locker: number; exposed: boolean } | null;
   caught: boolean;
+  /** seconds left held by A Mão */
+  held: number;
 }
 /** the nightmare's power as everyone sees it */
 export type PowerSnap = Pick<Power, 'mode' | 'locker' | 't' | 'cooldown' | 'stealth'>;
@@ -96,6 +99,10 @@ export interface WorldState {
   dropped: Dropped[]; doors: Doors; alerts: Alert[];
   /** the scratch marks packed flat, x, y, z, yaw, t each (rounded): they are most of a snap; read them with scratchList */
   scratches: number[];
+  /** the Retorcidos packed flat, x, y, z, yaw, state, t each; read them with twistedList */
+  twisted: number[];
+  /** the hands packed flat, x, z, level, wall (1) or floor (0), nx, nz, state, t each; read them with handList */
+  hands: number[];
   result: Result | null;
 }
 export interface Snap { t: number; players: SnapPlayer[]; world: WorldState; events: GameEvent[] }
@@ -104,6 +111,26 @@ const r2 = (v: number) => Math.round(v * 100) / 100, r1 = (v: number) => Math.ro
 export function scratchList(w: Pick<WorldState, 'scratches'>): Scratch[] {
   const s = w.scratches, out: Scratch[] = [];
   for (let i = 0; i + 4 < s.length; i += 5) out.push({ x: s[i], y: s[i + 1], z: s[i + 2], yaw: s[i + 3], t: s[i + 4] });
+  return out;
+}
+const TSTATES: TState[] = ['asleep', 'waking', 'chase', 'recoil', 'dodge', 'windup', 'lunge', 'recover', 'down', 'rising', 'home'];
+const HSTATES: HandState[] = ['hidden', 'emerging', 'grab', 'retract', 'gone'];
+/** The Retorcidos of a world state, as the view draws them. */
+export function twistedList(w: Pick<WorldState, 'twisted'>): Twisted[] {
+  const s = w.twisted ?? [], out: Twisted[] = [];
+  for (let i = 0; i + 5 < s.length; i += 6) {
+    const [x, y, z, yaw, st, t] = s.slice(i, i + 6), state = TSTATES[st] ?? 'asleep';
+    out.push({ id: i / 6, x, y, z, yaw, hp: state === 'down' ? 0 : TWISTED_HP, state, t, home: { x, y, z }, homeYaw: yaw, path: [], repath: 0, lost: 0, dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0, target: null });
+  }
+  return out;
+}
+/** The hands of a world state, as the view draws them. */
+export function handList(w: Pick<WorldState, 'hands'>): Hand[] {
+  const s = w.hands ?? [], out: Hand[] = [];
+  for (let i = 0; i + 7 < s.length; i += 8) {
+    const [x, z, level, wall, nx, nz, st, t] = s.slice(i, i + 8);
+    out.push({ id: i / 8, spot: { level, x, z, mount: wall ? 'wall' : 'floor', nx, nz }, state: HSTATES[st] ?? 'hidden', t, lit: 0, scratch: 0, goneFor: 0, moveAfter: false, who: null });
+  }
   return out;
 }
 const LOOT: Record<string, string> = { key: 'k', medkit: 'm', lock: 'l' };
@@ -780,7 +807,7 @@ export class Match implements Arena {
     return {
       id: p.id, side: p.side, x: b.x, y: b.y, z: b.z, yaw: b.yaw, moving: b.moving, running: b.running, sneaking: b.sneaking, vault: b.vault && { ...b.vault }, ack: p.ack,
       speedMul: mods.speedMul, frozen: mods.frozen, forward: !!mods.forward, prompt: this.promptOf(p.id),
-      ...(s && g ? { son: { hp: s.hp, chances: s.chances, life: s.life, respawn: s.respawn, keys: s.inv.keys, medkit: s.inv.medkit, loaded: g.loaded, reserve: g.reserve, reloading: g.reloading, action: s.action && { ...s.action }, skill: s.skill && { ...s.skill }, aura: s.aura, corpse: s.corpse && { ...s.corpse }, hide: s.hide && { mode: s.hide.mode, locker: s.hide.locker, exposed: s.hide.hidden >= EXPOSE_TIME }, caught: s.caught } } : {}),
+      ...(s && g ? { son: { hp: s.hp, chances: s.chances, life: s.life, respawn: s.respawn, keys: s.inv.keys, medkit: s.inv.medkit, loaded: g.loaded, reserve: g.reserve, reloading: g.reloading, action: s.action && { ...s.action }, skill: s.skill && { ...s.skill }, aura: s.aura, corpse: s.corpse && { ...s.corpse }, hide: s.hide && { mode: s.hide.mode, locker: s.hide.locker, exposed: s.hide.hidden >= EXPOSE_TIME }, caught: s.caught, held: r2(s.held) } } : {}),
       ...(p.pes ? { pes: { attack: p.pes.attack, stun: p.pes.stun, breaking: !!p.pes.breaking, power: powerSnap(p.pes.power) } } : {}),
     };
   }
@@ -793,6 +820,8 @@ export class Match implements Arena {
       lockers: m.lockers.map((l) => (l.locked ? '1' : l.lockUsed ? '2' : '0')).join(''),
       dropped: this.dropped.map((d) => ({ ...d })), doors: { ...this.doors },
       alerts: this.alerts.map((a) => ({ ...a })), scratches: this.scratches.flatMap((c) => [r2(c.x), r1(c.y), r2(c.z), r2(c.yaw), r1(c.t)]),
+      twisted: (this.twisted?.list ?? []).flatMap((e) => [r2(e.x), r1(e.y), r2(e.z), r2(e.yaw), TSTATES.indexOf(e.state), r2(e.t)]),
+      hands: (this.hands?.list ?? []).flatMap((h) => [r2(h.spot.x), r2(h.spot.z), h.spot.level, h.spot.mount === 'wall' ? 1 : 0, h.spot.nx, h.spot.nz, HSTATES.indexOf(h.state), r2(h.t)]),
       result: this.result,
     };
   }
