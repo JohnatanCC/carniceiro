@@ -14,7 +14,7 @@ const pes = (id: string): SnapPlayer => ({
   speedMul: 1, frozen: false, forward: false, prompt: null, pes: { attack: 'pronto', stun: 0, breaking: false, power: FREE },
 });
 const world = (w: Partial<WorldState> = {}): WorldState => ({
-  searched: '', loot: '', pallets: '', lockers: '', dropped: [], doors: { keys: 0, need: 3, open: false, timer: null, spikes: false }, alerts: [], scratches: [], result: null, ...w,
+  searched: '', loot: '', pallets: '', lockers: '', dropped: [], doors: { keys: 0, need: 3, open: false, timer: null, spikes: false }, alerts: [], scratches: [], twisted: [], hands: [], result: null, ...w,
 });
 
 describe('spectateTarget', () => {

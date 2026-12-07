@@ -6,7 +6,7 @@ import { HandsView, type HandsLike } from './hands';
 const floor: Spot = { level: 0, x: 5.5, z: 5.5, mount: 'floor', nx: 1, nz: 0 };
 const wall: Spot = { level: 1, x: 8.85, z: 5.5, mount: 'wall', nx: -1, nz: 0 }; // wall face at x = 9.2
 const mk = (): HandsLike => ({
-  hands: { list: [floor, wall].map((spot, id): Hand => ({ id, spot, state: 'hidden', t: 0, lit: 0, scratch: 0, goneFor: 0, moveAfter: false })) },
+  hands: { list: [floor, wall].map((spot, id): Hand => ({ id, spot, state: 'hidden', t: 0, lit: 0, scratch: 0, goneFor: 0, moveAfter: false, who: null })) },
   player: { x: 7, y: 0, z: 5.5 },
 });
 const run = (v: HandsView, s: number) => { for (let i = 0; i < Math.round(s * 60); i++) v.update(1 / 60); };

@@ -1,7 +1,7 @@
 import { GameMap, H, W, idx, surface } from './map';
 import type { P3 } from './nav';
 import type { Rng } from './rng';
-import type { Game, Input } from './game';
+import type { Arena, Target } from './arena';
 import type { Noise } from './monster';
 
 /**
@@ -27,6 +27,8 @@ export interface Twisted {
   /** lunge: direction and metres left */
   lx: number; lz: number; left: number;
   stepAcc: number;
+  /** the dreamer it is after (null: nobody) */
+  target: string | null;
 }
 
 /** 4 of the rooms on each floor, picked by the seed; a free cell well away from the doors and the start. */
@@ -55,21 +57,34 @@ export function twistedSpots(map: GameMap, R: Rng): { x: number; y: number; z: n
 
 export class TwistedPack {
   list: Twisted[];
-  constructor(private g: Game, private R: Rng) {
+  constructor(private g: Arena, private R: Rng) {
     this.list = twistedSpots(g.map, R).map((s, id) => ({
       id, x: s.x, y: s.y, z: s.z, yaw: s.yaw, hp: TWISTED_HP, state: 'asleep', t: 0,
       home: { x: s.x, y: s.y, z: s.z }, homeYaw: s.yaw, path: [], repath: 0, lost: 0,
-      dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0,
+      dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0, target: null,
     }));
     g.onShot = (hit) => { for (const e of this.list) if (e.state !== 'down') { const d = hit(e.x, e.z, e.y + 0.4); if (d > 0) this.hurt(e, d); } };
   }
 
   private set(e: Twisted, s: TState) { e.state = s; e.t = 0; }
-  private dist(e: Twisted) { const p = this.g.player; return Math.hypot(p.x - e.x, p.z - e.z); }
-  private sameLevel(e: Twisted) { return Math.abs(this.g.player.y - e.y) < 1.3; }
-  private sees(e: Twisted) { return this.sameLevel(e) && this.dist(e) < 16 && this.g.nav.los(e, this.g.player); }
+  /** The one it is after, while it can still be hurt (null: nobody). */
+  private tgt(e: Twisted): Target | null { return e.target ? this.g.targets().find((t) => t.id === e.target) ?? null : null; }
+  private distTo(e: Twisted, p: Target | null) { return p ? Math.hypot(p.x - e.x, p.z - e.z) : Infinity; }
+  private same(e: Twisted, p: Target | null) { return !!p && Math.abs(p.y - e.y) < 1.3; }
+  private seesT(e: Twisted, p: Target | null) { return !!p && this.same(e, p) && this.distTo(e, p) < 16 && this.g.nav.los(e, p); }
+  private dist(e: Twisted) { return this.distTo(e, this.tgt(e)); }
+  private sameLevel(e: Twisted) { return this.same(e, this.tgt(e)); }
+  private sees(e: Twisted) { return this.seesT(e, this.tgt(e)); }
   /** Nothing in the way of a lunge, not even something low (a desk, a window sill, a barricade). */
-  private clearRun(e: Twisted) { return this.sameLevel(e) && Math.abs(e.y - this.g.player.y) < 0.05 && this.g.nav.walkLine(e, this.g.player); }
+  private clearRun(e: Twisted) { const p = this.tgt(e); return !!p && this.same(e, p) && Math.abs(e.y - p.y) < 0.05 && this.g.nav.walkLine(e, p); }
+  /** The nearest one it sees, or (none in sight) the one it had, or the nearest on its floor. */
+  private choose(e: Twisted) {
+    let best: Target | null = null, bd = Infinity;
+    for (const t of this.g.targets()) { const d = this.distTo(e, t); if (d < bd && this.seesT(e, t)) { bd = d; best = t; } }
+    if (!best) best = this.tgt(e);
+    if (!best) for (const t of this.g.targets()) { const d = this.distTo(e, t); if (d < bd && this.same(e, t)) { bd = d; best = t; } }
+    e.target = best?.id ?? null;
+  }
   /** Downed barricades on his level: he goes round them like a wall. */
   private avoid(e: Twisted) {
     const level = Math.round(e.y / H), cells = this.g.map.pallets.filter((q) => q.level === level && q.state === 'down').flatMap((q) => q.cells);
@@ -91,15 +106,19 @@ export class TwistedPack {
   }
   private wake(e: Twisted) { this.set(e, 'waking'); this.g.emit('twistedWake', { id: e.id, x: e.x, y: e.y, z: e.z }); }
 
-  update(dt: number, _input: Input) {
-    const g = this.g, p = g.player, gun = g.gun;
+  update(dt: number) {
+    const g = this.g;
     for (const e of this.list) {
       e.t += dt;
-      const d = this.dist(e);
+      if (e.state === 'asleep') {
+        for (const t of g.targets()) if (this.same(e, t) && this.distTo(e, t) < (t.sneaking ? WAKE_SNEAK : WAKE_R) && g.nav.los(e, t)) { this.wake(e); e.target = t.id; break; }
+        continue;
+      }
+      // a target gone (hidden, down, out) or a nearer one in sight while chasing: look again
+      if (['chase', 'home', 'waking', 'rising'].includes(e.state) || !this.tgt(e)) this.choose(e);
+      const p = this.tgt(e), d = this.dist(e);
+      if (!p && ['dodge', 'windup', 'lunge'].includes(e.state)) { this.startChase(e); continue; }
       switch (e.state) {
-        case 'asleep':
-          if (this.sameLevel(e) && d < (p.sneaking ? WAKE_SNEAK : WAKE_R) && this.g.nav.los(e, p)) this.wake(e);
-          break;
         case 'waking': this.face(e, dt); if (e.t >= WAKE_TIME) this.startChase(e); break;
         case 'rising': if (e.t >= RISE_TIME) { if (this.sees(e)) this.startChase(e); else this.goHome(e); } break;
         case 'down': if (e.t >= KO_TIME) { e.hp = TWISTED_HP; this.set(e, 'rising'); g.emit('twistedRise', { id: e.id, x: e.x, y: e.y, z: e.z }); } break;
@@ -108,7 +127,7 @@ export class TwistedPack {
           if (e.lost > GIVE_UP) { this.goHome(e); break; }
           if (d < LUNGE_FROM && this.sees(e) && this.clearRun(e)) { this.set(e, 'windup'); g.emit('twistedLunge', { id: e.id, x: e.x, y: e.y, z: e.z }); break; }
           e.repath -= dt;
-          if (e.repath <= 0) { e.repath = 0.5; e.path = g.nav.findPath(e, p, this.avoid(e)) ?? []; }
+          if (e.repath <= 0) { e.repath = 0.5; e.path = p ? g.nav.findPath(e, p, this.avoid(e)) ?? [] : []; }
           this.moveAlong(e, dt, SP_CHASE);
           break;
         }
@@ -117,6 +136,7 @@ export class TwistedPack {
           if (this.moveAlong(e, dt, SP_HOME)) { e.yaw = e.homeYaw; this.set(e, 'asleep'); }
           break;
         case 'recoil': {
+          if (!p) { if (e.t >= RECOIL_TIME) this.startChase(e); break; }
           const ax = (e.x - p.x) / (d || 1), az = (e.z - p.z) / (d || 1);
           this.step(e, ax, az, SP_RECOIL * dt, true);
           e.yaw = Math.atan2(-ax, -az);
@@ -124,6 +144,8 @@ export class TwistedPack {
           break;
         }
         case 'dodge': {
+          if (!p) break;
+          const gun = p.gun;
           this.face(e, dt);
           if (!this.sees(e) && e.t > 1) { this.startChase(e); break; }
           const ax = (p.x - e.x) / (d || 1), az = (p.z - e.z) / (d || 1);
@@ -142,12 +164,12 @@ export class TwistedPack {
         }
         case 'windup':
           this.face(e, dt * 3);
-          if (e.t >= WINDUP) { const k = d || 1; e.lx = (p.x - e.x) / k; e.lz = (p.z - e.z) / k; e.left = LUNGE_LEN; e.yaw = Math.atan2(e.lx, e.lz); this.set(e, 'lunge'); }
+          if (e.t >= WINDUP && p) { const k = d || 1; e.lx = (p.x - e.x) / k; e.lz = (p.z - e.z) / k; e.left = LUNGE_LEN; e.yaw = Math.atan2(e.lx, e.lz); this.set(e, 'lunge'); }
           break;
         case 'lunge': {
           const mv = Math.min(e.left, SP_LUNGE * dt);
           const ok = this.step(e, e.lx, e.lz, mv, false); e.left -= mv;
-          if (this.sameLevel(e) && this.dist(e) < HIT_R) { g.damagePlayer(1, e); g.emit('twistedHit', { id: e.id, x: e.x, y: e.y, z: e.z }); this.set(e, 'recover'); e.left = RECOVER_HIT; break; }
+          if (p && this.sameLevel(e) && this.dist(e) < HIT_R) { g.damage(p.id, 1, e); g.emit('twistedHit', { id: e.id, x: e.x, y: e.y, z: e.z }); this.set(e, 'recover'); e.left = RECOVER_HIT; break; }
           if (!ok || e.left <= 0) { this.set(e, 'recover'); e.left = RECOVER_MISS; }
           break;
         }
@@ -165,7 +187,8 @@ export class TwistedPack {
     this.set(e, 'home');
   }
   private face(e: Twisted, dt: number) {
-    const p = this.g.player;
+    const p = this.tgt(e);
+    if (!p) return;
     let da = Math.atan2(p.x - e.x, p.z - e.z) - e.yaw; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
     e.yaw += da * Math.min(1, dt * 8);
   }

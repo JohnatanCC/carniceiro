@@ -11,14 +11,14 @@ export type ToHost =
   | { t: 'hello'; v: number; name: string }
   | { t: 'side' }
   | { t: 'ready'; on: boolean }
-  | { t: 'settings'; size?: Settings['size']; keys?: Settings['keys']; friendlyFire?: boolean }
+  | { t: 'settings'; size?: Settings['size']; keys?: Settings['keys']; friendlyFire?: boolean; enemies?: boolean }
   | { t: 'input'; seq: number; inputs: unknown[] }
   | { t: 'leave' };
 
 /** host → guests */
 export type ToGuest =
   | { t: 'room'; state: RoomState }
-  | { t: 'start'; seed: number; settings: { size: Exclude<Settings['size'], 'dinamico'>; keys: number; friendlyFire: boolean }; members: Member[] }
+  | { t: 'start'; seed: number; settings: { size: Exclude<Settings['size'], 'dinamico'>; keys: number; friendlyFire: boolean; enemies?: boolean }; members: Member[] }
   /** the match is over and its result shown: everyone back to the room */
   | { t: 'lobby'; state: RoomState }
   | { t: 'snap'; snap: unknown }

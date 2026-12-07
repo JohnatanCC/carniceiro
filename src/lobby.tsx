@@ -102,9 +102,10 @@ export function RoomScreen({ session, onLeave }: { session: Session; onLeave: ()
                 <button className="chip" onClick={() => session.setSettings({ keys: Math.min(MAX_KEYS, (keysN ?? resolveKeys(r.settings, r.members.filter((m) => m.side === 'sonhador').length)) + 1) })}>+</button>
               </div>
               <div className="set"><span>FOGO AMIGO</span><button className={r.settings.friendlyFire ? 'chip on' : 'chip'} onClick={() => session.setSettings({ friendlyFire: !r.settings.friendlyFire })}>{r.settings.friendlyFire ? 'LIGADO' : 'DESLIGADO'}</button></div>
+              <div className="set"><span>INIMIGOS DA ESCOLA</span><button className={r.settings.enemies ? 'chip on' : 'chip'} onClick={() => session.setSettings({ enemies: !r.settings.enemies })}>{r.settings.enemies ? 'LIGADO' : 'DESLIGADO'}</button></div>
             </>
           ) : (
-            <><div className="set"><span>MAPA</span>{s.size}</div><div className="set"><span>CHAVES</span>{s.keys}</div><div className="set"><span>FOGO AMIGO</span>{r.settings.friendlyFire ? 'Ligado' : 'Desligado'}</div></>
+            <><div className="set"><span>MAPA</span>{s.size}</div><div className="set"><span>CHAVES</span>{s.keys}</div><div className="set"><span>FOGO AMIGO</span>{r.settings.friendlyFire ? 'Ligado' : 'Desligado'}</div><div className="set"><span>INIMIGOS DA ESCOLA</span>{r.settings.enemies ? 'Ligado' : 'Desligado'}</div></>
           )}
         </div>
         </div>
