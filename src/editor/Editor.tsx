@@ -8,6 +8,7 @@ import {
   validate, rampAt, rampCells, setLampPower, inLot, ROOM_TYPES, KIND_NAMES, type Problem,
 } from './model';
 import { TABS, WALL_TOOLS, FLOOR_TOOLS, ITEMS, itemByCh, cellName, type TabId, type ToolId, type Item } from './catalog';
+import { Swatch } from './swatch';
 import { Icon, ItemArt } from './icons';
 import type { WallMode, Preview, PointerInfo, ViewMode } from './EditorView';
 import type { ZoneKind } from '../sim/map';
@@ -276,7 +277,7 @@ export default function Editor({ session, onSave, onTest, onExit }: Props) {
                     return (
                       <button key={f.id} className={'ed-card' + (on ? ' on' : '')} onClick={() => {
                         if (tab === 'paredes') { setWallFin(f.id); if (tool !== 'paintwall') setTool('paintwall'); } else { setFloorFin(f.id); if (!['tile', 'area', 'bucket'].includes(tool)) setTool('bucket'); }
-                      }}><i className="ed-swatch" style={{ background: f.swatch }} /><span>{f.name}</span></button>
+                      }}><Swatch f={f} /><span>{f.name}</span></button>
                     );
                   })
                   : tabItems.filter((i) => sub === 'Todos' || i.sub === sub).map((it) => (
@@ -363,7 +364,7 @@ function Inspector(p: {
     if (!sel && !region) {
       if (p.tab === 'paredes' || p.tab === 'pisos') {
         const f = p.tab === 'paredes' ? wallFinish(p.wallFin) : floorFinish(p.floorFin);
-        return <div className="ed-ins-item"><i className="ed-swatch big" style={{ background: f.swatch }} /><div><b>{f.name}</b><span>{p.tab === 'paredes' ? 'Acabamento escolhido para a ferramenta Pintar parede.' : 'Piso escolhido para Preencher, Ladrilho e Área.'}</span></div></div>;
+        return <div className="ed-ins-item"><Swatch f={f} big /><div><b>{f.name}</b><span>{p.tab === 'paredes' ? 'Acabamento escolhido para a ferramenta Pintar parede.' : 'Piso escolhido para Preencher, Ladrilho e Área.'}</span></div></div>;
       }
       return <p className="ed-empty">Escolha um item no catálogo para colocar, ou use Selecionar para ver e mudar o que já está no mapa.</p>;
     }
@@ -376,7 +377,7 @@ function Inspector(p: {
       const art = isSpawn ? 'spawn' : isExit ? 'exit' : isMonster ? 'monster' : itemByCh(ch) || ch === '^' ? ch : null;
       parts.push(
         <div key="head" className="ed-ins-item">
-          {art ? <div className="ed-ins-art"><ItemArt ch={art} size={44} /></div> : <i className="ed-swatch big" style={{ background: ch === '#' ? wallFinish(pt === ' ' ? 'a' : pt).swatch : floorFinish(pt === ' ' ? 'a' : pt).swatch }} />}
+          {art ? <div className="ed-ins-art"><ItemArt ch={art} size={44} /></div> : <Swatch f={ch === '#' ? wallFinish(pt === ' ' ? 'a' : pt) : floorFinish(pt === ' ' ? 'a' : pt)} big />}
           <div><b>{name}</b><span>X {x} · Z {z} · {level === 0 ? 'Térreo' : '2º andar'}{ch === '#' ? ` · ${wallFinish(pt === ' ' ? 'a' : pt).name}` : !art || ch === '.' ? ` · ${floorFinish(pt === ' ' ? 'a' : pt).name}` : ''}</span></div>
         </div>,
       );

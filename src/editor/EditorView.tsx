@@ -191,8 +191,8 @@ function WallCaps({ map, level, y, tex }: { map: EditMap; level: number; y: numb
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       const fin = wallFinish(id.split(':')[0]), inner = id.endsWith(':in');
-      // the half-wall texture laid flat would be stripes: its top is plain plaster, so the lid is plaster of that colour
-      const base = fin.base === 'wall' ? 'ceil' : fin.base, tint = fin.base === 'wall' ? (fin.tint === 0xffffff ? 0xb9b39c : fin.tint) : fin.tint;
+      // the lid shows the upper part of the wall (for a half wall, its plaster)
+      const base = `${fin.tex}_a`, tint = fin.tint ?? 0xffffff;
       // darker than the faces, so the top of a wall stands apart from the floor next to it
       const mat = new THREE.MeshBasicMaterial({ map: tex[base], color: new THREE.Color(tint).multiplyScalar(inner ? 0.3 : 0.74) });
       return { id, g, mat };

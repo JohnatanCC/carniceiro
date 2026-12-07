@@ -138,7 +138,7 @@ export function buildWorld(map: GameMap, tex: Textures, opts: WorldOpts = {}): W
   for (const n of names) if (!B[n].empty) { const g = B[n].build(); geoms.push(g); const m = new THREE.Mesh(g, mats[n]); m.renderOrder = n === 'blood' ? 1 : n === 'glass' ? 2 : 0; group.add(m); }
   for (const [key, { b, f }] of fin) {
     if (b.empty) continue;
-    mats[key] ??= bakedMat({ map: tex[f.base], color: f.tint });
+    mats[key] ??= bakedMat({ map: tex[`${f.tex}_a`], color: f.tint ?? 0xffffff });
     const g = b.build(); geoms.push(g); group.add(new THREE.Mesh(g, mats[key]));
   }
   const glowGeo = new THREE.BoxGeometry(1, 1, 1); geoms.push(glowGeo);
