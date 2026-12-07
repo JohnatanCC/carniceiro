@@ -116,18 +116,19 @@ export class AudioEngine {
       l.forwardX.value = f[0]; l.forwardY.value = f[1]; l.forwardZ.value = f[2]; l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0;
     } else { l.setPosition(p[0], p[1], p[2]); l.setOrientation(f[0], f[1], f[2], 0, 1, 0); }
   }
-  private panner(pos: Pos): PannerNode {
+  /** `far`: a sound that carries (a scream): it falls off half as fast with distance */
+  private panner(pos: Pos, far = false): PannerNode {
     const p = this.ctx!.createPanner();
-    p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 2.5; p.rolloffFactor = 1.4; p.maxDistance = 70;
+    p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = far ? 5 : 2.5; p.rolloffFactor = far ? 1 : 1.4; p.maxDistance = 70;
     p.positionX.value = pos[0]; p.positionY.value = pos[1]; p.positionZ.value = pos[2];
     return p;
   }
-  play(name: string, pos?: Pos | null, vol = 1, rate = 1) {
+  play(name: string, pos?: Pos | null, vol = 1, rate = 1, far = false) {
     const ctx = this.ctx, b = this.buf.get(name) ?? this.buf.get(name + Math.floor(Math.random() * (TAKES[name] ?? 0)));   // a built sound: any of its takes
     if (!ctx || !b || ctx.state !== 'running') return;
     const src = ctx.createBufferSource(); src.buffer = b; src.playbackRate.value = rate;
     const g = ctx.createGain(); g.gain.value = vol;
-    if (pos) src.connect(g).connect(this.panner(pos)).connect(this.master); else src.connect(g).connect(this.master);
+    if (pos) src.connect(g).connect(this.panner(pos, far)).connect(this.master); else src.connect(g).connect(this.master);
     src.start();
   }
   loop(key: string, name: string, pos: Pos | null, vol = 1) {

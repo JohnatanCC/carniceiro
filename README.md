@@ -85,6 +85,8 @@ O Retorcido também é um modelo do Blockbench: `src/assets/modelos/retorcido.bb
 
 **Lâmina Mortal.** É uma variação do Retorcido com uma lâmina no lugar de cada mão: `src/assets/modelos/lamina-mortal.bbmodel` (`npm run modelo:lamina` gera o inicial). Segue as mesmas regras e os mesmos grupos; não tem `dedo_*`, as lâminas ficam dentro de `mao_esq` / `mao_dir` e os grupos `garra_esq` / `garra_dir` (opcionais) marcam as pontas. Na vitrine do Retorcido, o botão "Lâmina Mortal" troca o modelo, e há os estados "Fugindo" e "Descansando". No jogo há uma por andar: tem o dobro da vida (80), cada golpe tira 2 barras, e com metade da vida ou menos ela foge do jogador; depois de 3 s sem ser vista de perto, deita e recupera 6 de vida por segundo até encher (chegar perto a levanta antes).
 
+**A voz deles.** Os Retorcidos urram grave, um grito rasgado de peito com um rosnado embaixo; a Lâmina Mortal urra mais fundo ainda, com duas vozes em trítono e um anel de aço no meio. Gritam ao acordar, ao dar o bote, ao levar tiro e, perseguindo alguém, a cada 2,2 a 4,2 s, então dá para ouvi-los chegando; ao cair, a voz afunda num gorgolejo. Os gritos alcançam mais longe que os outros sons, e os passos ficaram mais altos. Tudo é sintetizado em `src/sfx.ts` (`retGrito`, `lamGrito`, `retAgonia`); `npm run sons` grava todas as versões em `demo-musica/retorcidos.wav`.
+
 ### O Zelador (o segundo pesadelo)
 
 Um homem alto de macacão de faxineiro rasgado, a cabeça amarrada num pano velho com uma mancha de sangue no lugar de cada olho, arrastando uma espada enorme. No menu, `PESADELO: …` escolhe quem caça no NOVO JOGO; na sala do multiplayer, quem está do lado do pesadelo troca no botão `PESADELO: …`.

@@ -258,3 +258,28 @@ describe('Lâmina Mortal', () => {
     expect(l.map((e) => e.kind)).toEqual(['lamina', 'retorcido']); expect(l[0].state).toBe('rest');
   });
 });
+
+describe('Retorcido: ouve-se ele chegando', () => {
+  it('perseguindo, grita a cada poucos segundos, e o grito diz de que tipo ele é', () => {
+    const g = mk(), e = g.twisted.list[0];
+    near(g, e, 6); e.state = 'chase'; e.t = 0;
+    const gritos: { t: number; kind?: string }[] = [];
+    for (let t = 0; t < 12; t += 0.05) {
+      g.events.length = 0; near(g, e, 6); g.player.hp = 99; g.update(0.05, { ...noInput(), yaw: g.player.yaw });
+      for (const ev of g.events) if (ev.type === 'twistedCry' && ev.id === e.id) gritos.push({ t, kind: ev.kind });
+      if (e.state !== 'chase') { e.state = 'chase'; e.t = 0; }
+    }
+    expect(gritos.length).toBeGreaterThanOrEqual(3);
+    for (let k = 1; k < gritos.length; k++) { const gap = gritos[k].t - gritos[k - 1].t; expect(gap).toBeGreaterThan(1.9); expect(gap).toBeLessThan(4.6); }
+    expect(gritos[0].kind).toBe(e.kind);
+  });
+  it('dormindo, não grita; e todo som dele leva o tipo (o comum e a Lâmina soam diferentes)', () => {
+    const g = mk();
+    for (const o of g.twisted.list) o.state = 'asleep';
+    g.player.x = g.map.spawn.x; g.player.z = g.map.spawn.z; g.events.length = 0;
+    step(g, 10);
+    expect(g.events.filter((ev) => ev.type === 'twistedCry').length).toBe(0);
+    const e = g.twisted.list.find((o) => o.kind === 'lamina')!; near(g, e, 2.5); g.events.length = 0; step(g, 1.5);
+    const w = g.events.find((ev) => ev.type === 'twistedWake'); expect(w?.kind).toBe('lamina');
+  });
+});

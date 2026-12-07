@@ -85,3 +85,23 @@ describe('o Zelador', () => {
     for (const n of ['arame', 'arameSobe', 'arameSeco', 'zelRajada', 'zelGolpe']) { expect(SFX[n], n).toBeTypeOf('function'); expect(TAKES[n], n).toBeGreaterThan(0); }
   });
 });
+
+describe('os Retorcidos gritam', () => {
+  it('gritos graves: a maior parte da energia abaixo de 1 kHz, a Lâmina ainda mais funda; a agonia cai', () => {
+    for (const n of ['retGrito', 'lamGrito', 'retAgonia']) { expect(SFX[n], n).toBeTypeOf('function'); expect(TAKES[n], n).toBeGreaterThan(1); }
+    // the share of the energy left after a one-pole low-pass at 1 kHz
+    const grave = (d: Float32Array) => { const a = 1 - Math.exp(-2 * Math.PI * 1000 / SR); let y = 0, lo = 0, all = 0; for (const v of d) { y += (v - y) * a; lo += y * y; all += v * v; } return lo / all; };
+    const g = (n: string) => [1, 2, 3].reduce((s, k) => s + grave(SFX[n](SR, seeded(k))), 0) / 3;
+    expect(g('retGrito')).toBeGreaterThan(0.5); expect(g('lamGrito')).toBeGreaterThan(0.5);
+    const b = (n: string) => [1, 2, 3].reduce((s, k) => s + brilho(SFX[n](SR, seeded(k))), 0) / 3;
+    expect(b('lamGrito')).toBeLessThan(b('retGrito'));
+    // the wail falls: brighter at the start than at the end
+    const a = SFX.retAgonia(SR, seeded(4)), h = Math.floor(a.length / 2);
+    expect(brilho(a.subarray(0, h))).toBeGreaterThan(brilho(a.subarray(h)));
+  });
+  it('cada grito sai diferente (as tomadas variam)', () => {
+    const a = SFX.retGrito(SR, seeded(1)), c = SFX.retGrito(SR, seeded(2));
+    let diff = 0; for (let i = 0; i < Math.min(a.length, c.length); i++) diff += Math.abs(a[i] - c[i]);
+    expect(diff / Math.min(a.length, c.length)).toBeGreaterThan(0.02);
+  });
+});
