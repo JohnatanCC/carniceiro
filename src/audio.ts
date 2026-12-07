@@ -89,7 +89,7 @@ export class AudioEngine {
   private wantLoops = false; private wantMusica: string | undefined;
   /**
    * A Zelador is in this game: builds his loops now, one at a time between frames, so none is built in the middle of a
-   * chase, and his music `musica` (zelMusica.ts musicaNome), far to near, in the background.
+   * chase, and his music `musica` (zelMusica.ts MUSICA), far to near, in the background.
    */
   warm(musica?: string) {
     this.wantLoops = true; if (musica) this.wantMusica = musica;
@@ -165,7 +165,7 @@ export class AudioEngine {
   }
   /**
    * The terror radius: a section of the terror track looping (see terror.ts), crossfading in 0.6 s; null fades it out.
-   * `own`: the nightmare has its own music, a built loop per section named `own + band` (the Zelador's: zelMusica.ts musicaNome).
+   * `own`: the nightmare has its own music, a built loop per section named `own + band` (the Zelador's: zelMusica.ts MUSICA).
    */
   terror(band: number | null, own?: string) {
     const ctx = this.ctx; if (!ctx) return;
