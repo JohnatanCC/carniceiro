@@ -46,21 +46,21 @@ const png = (px, TW) => {
  */
 const CHARS = {
   // a young man in a dark hoodie (hood down), a backpack, jeans rolled at the ankle and dirty white sneakers; messy dark hair
-  denis: { h: 1.75, w: 1.0, seed: 11, skin: [196, 150, 120], hair: [30, 22, 18], hairHi: [78, 58, 44], eye: [74, 46, 28], lip: [156, 92, 82], hairline: 0.2, stubble: true,
+  denis: { h: 1.75, w: 1.0, seed: 11, skin: [196, 150, 120], hair: [30, 22, 18], hairHi: [78, 58, 44], eye: [74, 46, 28], lip: [156, 92, 82], hairline: 0.2, stubble: true, expr: { tilt: 1, crease: true, smirk: true },
     top: [48, 52, 64], top2: [28, 30, 38], string: [214, 210, 200], pants: [60, 80, 116], pants2: [36, 50, 78], stitch: [178, 130, 64],
     shoe: [216, 214, 206], shoe2: [160, 158, 152], sole: [64, 60, 58], lace: [236, 236, 230], pack: [116, 40, 34], pack2: [70, 22, 20], strap: [36, 36, 40] },
   // a young woman in a burgundy leather jacket, a first-aid bag on a strap, dark trousers and tall boots; long brown hair
-  bianca: { h: 1.69, w: 0.92, seed: 23, skin: [214, 172, 142], hair: [92, 54, 30], hairHi: [156, 102, 60], eye: [84, 100, 54], lip: [168, 62, 70], hairline: 0.18, fem: true,
+  bianca: { h: 1.69, w: 0.92, seed: 23, skin: [214, 172, 142], hair: [92, 54, 30], hairHi: [156, 102, 60], eye: [84, 100, 54], lip: [168, 62, 70], hairline: 0.18, fem: true, expr: { tilt: -1, frown: true, blush: 0.1 },
     top: [122, 28, 38], top2: [72, 14, 22], pants: [42, 42, 50], pants2: [24, 24, 30], stitch: [70, 70, 80],
     shoe: [56, 38, 28], shoe2: [32, 22, 16], sole: [22, 18, 16], lace: [60, 44, 30], bag: [92, 102, 72], bag2: [56, 62, 44], strap: [62, 68, 48], metal: [188, 180, 160] },
   // a small young woman: a short black bob with a fringe and a red clip, an oversized pale-yellow cardigan over a white
   // collar and a red bow, a pleated plaid skirt, dark tights, black shoes with a strap
-  emy: { h: 1.62, w: 0.88, seed: 37, skin: [230, 196, 168], hair: [20, 18, 26], hairHi: [70, 68, 92], eye: [44, 32, 28], lip: [206, 112, 124], hairline: 0.3, fem: true,
+  emy: { h: 1.62, w: 0.88, seed: 37, skin: [230, 196, 168], hair: [20, 18, 26], hairHi: [70, 68, 92], eye: [44, 32, 28], lip: [206, 112, 124], hairline: 0.3, fem: true, expr: { tilt: -1, wide: true, open: true, blush: 0.24 },
     top: [224, 206, 128], top2: [172, 152, 82], pants: [38, 36, 44], pants2: [22, 20, 28], shirt: [236, 236, 230], skirt: [56, 60, 98], skirt2: [128, 36, 44],
     shoe: [28, 24, 24], shoe2: [12, 10, 10], sole: [14, 12, 12], lace: [28, 24, 24], clip: [204, 46, 58], strap: [28, 24, 24] },
   // a big broad man: a green-and-brown flannel open over a grey tee, sleeves rolled, a shell bandolier across the chest,
   // a beard, a cap, cargo trousers, a belt with a brass buckle, laced work boots
-  douglas: { h: 1.82, w: 1.2, seed: 53, skin: [152, 106, 78], hair: [44, 32, 24], hairHi: [100, 78, 56], eye: [96, 116, 126], lip: [122, 72, 62], hairline: 0, capShade: 0.36, beard: true,
+  douglas: { h: 1.82, w: 1.2, seed: 53, skin: [152, 106, 78], hair: [44, 32, 24], hairHi: [100, 78, 56], eye: [96, 116, 126], lip: [122, 72, 62], hairline: 0, capShade: 0.3, beard: true, expr: { lift: 1, heavy: true, scar: true, crow: true },
     top: [74, 98, 62], top2: [108, 60, 36], tee: [130, 130, 134], pants: [108, 100, 74], pants2: [74, 68, 48], stitch: [140, 128, 90],
     shoe: [104, 70, 40], shoe2: [62, 40, 22], sole: [36, 28, 22], lace: [170, 150, 110], cap: [56, 64, 48], cap2: [30, 34, 26], belt: [46, 32, 22], brass: [200, 164, 84], shell: [156, 32, 30], strap: [70, 48, 30] },
 };
@@ -107,7 +107,7 @@ function make(who) {
 
   // the joints, for a 1.75 m body, scaled to this one's height; widths scaled by how broad they are
   const S = C.h / 1.75, W = C.w, j = (v) => v * S;
-  const ANKLE = j(1), KNEE = j(7.6), HIP = j(14.6), WAIST = j(15.2), CHEST = j(19.4), NECK = j(23.6), SHOULDER = j(22.7), ELBOW = j(18.4), WRIST = j(14.0), TOP = j(28);
+  const ANKLE = j(1), KNEE = j(7.6), HIP = j(14.6), WAIST = j(15.2), CHEST = j(19.4), NECK = j(23.6), SHOULDER = j(22.7), ELBOW = j(18.4), WRIST = j(14.0), TOP = j(28.25);
   const sideName = (m) => (m > 0 ? 'esq' : 'dir');
 
   // ── hips and skirt ──
@@ -183,11 +183,11 @@ function make(who) {
 
   // ── head ──
   const cabeca = sub(peito, 'cabeca', [0, NECK, 0]);
-  const HW = 4.2 * Math.min(1.08, Math.max(0.94, W)), HD = 4.4, HT = TOP, HF = -HD / 2;
-  const faceH = TOP - NECK - j(0.6);
+  const HW = 5.0 * Math.min(1.08, Math.max(0.94, W)), HD = 4.8, HT = TOP, HF = -HD / 2;
+  const faceH = TOP - NECK - j(0.1);
   box(cabeca, 'pescoco', [0, NECK - j(0.4), 0], 2.0 * W, j(1.2), 2.0 * W, 'skin');
-  box(cabeca, 'cabeca', [0, NECK + j(0.6), 0], HW, faceH, HD, 'skin', { north: 'face', up: 'hair', south: 'hair' });
-  const ears = () => { for (const m of [1, -1]) box(cabeca, `orelha_${sideName(m)}`, [m * (HW / 2 + 0.12), NECK + j(1.7), 0.3], 0.25, j(1.0), 0.8, 'skin'); };
+  box(cabeca, 'cabeca', [0, TOP - faceH, 0], HW, faceH, HD, 'skin', { north: 'face', up: 'hair', south: 'hair' });
+  const ears = () => { for (const m of [1, -1]) box(cabeca, `orelha_${sideName(m)}`, [m * (HW / 2 + 0.12), TOP - faceH * 0.68, 0.3], 0.25, j(1.1), 0.9, 'skin'); };
   if (who === 'denis') {
     ears();
     box(cabeca, 'cabelo', [0, HT - j(1.0), 0.15], HW + 0.5, j(1.5), HD + 0.4, 'hair');
@@ -202,8 +202,8 @@ function make(who) {
   } else if (who === 'bianca') {
     box(cabeca, 'cabelo', [0, HT - j(0.7), 0.1], HW + 0.5, j(1.3), HD + 0.4, 'hair');
     for (const m of [1, -1]) box(cabeca, `franja_${sideName(m)}`, [m * (HW / 4 + 0.15), HT - j(1.45), HF - 0.2], HW / 2 + 0.3, j(1.0), 0.5, 'hair', {}, [0, 0, m * 18]);
-    box(cabeca, 'cabelo_costas', [0, NECK - j(4.0), -HF + 0.3], HW + 0.6, HT - NECK + j(3.3), 1.0, 'hair');
-    box(cabeca, 'cabelo_ponta', [0, NECK - j(5.3), -HF + 0.45], HW - 0.4, j(1.5), 0.8, 'hair', {}, [8, 0, 0]);
+    box(cabeca, 'cabelo_costas', [0, NECK - j(4.0), -HF + 0.15], HW + 0.6, HT - NECK + j(3.3), 0.7, 'hair');
+    box(cabeca, 'cabelo_ponta', [0, NECK - j(5.3), -HF + 0.3], HW - 0.4, j(1.5), 0.6, 'hair', {}, [8, 0, 0]);
     for (const m of [1, -1]) box(cabeca, `cabelo_lado_${sideName(m)}`, [m * (HW / 2 + 0.25), NECK - j(0.6), 0.3], 0.6, HT - NECK - j(0.1), HD - 0.4, 'hair');
     // two locks in front of her shoulders
     for (const m of [1, -1]) box(peito, `mecha_frente_${sideName(m)}`, [m * (HW / 2 - 0.1), NECK - j(3.4), FP - 0.25], 1.0, j(3.2), 0.5, 'hair', {}, [0, 0, m * 5]);
@@ -212,12 +212,12 @@ function make(who) {
     for (const m of [1, -1]) box(cabeca, `cabelo_lado_${sideName(m)}`, [m * (HW / 2 + 0.3), NECK + j(0.2), 0.0], 0.7, HT - NECK - j(0.4), HD + 0.4, 'hair');
     box(cabeca, 'cabelo_nuca', [0, NECK + j(0.2), -HF + 0.25], HW + 0.6, HT - NECK - j(0.4), 0.7, 'hair');
     // a blunt fringe, in three uneven pieces, over her brows
-    for (const [k, [x, w, h]] of [[-1.25, 1.6, 1.0], [0.05, 1.5, 1.15], [1.3, 1.5, 0.95]].entries()) box(cabeca, `franja_${k}`, [x, HT - j(0.2) - j(h), HF - 0.2], w, j(h), 0.5, 'hair');
+    for (const [k, [x, w, h]] of [[-1.5, 1.9, 1.25], [0.05, 1.8, 1.4], [1.55, 1.8, 1.2]].entries()) box(cabeca, `franja_${k}`, [x, HT - j(0.2) - j(h), HF - 0.2], w, j(h), 0.5, 'hair');
     box(cabeca, 'presilha', [-(HW / 2 + 0.7), HT - j(1.7), -0.9], 0.25, 0.5, 1.3, 'clip');
   } else {
     ears();
     box(cabeca, 'bone', [0, HT - j(0.9), 0.1], HW + 0.5, j(1.6), HD + 0.5, 'cap', { north: 'capFront' });
-    box(cabeca, 'bone_botao', [0, HT + j(0.7), 0.1], 0.6, 0.25, 0.6, 'cap');
+    box(cabeca, 'bone_botao', [0, HT + j(0.7), 0.1], 0.6, 0.12, 0.6, 'cap');
     box(cabeca, 'aba', [0, HT - j(1.0), HF - 1.3], HW + 0.3, 0.35, 2.6, 'cap', { up: 'brim', down: 'brimUnder' }, [-6, 0, 0]);
     box(cabeca, 'cabelo_nuca', [0, NECK + j(1.2), -HF + 0.05], HW + 0.3, j(2.0), 0.5, 'hair');
     for (const m of [1, -1]) box(cabeca, `cabelo_lado_${sideName(m)}`, [m * (HW / 2 + 0.1), HT - j(2.6), 0.9], 0.3, j(1.6), HD - 1.8, 'hair');
@@ -309,32 +309,43 @@ function make(who) {
 
   // the face: hairline (or the cap's shadow), brows, eyes with iris, pupil and glint, the nose, the mouth, the jaw
   MAT.face = (q) => {
-    const { x, y, W: w, H: h } = q, sx = Math.min(x, w - 1 - x), dc = (w - 1) / 2 - sx;   // sx mirrored from the sides; dc from the middle
+    const { x, y, W: w, H: h } = q, sx = Math.min(x, w - 1 - x), dc = (w - 1) / 2 - sx, left = x < w / 2;   // sx mirrored from the sides; dc from the middle
     const shade = (c, k) => mix(c, [70, 34, 30], k), fem = !!C.fem;
-    const ec = Math.floor(w / 2) - 6, ey = Math.round(h * 0.46), by = ey - 3, ny = Math.round(h * 0.66), my = Math.round(h * 0.79);
+    // the expression: tilt > 0 brows down at the middle (determined), < 0 up (worried); lift lowers the brows; wide eyes;
+    // heavy lids; smirk, frown or an open mouth; a scar; crow's feet; blush
+    const E = C.expr ?? {}, R = E.wide ? 3 : 2;
+    const ec = Math.floor(w / 2) - 7, ey = Math.round(h * 0.45), by = ey - 3 + (E.lift ?? 0) - (E.wide ? 1 : 0), ny = Math.round(h * 0.66), my = Math.round(h * 0.79);
     if (C.hairline > 0 && y < Math.round(h * C.hairline) + (hash(x, 1, 61) < 0.35 ? 1 : 0)) return MAT.hair(q);
     let c = MAT.skin(q);
     if (C.capShade && y < Math.round(h * C.capShade)) c = shade(c, 0.32);
     if (sx < 3) c = shade(c, 0.2 - sx * 0.06);
     if (y >= h - 2) c = shade(c, 0.1);
-    // brows
-    const brow = mix(C.hair, [0, 0, 0], 0.2);
-    if (y === by && sx >= ec - 2 && sx <= ec + 3) return fem ? mix(c, brow, 0.55) : brow;
-    if (y === by + 1 && sx >= ec - 3 && sx <= ec + 3) return fem ? mix(brow, c, 0.1) : brow;
+    // an old scar down through the left brow and onto the cheek
+    if (E.scar && left && y >= by - 3 && y <= ey + R + 5 && !(y >= ey && y <= ey + R) && Math.abs((x - (ec - 2)) - (y - (by - 3)) * 0.5) < 0.5) return mix(c, [182, 112, 102], 0.6);
+    // brows, tilted by the expression
+    const brow = mix(C.hair, [0, 0, 0], 0.2), br = y - Math.round((E.tilt ?? 0) * (sx - ec) / 3);
+    if (sx >= ec - 3 && sx <= ec + 3) {
+      if (br === by && sx >= ec - 2) return fem ? mix(c, brow, 0.55) : brow;
+      if (br === by + 1) return fem ? mix(brow, c, 0.1) : brow;
+    }
+    if (E.crease && dc < 1 && y >= by && y <= by + 2) c = shade(c, 0.2);
     if (y > by + 1 && y < ey && sx >= ec - 3 && sx <= ec + 4) c = shade(c, 0.12);
     // eyes
     const lid = mix(C.hair, [20, 12, 10], 0.5), inEye = sx >= ec - 2 && sx <= ec + 3;
     if (y === ey && sx >= ec - 3 && sx <= ec + 3) return lid;
     if (fem && y === ey - 1 && sx === ec - 3) return lid;
-    if ((y === ey + 1 || y === ey + 2) && inEye) {
-      if (sx === ec || sx === ec + 1) {
-        if (y === ey + 1 && sx === ec) return lighten(C.eye, 0.6);
-        if (y === ey + 1) return darken(C.eye, 0.65);
+    if (y > ey && y <= ey + R && inEye) {
+      if (E.heavy && y === ey + 1) return shade(mix(c, lid, 0.3), 0.15);   // the lid half down
+      if ((sx === ec || sx === ec + 1) && y <= ey + 2) {
+        const top = E.heavy ? ey + 2 : ey + 1;
+        if (y === top && sx === ec) return lighten(C.eye, 0.6);
+        if (y === top) return darken(C.eye, 0.65);
         return C.eye;
       }
-      return y === ey + 2 ? [212, 204, 194] : [236, 230, 222];
+      return y === ey + R ? [212, 204, 194] : [236, 230, 222];
     }
-    if (y === ey + 3 && inEye) c = shade(c, 0.1);
+    if (y === ey + R + 1 && inEye) c = shade(c, 0.1);
+    if (E.crow && sx === ec - 4 && (y === ey || y === ey + 2)) c = shade(c, 0.22);
     // nose: a lit ridge, its sides, the nostrils and the shadow under it
     if (y > ey && y < ny && dc < 1) c = lighten(c, 0.07);
     if (y > ey + 1 && y < ny && dc >= 1 && dc < 2) c = shade(c, 0.1);
@@ -342,14 +353,25 @@ function make(who) {
     if (y === ny && dc >= 1 && dc < 2.5) c = shade(c, 0.45);
     if (y === ny + 1 && dc < 2.5) c = shade(c, 0.12);
     // mouth
-    const lips = (y === my && dc < 3.5) || (y === my + 1 && dc < 2.5);
-    if (y === my && dc < 3.5) c = mix(C.lip, [40, 14, 14], fem ? 0.25 : 0.5);
-    if (y === my - 1 && fem && dc < 2.5) c = mix(C.lip, c, 0.35);
-    if (y === my + 1 && dc < 2.5) c = mix(c, C.lip, fem ? 0.75 : 0.4);
-    if (y === my + 2 && dc < 2.5) c = shade(c, 0.12);
-    if (fem && y >= ey + 3 && y <= ey + 5 && sx >= ec - 3 && sx <= ec + 1) c = mix(c, [226, 110, 110], 0.14);
+    let lips = false;
+    if (E.open) {
+      // a small open mouth, a gasp
+      if ((y === my || y === my + 1) && dc < 1.5) { lips = true; c = [62, 20, 24]; }
+      else if (((y === my - 1 || y === my + 2) && dc < 2) || ((y === my || y === my + 1) && dc < 2.5)) { lips = true; c = mix(c, C.lip, 0.75); }
+    } else {
+      // the line between the lips: straight, one corner up (smirk) or both down (frown)
+      let line = y === my && dc < 3.5;
+      if (E.smirk && left) line = (y === my && dc < 2.5) || (y === my - 1 && dc >= 2.5 && dc < 4.5);
+      if (E.frown) line = (y === my && dc < 2.5) || (y === my + 1 && dc >= 2.5 && dc < 4);
+      if (line) { lips = true; c = mix(C.lip, [40, 14, 14], fem ? 0.25 : 0.5); }
+      else if (y === my - 1 && fem && dc < 2.5) c = mix(C.lip, c, 0.35);
+      else if (y === my + 1 && dc < 2.5) { lips = true; c = mix(c, C.lip, fem ? 0.75 : 0.4); }
+      if (E.smirk && left && y === my && dc >= 4.5 && dc < 5.5) c = shade(c, 0.2);   // the dimple
+    }
+    if (y === my + (E.open ? 3 : 2) && dc < 2.5) c = shade(c, 0.12);
+    if (fem && y >= ey + R + 1 && y <= ey + R + 3 && sx >= ec - 3 && sx <= ec + 1) c = mix(c, [226, 110, 110], E.blush ?? 0.14);
     // stubble, or the beard
-    if (C.stubble && !lips && (y > ny + 1 || (sx < 3 && y > ey + 4)) && hash(x, y, 62) < 0.3) c = mix(c, C.hair, 0.16 + (y > my + 1 ? 0.06 : 0));
+    if (C.stubble && !lips && (y > my + 1 || (y > ny + 1 && dc < 5) || (sx < 3 && y > ny)) && hash(x, y, 62) < 0.25) c = mix(c, C.hair, 0.15);
     if (C.beard && !lips && (y >= my - 1 || (sx < 5 && y > ey + 2))) return MAT.beard(q);
     return c;
   };
