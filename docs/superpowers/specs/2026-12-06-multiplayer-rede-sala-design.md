@@ -64,8 +64,11 @@ muda.
 3. **Protocolo** (`src/net/protocol.ts`): mensagens tipadas e versionadas (`v` no hello). Sala: `hello`, `roster`,
    `side`, `ready`, `settings`, `start`, `leave`. Partida: `input` (cliente → anfitrião), `snap` (anfitrião → clientes).
 4. **Sala** (`src/net/room.ts`, puro): estado da sala e regras. Testável sem rede.
-5. **Simulação com vários jogadores**: `Game` passa de `player` único para uma lista de jogadores com id; `update(dt,
-   inputs: Map<id, Input>)`. O modo de 1 jogador vira o caso de 1 jogador.
+5. **Simulação com vários jogadores:** o movimento do jogador (andar, colidir, deslizar no canto, pular janela) sai do
+   `Game` para funções puras em `sim/body.ts`, usadas pelo `Game` (1 jogador, sem mudança de comportamento) e por uma
+   partida multiplayer própria, `sim/match.ts` (`Match`), com vários jogadores e `step(dt)` consumindo o `Input` de cada
+   um. *(Decisão do plano: neste projeto a partida é só andar; o projeto 2, com interações e IA, decide como `Game` e
+   `Match` se juntam.)*
 6. **Cena da sala** (`src/render/lobbyScene.tsx`) e **tela** (`src/lobby.tsx`): UI no estilo PS2 do menu.
 
 ### A sala
