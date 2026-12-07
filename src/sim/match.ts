@@ -797,6 +797,8 @@ export class Match implements Arena {
     this.emit('shot', { x: b.x, y: b.y, z: b.z, kind: p.id });
     this.twisted?.hear({ x: b.x, y: b.y, z: b.z, radius: SHOT_NOISE, kind: 'shot' });
     this.onShot?.((x, z, y) => shotDamageAt(this.nav, b, x, z, y));
+    // the Zelador's fences come down under fire
+    for (const at of this.wires.shoot((x, z, y) => shotDamageAt(this.nav, b, x, z, y))) this.emit('fenceDown', at);
     for (const q of this.players.values()) {
       if (q === p) continue;
       const dmg = shotDamageAt(this.nav, b, q.body.x, q.body.z, q.body.y);

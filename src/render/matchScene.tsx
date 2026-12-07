@@ -178,6 +178,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         case 'wire': audio.play('arame', mineE(e) ? null : pos(e, 0.2), 1.0, rnd(0.9, 1.1)); if (mineE(e)) r.cam.shake(0.25); break;
         case 'wireBurst': audio.play('zelRajada', mineE(e) ? null : pos(e, 0.3), 1.1, rnd(0.95, 1.05)); r.cam.shake(mineE(e) ? 0.3 : nearMe(e, 8) * 0.3); break;
         case 'wireDry': if (mineE(e)) audio.play('arameSeco', null, 0.8); break;
+        case 'fenceDown': audio.play('arame', pos(e, 1.2), 1.2, rnd(0.6, 0.7)); audio.play('arameSobe', pos(e, 1.2), 0.9, 0.7); break;
         case 'wireUp': audio.play('arameSobe', pos(e, 0.3), 0.8, rnd(0.9, 1.15)); break;
         case 'palletHit': case 'stun': if (kindOf(e.kind) === 'zelador') audio.play('zelGolpe', pos(e, 1.8), 1.0, 0.6); else audio.play('roar1', pos(e, 1.8), 1.0); break;
         case 'hit':

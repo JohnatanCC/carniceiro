@@ -16,7 +16,9 @@ export const ZEL_OSSOS: string[] = ['quadril', 'tronco', 'peito', 'cabeca', 'esp
 const RETOS = ZEL_OSSOS.filter((n) => !n.startsWith('espada'));
 
 /** what he is doing, as the view shows it */
-export type ZAnim = 'parado' | 'andando' | 'arrastando' | 'preparando' | 'investida' | 'golpe' | 'pausa' | 'rajada' | 'atordoado' | 'quebrando' | 'abrindo' | 'matando';
+export type ZAnim = 'parado' | 'andando' | 'arrastando' | 'preparando' | 'investida' | 'golpe' | 'pausa' | 'rajada' | 'atordoado' | 'quebrando' | 'abrindo' | 'matando'
+  /** his kill, offline (zeladorMorte.ts): the free arm drawn back, the punch, the blade levelled, driven in, and raised with the dreamer on it */
+  | 'mataRecua' | 'mataSoco' | 'mataArma' | 'mataFinca' | 'mataErgue';
 /** seconds the burst's stab shows after the charge is spent */
 export const BURST_SHOW = 0.6;
 /** The Zelador's animation for a nightmare's state: the capture and the locker first, then stunned and breaking, the burst just fired, the attack, the blade down, walking. */
@@ -46,9 +48,17 @@ export function zelAnimAI(m: { state: string; t: number; burstT: number; path: u
  * points, as a pitch in the world: 0 straight back, + down (π/2 straight down), − up, and past −π/2 it comes over the
  * top to the front (−π straight ahead, −π − x forward and down). `drag` (0..1) instead rests its point on the floor behind him.
  */
-export interface ZPose { lean: number; twist: number; head: number; armR: number; outR: number; elbowR: number; blade: number; drag: number; armL: number; elbowL: number; crouch: number }
-const Z = (o: Partial<ZPose>): ZPose => ({ lean: 0.08, twist: 0, head: 0.05, armR: -0.12, outR: 0.1, elbowR: 0.12, blade: 0.4, drag: 1, armL: 0, elbowL: 0.15, crouch: 0, ...o });
+export interface ZPose { lean: number; twist: number; head: number; armR: number; outR: number; elbowR: number; blade: number; drag: number; armL: number; elbowL: number; crouch: number;
+  /** his kill (0..1): the left fist is sent at the dreamer's face, the blade is run through their chest (`ZeladorLike.alvo`) */
+  punch: number; stab: number }
+const Z = (o: Partial<ZPose>): ZPose => ({ lean: 0.08, twist: 0, head: 0.05, armR: -0.12, outR: 0.1, elbowR: 0.12, blade: 0.4, drag: 1, armL: 0, elbowL: 0.15, crouch: 0, punch: 0, stab: 0, ...o });
 export const ZPOSES: Record<ZAnim, ZPose> = {
+  mataRecua: Z({ lean: -0.05, twist: 0.45, head: 0.1, armL: -0.9, elbowL: 1.7 }),
+  mataSoco: Z({ lean: 0.3, twist: -0.45, head: 0.15, armL: 1.6, elbowL: 0.1, crouch: 0.03, punch: 1 }),
+  // the blade raised beside his head, point up, before it comes down into them
+  mataArma: Z({ lean: -0.02, twist: -0.3, head: 0.1, armR: 0.5, outR: 0.25, elbowR: 1.5, blade: -Math.PI / 2 - 0.2, drag: 0, armL: 0.4, elbowL: 0.9 }),
+  mataFinca: Z({ lean: 0.36, twist: 0.3, head: 0.15, armR: 0.95, outR: 0.02, elbowR: 0.3, blade: -Math.PI - 0.12, drag: 0, armL: 0.3, elbowL: 0.6, crouch: 0.05, stab: 1 }),
+  mataErgue: Z({ lean: -0.14, twist: 0.1, head: -0.35, armR: 1.3, outR: 0.02, elbowR: 0.45, blade: -Math.PI + 0.4, drag: 0, armL: 0.5, elbowL: 0.9, stab: 1 }),
   parado: Z({}),
   andando: Z({ lean: 0.12 }),
   // the blade pressed into the floor: bent over it, the arm hauling it along
@@ -67,13 +77,15 @@ export const ZPOSES: Record<ZAnim, ZPose> = {
   matando: Z({ lean: 0.45, head: 0.3, armR: 1.4, elbowR: 0.3, blade: -3.5, drag: 0, armL: 0.9, elbowL: 0.4 }),
 };
 /** spring stiffness and damping per animation: the blows are fast and overshoot, the rest is heavy */
-const ZSPRING: Partial<Record<ZAnim, [number, number]>> = { golpe: [260, 0.6], rajada: [220, 0.6], preparando: [110, 0.8], investida: [110, 0.8], atordoado: [160, 0.5], matando: [140, 0.6] };
+const ZSPRING: Partial<Record<ZAnim, [number, number]>> = { golpe: [260, 0.6], rajada: [220, 0.6], preparando: [110, 0.8], investida: [110, 0.8], atordoado: [160, 0.5], matando: [140, 0.6], mataRecua: [130, 0.8], mataSoco: [340, 0.55], mataArma: [90, 0.85], mataFinca: [360, 0.6], mataErgue: [26, 0.85] };
 const KEYS = Object.keys(ZPOSES.parado) as (keyof ZPose)[];
 /** metres walked per full step cycle (two steps) */
 const STRIDE = 1.7;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-export interface ZeladorLike { x: number; y: number; z: number; /** facing: 0 looks along +z */ yaw: number; anim: ZAnim }
+export interface ZeladorLike { x: number; y: number; z: number; /** facing: 0 looks along +z */ yaw: number; anim: ZAnim;
+  /** his kill: where the dreamer's face and chest are (world), for the punch and the blade */
+  alvo?: { rosto: { x: number; y: number; z: number }; peito: { x: number; y: number; z: number } } }
 
 let MODEL: BBModel | null = null, TEX: THREE.Texture | null = null;
 function model(): BBModel {
@@ -89,6 +101,7 @@ function model(): BBModel {
   return MODEL;
 }
 const _e = new THREE.Euler(0, 0, 0, 'ZYX'), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
+const _a = new THREE.Vector3(), _pq = new THREE.Quaternion(), _nq = new THREE.Quaternion();
 
 /** One Zelador: the model as a single skinned mesh, posed by turning its bones. */
 export class ZeladorView {
@@ -119,6 +132,17 @@ export class ZeladorView {
   private turn(name: string, x: number, y = 0, z = 0) {
     const b = this.bb.bones.get(name), r = this.bb.rest.get(name); if (!b || !r) return;
     b.quaternion.copy(r.q).multiply(_q.setFromEuler(_e.set(x, y, z, 'ZYX')));
+  }
+  /** Swings `bone` (by `w`, 0..1) so that the line from it to its descendant `end` passes through `at` (world). */
+  private aim(bone: string, end: string, at: { x: number; y: number; z: number }, w: number) {
+    const b = this.bb.bones.get(bone), e = this.bb.bones.get(end); if (!b || !e || !b.parent || !(w > 1e-3)) return;
+    this.group.updateMatrixWorld(true);
+    const o = _v.setFromMatrixPosition(b.matrixWorld), cur = _w.setFromMatrixPosition(e.matrixWorld).sub(o), des = _a.set(at.x, at.y, at.z).sub(o);
+    if (cur.lengthSq() < 1e-6 || des.lengthSq() < 1e-6) return;
+    // the arc in the world, carried into the bone's parent's frame
+    _q.setFromUnitVectors(cur.normalize(), des.normalize()); b.parent.getWorldQuaternion(_pq);
+    _nq.copy(_pq).invert().multiply(_q).multiply(_pq).multiply(b.quaternion);
+    b.quaternion.slerp(_nq, Math.min(1, w));
   }
   /** World position of a bone (the origin when the model lacks it). */
   bonePos(name: string, out: THREE.Vector3): THREE.Vector3 {
@@ -175,6 +199,7 @@ export class ZeladorView {
       if (Math.sin(pitch + this.tipOff) > reach) pitch = Math.cos(pitch + this.tipOff) < 0 ? -Math.PI - Math.asin(reach) - this.tipOff : rest;
     }
     this.turn('espada', pitch - chain - this.restTilt, 0, 0);
+    if (m.alvo) { this.aim('braco_esq', 'mao_esq', m.alvo.rosto, sp.punch.x); this.aim('espada', 'espada_ponta', m.alvo.peito, sp.stab.x); }
   }
   /** Height of the blade's point over his floor (tests, and the sparks). */
   tipHeight(m: { y: number }): number { return this.bonePos('espada_ponta', _w).y - m.y; }

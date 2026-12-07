@@ -7,6 +7,8 @@ export interface FxSignals {
   hp: number; maxHp: number; tension: number; dead: boolean; held: boolean;
   /** seconds into the Carniceiro's kill scene, when that is how the player died */
   kill?: number;
+  /** extra darkness over everything, 0..1 (the Zelador's wire closing on the screen) */
+  dim?: number;
 }
 /** the kill scene cuts to black here (s), over this long */
 const KILL_CUT = 5.4, KILL_FADE = 0.2;
@@ -55,6 +57,7 @@ export class ScreenFx {
       v.blood = Math.min(1, this.damage * 0.85 + close * 0.3); v.vignette = Math.min(1, 0.25 + close * 0.6);
       v.desat = close * 0.25; v.warp = 0.003; v.dark = Math.max(0, Math.min(1, (s.kill - KILL_CUT) / KILL_FADE));
     }
+    if (s.dim) v.dark = Math.max(v.dark, Math.min(1, s.dim));
     return v;
   }
 }

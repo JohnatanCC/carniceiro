@@ -9,6 +9,8 @@ export const BASE_FOV = 72;
 const EYE = 1.62, EYE_SNEAK = 1.15, EYE_DEAD = 0.28, HELD_DROP = 0.35;
 /** the Carniceiro's kill: when the dreamer is knocked down (s), the eye height on the floor, how far back they land (m) */
 const KILL_FALL = 0.9, EYE_KILL = 0.25, KILL_BACK = 0.45;
+/** the Zelador's kill: how high his blade lifts the dreamer (m) */
+const HANG_UP = 0.7;
 
 export interface CamInput {
   x: number; y: number; z: number; yaw: number; pitch: number;
@@ -33,12 +35,19 @@ export class CameraRig {
   private kPitch = sp(); private kYaw = sp(); private kRoll = sp(); private kFov = sp(); private dip = sp();
   private trauma = 0; private exertion = 0; private deadSide = 1;
   private killT: number | null = null; private face = { x: 0, y: 0, z: 0 }; private aimYaw = sp(); private aimPitch = sp(); private back = sp(); private bx = 0; private bz = -1; private joltSide = 1;
+  /** the Zelador's kill: 0 standing … 1 lifted on the blade (null: not his) */
+  private hang: number | null = null;
 
   /**
    * The Carniceiro's kill, `t` seconds in (call every frame while dead): the view is held on `face` (world) and
    * trembles while he screams, then the dreamer falls on their back and lies there looking up at him.
    */
-  kill(t: number, face: { x: number; y: number; z: number }) { this.killT = t; this.face.x = face.x; this.face.y = face.y; this.face.z = face.z; }
+  kill(t: number, face: { x: number; y: number; z: number }) { this.hang = null; this.killT = t; this.face.x = face.x; this.face.y = face.y; this.face.z = face.z; }
+  /**
+   * The Zelador's kill, `t` seconds in (call every frame while dead): the dreamer stays on their feet, eyes held on
+   * `face`, and is then raised on the blade (`lift` 0..1), head hanging, looking down at him.
+   */
+  impale(t: number, face: { x: number; y: number; z: number }, lift: number) { this.kill(t, face); this.hang = Math.max(0, Math.min(1, lift)); }
   /** A stab lands: the view jerks, one side then the other. */
   jolt() { this.joltSide = -this.joltSide; this.kPitch.v += 1.1; this.kRoll.v += 1.6 * this.joltSide; this.kFov.v -= 30; this.shake(0.3); }
 
@@ -74,11 +83,11 @@ export class CameraRig {
     const hurt = 1 - i.hp / i.maxHp;
     this.breath += dt * 2 * Math.PI * (0.25 + this.exertion * 0.45 + hurt * 0.15 + i.tension * 0.15);
     // eye height: crouch, the pull of A Mão, the fall
-    const kill = i.dead && this.killT !== null, fallen = kill && this.killT! >= KILL_FALL;
-    const eye = kill ? (fallen ? EYE_KILL : EYE) : i.dead ? EYE_DEAD : (i.sneaking ? EYE_SNEAK : EYE) - (i.held ? HELD_DROP : 0);
+    const kill = i.dead && this.killT !== null, hung = kill && this.hang !== null, fallen = kill && !hung && this.killT! >= KILL_FALL;
+    const eye = hung ? EYE + HANG_UP * this.hang! : kill ? (fallen ? EYE_KILL : EYE) : i.dead ? EYE_DEAD : (i.sneaking ? EYE_SNEAK : EYE) - (i.held ? HELD_DROP : 0);
     if (i.dead) springTo(this.eye, eye, dt, 20, 0.6); else springTo(this.eye, eye, dt, 30, 1);
     // lean into sidesteps and turns; on death the head rolls onto its side
-    const lean = kill ? 0 : i.dead ? this.deadSide * 1.35 : i.vault !== null ? 0 : clamp(-vr * 0.009, 0.05) + clamp(yawRate * 0.006, 0.04);
+    const lean = hung ? 0.22 * this.hang! : kill ? 0 : i.dead ? this.deadSide * 1.35 : i.vault !== null ? 0 : clamp(-vr * 0.009, 0.05) + clamp(yawRate * 0.006, 0.04);
     if (i.dead) springTo(this.lean, lean, dt, 14, 0.55); else springTo(this.lean, lean, dt, 30, 1);
     springTo(this.look, i.held ? -0.3 : i.dead && !kill ? 0.15 : 0, dt, 25, 0.9);
     if (kill) {
@@ -87,7 +96,8 @@ export class CameraRig {
       if (h > 1e-3) { this.bx = dx / h; this.bz = dz / h; springTo(this.aimYaw, this.aimYaw.x + wrapAngle(Math.atan2(-dx, -dz) - i.yaw - this.aimYaw.x), dt, 90, 0.9); }
       springTo(this.aimPitch, clamp(Math.atan2(dy, h + this.back.x), 1.3) - i.pitch, dt, 90, 0.9);
       springTo(this.back, fallen ? KILL_BACK : 0, dt, 22, 0.7);
-      if (!fallen) this.trauma = Math.max(this.trauma, 0.6);
+      if (hung) this.trauma = Math.max(this.trauma, this.hang! > 0 && this.hang! < 1 ? 0.4 : 0.2);   // held: a tremble, harder while being raised
+      else if (!fallen) this.trauma = Math.max(this.trauma, 0.6);
     }
     springTo(this.fov, i.dead ? BASE_FOV - 8 : BASE_FOV + (walking && i.running ? 8 : 0) - i.tension * 6, dt, 8, 1);
     for (const k of [this.kPitch, this.kYaw, this.kRoll]) springTo(k, 0, dt, 120, 0.45);
