@@ -12,8 +12,12 @@ import { Monster } from './monster';
 import { Hands } from './hands';
 import { TwistedPack } from './twisted';
 
-export interface Input { mx: number; mz: number; yaw: number; run: boolean; sneak: boolean; interact: boolean; interactPressed: boolean; heal: boolean; skillPressed: boolean; light: boolean; firePressed: boolean; reloadPressed: boolean }
-export const noInput = (): Input => ({ mx: 0, mz: 0, yaw: 0, run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false, firePressed: false, reloadPressed: false });
+export interface Input { mx: number; mz: number; yaw: number; run: boolean; sneak: boolean; interact: boolean; interactPressed: boolean; heal: boolean; skillPressed: boolean; light: boolean; firePressed: boolean; reloadPressed: boolean;
+  /** left button held now (the nightmare's lunge) */
+  fire: boolean;
+  /** answer to a skill check the client ran itself (multiplayer): which check (0 = none) and whether it was hit */
+  skillId: number; skillOk: boolean }
+export const noInput = (): Input => ({ mx: 0, mz: 0, yaw: 0, run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false, firePressed: false, reloadPressed: false, fire: false, skillId: 0, skillOk: false });
 export interface GameEvent { type: string; x?: number; y?: number; z?: number; id?: number; kind?: string }
 export interface Action { kind: 'search' | 'heal' | 'lock' | 'exit'; progress: number; target: number }
 export type { Skill, Gun };

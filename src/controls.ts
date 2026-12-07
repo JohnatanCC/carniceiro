@@ -24,8 +24,8 @@ export class Controls {
     if (!this.locked || this.noLock) return;
     this.yaw -= e.movementX * 0.0022; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - e.movementY * 0.0022));
   };
-  private md = (e: MouseEvent) => { if (this.locked && e.button === 2) this.keys.add('Mouse2'); if (this.locked && e.button === 0) this.firePressed = true; };
-  private mu = (e: MouseEvent) => { if (e.button === 2) this.keys.delete('Mouse2'); };
+  private md = (e: MouseEvent) => { if (this.locked && e.button === 2) this.keys.add('Mouse2'); if (this.locked && e.button === 0) { this.firePressed = true; this.keys.add('Mouse0'); } };
+  private mu = (e: MouseEvent) => { if (e.button === 2) this.keys.delete('Mouse2'); if (e.button === 0) this.keys.delete('Mouse0'); };
   private ctx = (e: Event) => e.preventDefault();
   private plc = () => { if (this.noLock) return; this.setLocked(document.pointerLockElement === this.el); };
   private blur = () => { this.keys.clear(); };
@@ -52,6 +52,7 @@ export class Controls {
       mx: d('KeyD', 'ArrowRight') - d('KeyA', 'ArrowLeft'), mz: d('KeyW', 'ArrowUp') - d('KeyS', 'ArrowDown'), yaw: this.yaw,
       run: k.has('ShiftLeft') || k.has('ShiftRight'), sneak: k.has('KeyC'), interact: k.has('KeyE'), interactPressed: this.ePressed,
       heal: k.has('KeyQ') || k.has('Mouse2'), skillPressed: this.spacePressed, light: this.flashlight, firePressed: this.firePressed, reloadPressed: this.rPressed,
+      fire: k.has('Mouse0'), skillId: 0, skillOk: false,
     };
     this.ePressed = false; this.spacePressed = false; this.firePressed = false; this.rPressed = false;
     return inp;

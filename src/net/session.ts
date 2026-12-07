@@ -7,7 +7,7 @@ import {
 import { Match, SIM_DT, type Snap } from '../sim/match';
 import type { GameMap } from '../sim/map';
 import type { Body } from '../sim/body';
-import type { Input } from '../sim/game';
+import { type Input, noInput } from '../sim/game';
 import type { Side } from '../sim/side';
 import { Predictor } from './predict';
 import { Interp, type Pose } from './interp';
@@ -240,7 +240,7 @@ export class Session {
     this.phase = 'fim'; this.error = why; this.changed();
   }
   private take(): Input {
-    const i = this.cur ?? { mx: 0, mz: 0, yaw: this.view0Yaw(), run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false, firePressed: false, reloadPressed: false };
+    const i = this.cur ?? { ...noInput(), yaw: this.view0Yaw() };
     if (this.cur) { this.cur = { ...this.cur }; for (const k of PRESSES) this.cur[k] = false; }
     return i;
   }

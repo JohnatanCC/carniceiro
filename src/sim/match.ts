@@ -1,6 +1,6 @@
 import { type GameMap, buildMap, surface, levelOf, idx, W, H, FLOOR, B_NONE } from './map';
 import { type Body, type Vault, stepBody, windowAhead, vaultWindow } from './body';
-import type { Input } from './game';
+import { type Input, noInput } from './game';
 import type { Side } from './side';
 
 /**
@@ -67,7 +67,7 @@ export class Match {
       list.forEach((x, k) => {
         const s = at[k] ?? at[0] ?? near;
         const body: Body = { x: s.x, y: s.y, z: s.z, yaw: this.map.spawn.yaw, vault: null, moving: false, running: false, sneaking: false };
-        const none: Input = { mx: 0, mz: 0, yaw: body.yaw, run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false, firePressed: false, reloadPressed: false };
+        const none: Input = { ...noInput(), yaw: body.yaw };
         this.players.set(x.id, { id: x.id, side, body, ack: 0, queue: [], qseq: 0, owed: 0, last: none });
       });
     };
