@@ -1,7 +1,7 @@
 import { TERROR_BANDS } from './terror';
 import { SFX, TAKES, LOOPS } from './sfx';
-import { MUSICAS } from './zelMusica';
-const NAMES = ['ambiente', 'perseguicao', 'terror', 'drip', 'exit_open', 'glass', 'growl', 'heal', 'hit', 'jumpscare', 'key', 'lock_break', 'lock_place', 'lock_struggle',
+import { MUSICAS } from './musicas';
+const NAMES = ['ambiente', 'drip', 'exit_open', 'glass', 'growl', 'heal', 'hit', 'jumpscare', 'key', 'lock_break', 'lock_place', 'lock_struggle',
   'locker_burst', 'locker_shake', 'mstep', 'pallet_break', 'pallet_drop', 'pickup', 'roar1', 'roar2', 'scream1', 'scream2', 'scream3', 'search', 'skill_fail',
   'skill_good', 'skill_warn', 'step', 'vault'];
 type Pos = [number, number, number];
@@ -53,6 +53,7 @@ export class AudioEngine {
     this.ready = true;
     this.startAmbient();
     if (this.wantLoops) this.warm();
+    for (const m of this.wantMusicas) this.warmMusica(m);
   }
   /**
    * A built loop (the Zelador's breath, his blade on the floor): made the first time it is asked for. His music
@@ -86,16 +87,21 @@ export class AudioEngine {
     const c = this.ctx; if (!c) return;
     const b = c.createBuffer(2, l.length, c.sampleRate); b.getChannelData(0).set(l); b.getChannelData(1).set(r); this.buf.set(nome, b);
   }
-  private wantLoops = false; private wantMusica: string | undefined;
+  private wantLoops = false; private wantMusicas = new Set<string>();
   /**
    * A Zelador is in this game: builds his loops now, one at a time between frames, so none is built in the middle of a
    * chase, and his music `musica` (zelMusica.ts MUSICA), far to near, in the background.
    */
   warm(musica?: string) {
-    this.wantLoops = true; if (musica) this.wantMusica = musica;
+    this.wantLoops = true;
+    if (musica) this.warmMusica(musica);
     if (!this.ready) return;
     Object.keys(LOOPS).forEach((name, k) => setTimeout(() => this.built(name), 60 * (k + 1)));
-    if (this.wantMusica) for (let b = 0; b < 4; b++) this.built(this.wantMusica + b);
+  }
+  /** A nightmare with its own music (zelMusica.ts MUSICA, carnMusica.ts CARNE) is in this game: builds its sections, far to near, in the background. */
+  warmMusica(musica: string) {
+    this.wantMusicas.add(musica);
+    if (this.ready) for (let b = 0; b < 4; b++) this.built(musica + b);
   }
   suspend() { void this.ctx?.suspend(); }
   resume() { void this.ctx?.resume(); }
@@ -160,7 +166,7 @@ export class AudioEngine {
   setTension(t: number, dt: number) {
     const ctx = this.ctx; if (!ctx || !this.amb) return;
     this.tension += (t - this.tension) * Math.min(1, dt * 1.5);
-    const duck = this.chase ? 0.25 : 1, k = this.tension;
+    const duck = this.chase || this.terrorNow?.key.endsWith('3') ? 0.25 : 1, k = this.tension;   // under a chase the ambience gives way
     this.amb.gain.gain.value = (0.1 + 0.8 * k) * duck;
     this.amb.filter.frequency.value = 260 + 9000 * k * k;
   }

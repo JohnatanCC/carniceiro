@@ -1,4 +1,5 @@
 import { MUSICA } from '../zelMusica';
+import { CARNE } from '../carnMusica';
 import { useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -113,6 +114,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     controls.yaw = session.view().me.yaw; controls.pitch = 0;
     void audio.init(); audio.resume();
     if (session.roster.some((x) => x.side === 'pesadelo' && x.kind === 'zelador')) audio.warm(MUSICA);
+    if (session.roster.some((x) => x.side === 'pesadelo' && x.kind !== 'zelador')) audio.warmMusica(CARNE);
     rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, wires, gun, corpo, golpeT: -9, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0, shade, fade: 0, power: null, screen: new ScreenPass(), fx: new ScreenFx(), fog, flick: new Flicker(), veil, kill: null, foes: { tex, tl: [], hl: [], tw: null, hv: null, viewer: { x: 0, y: 0, z: 0 } } };
     Object.assign(window, { __net: session, __controls: controls, __mrig: rig }); // for checking by hand in the console, like __dbg
     // any key or click skips the kill scene, once the scream is over
@@ -342,7 +344,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
       if (any) { band = terrorBand(near, chase); tension = Math.max(0, Math.min(1, 1 - near / 30)); }
     }
     band = bandaNaDificuldade(band, session.dificuldade);   // the Pesadelo: only the chase is heard
-    audio.terror(band, band !== null && kindOf(who) === 'zelador' ? MUSICA : undefined);
+    audio.terror(band, kindOf(who) === 'zelador' ? MUSICA : CARNE);
     (window as unknown as Record<string, unknown>).__terror = band;
 
     // the camera: first person while alive; a fallen or escaped dreamer watches another (a click changes who)

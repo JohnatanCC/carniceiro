@@ -19,7 +19,7 @@ interface Clip { l: Float32Array; r: Float32Array; send: number }
  * The stereo bus a section is written into, plus a mono send to the reverb; writes past the end wrap to the start.
  * A note or hit that comes back the same (same instrument, notes, length, strength) is rendered once and reused.
  */
-class Mix {
+export class Mix {
   readonly L: Float32Array; readonly R: Float32Array; readonly S: Float32Array;
   private cache = new Map<string, Clip>();
   constructor(readonly sr: number, readonly N: number, readonly rnd: Rnd) { this.L = new Float32Array(N); this.R = new Float32Array(N); this.S = new Float32Array(N); }
@@ -39,7 +39,7 @@ class Mix {
 }
 
 /** a state-variable filter: `lp` and `bp` read after each `run` */
-function svf(sr: number) {
+export function svf(sr: number) {
   let lo = 0, bp = 0;
   const o = {
     lp: 0, bp: 0,
@@ -51,14 +51,14 @@ function svf(sr: number) {
   return o;
 }
 /** band-limited saw (polyBLEP) at phase `p` (0..1), phase step `dt` */
-function saw(p: number, dt: number) {
+export function saw(p: number, dt: number) {
   let v = 2 * p - 1;
   if (p < dt) { const x = p / dt; v -= x + x - x * x - 1; } else if (p > 1 - dt) { const x = (p - 1) / dt; v -= x * x + x + x + 1; }
   return v;
 }
 
 /** how a sustained instrument sounds: an ensemble of detuned saws through a filter (or formants), maybe driven */
-interface Timbre {
+export interface Timbre {
   vozes: number; cents: number; att: number; rel: number;
   /** seconds for the level to fall by e (plucked/short); none: held */
   dec?: number;
@@ -84,7 +84,7 @@ const BAIXO: Timbre = { vozes: 2, cents: 5, att: 0.005, rel: 0.08, corte: 500, q
 const IDS = new Map<Timbre, number>();
 const id = (T: Timbre) => { let k = IDS.get(T); if (k === undefined) IDS.set(T, (k = IDS.size)); return k; };
 /** plays the notes `ms` (MIDI) together for `dur` s from `t` with timbre `T`, centred on `pan` */
-function toca(x: Mix, t: number, dur: number, ms: number[], vel: number, T: Timbre, pan = 0) {
+export function toca(x: Mix, t: number, dur: number, ms: number[], vel: number, T: Timbre, pan = 0) {
   vel = Math.round(vel * 20) / 20;
   x.toca(t, `t${id(T)}|${ms.join(',')}|${dur.toFixed(3)}|${vel}|${pan.toFixed(2)}`, dur + T.rel, T.send, (L, R) => render(x, dur, ms, vel, T, pan, L, R));
 }
@@ -124,7 +124,7 @@ function render(x: Mix, dur: number, ms: number[], vel: number, T: Timbre, pan: 
 }
 
 // ---- percussion and the Zelador's steel ----
-function pan2(p: number): [number, number] { const a = (clamp(p, -1, 1) + 1) * Math.PI / 4; return [Math.cos(a), Math.sin(a)]; }
+export function pan2(p: number): [number, number] { const a = (clamp(p, -1, 1) + 1) * Math.PI / 4; return [Math.cos(a), Math.sin(a)]; }
 const vq = (v: number) => Math.round(v * 20) / 20;
 function bumbo(x: Mix, t: number, vel: number) {
   vel = vq(vel);
@@ -202,7 +202,7 @@ function bigorna(x: Mix, t: number, vel: number, base = 410, pan = 0) {
   });
 }
 /** a wire bowed: a whistling, wavering ring through noise, rising and falling over `dur` */
-function arranhao(x: Mix, t: number, dur: number, vel: number, base = 1900) {
+export function arranhao(x: Mix, t: number, dur: number, vel: number, base = 1900) {
   x.toca(t, null, dur, 0.7, (L, R) => {
     const sr = x.sr, n = L.length, a = svf(sr), b = svf(sr);
     for (let i = 0; i < n; i++) {
@@ -214,7 +214,7 @@ function arranhao(x: Mix, t: number, dur: number, vel: number, base = 1900) {
   });
 }
 /** noise sweeping up into `t1`, then cut: the lift into the top of the loop */
-function subida(x: Mix, t0: number, t1: number, vel: number) {
+export function subida(x: Mix, t0: number, t1: number, vel: number) {
   x.toca(t0, null, t1 - t0, 0.3, (L, R) => {
     const sr = x.sr, n = L.length, a = svf(sr), b = svf(sr);
     for (let i = 0; i < n; i++) {
@@ -226,7 +226,7 @@ function subida(x: Mix, t0: number, t1: number, vel: number) {
 }
 
 /** Freeverb-style hall over the send, run round the loop twice so its tail at the end is the tail at the start */
-function hall(m: Mix, wet: number) {
+export function hall(m: Mix, wet: number) {
   const { sr, N, S, L, R } = m, k = sr / 44100;
   const combs = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617], alls = [556, 441, 341, 225];
   for (const [out, spread] of [[L, 0], [R, 23]] as const) {
@@ -241,7 +241,7 @@ function hall(m: Mix, wet: number) {
   }
 }
 /** the end of the chain: rumble taken out (round the loop too), the same gain for every section, soft-clipped */
-function mestre(m: Mix, ganho: number): [Float32Array, Float32Array] {
+export function mestre(m: Mix, ganho: number): [Float32Array, Float32Array] {
   const a = 1 - Math.exp(-TAU * 28 / m.sr);
   for (const d of [m.L, m.R]) {
     let lo = 0;
@@ -348,7 +348,7 @@ function perseguicao(x: Mix) {
  * top, written round the loop six times over, so at any moment six octaves of it are rising together and the loop's
  * end is its start.
  */
-function shepard(x: Mix, L: number, vel: number) {
+export function shepard(x: Mix, L: number, vel: number) {
   const K = 6, f0 = 45;
   x.toca(0, 'shepard', K * L, 0.35, (l, r) => {
     const n = l.length, sr = x.sr; let ph = 0;

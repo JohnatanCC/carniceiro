@@ -21,6 +21,7 @@ import { ShotgunView } from './shotgun';
 import { ZeladorView, zelAnimAI, type ZeladorLike } from './zelador';
 import { WiresView, WireVeil } from './wires';
 import { MUSICA } from '../zelMusica';
+import { CARNE } from '../carnMusica';
 import { ZMORTE_SECS, ZM_DIST, ZM_ROSTO, ZM_PEITO, zmAnim, zmErgue, zmArames, zmEscuro, zmEventos, zmOlhar } from './zeladorMorte';
 import { terrorBand } from '../terror';
 import { bandaNaDificuldade } from '../sim/dificuldade';
@@ -38,7 +39,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex), hands = new HandsView(game, tex.smoke), tw = new TwistedView(game.twisted.list), gun = new ShotgunView(game.sonhador);
     const zv = game.kind === 'zelador' ? new ZeladorView() : null, wires = new WiresView(), veil = new WireVeil();
     camera.add(veil.group);
-    mv.group.visible = !zv; if (zv) { scene.add(zv.group); audio.warm(MUSICA); } scene.add(wires.group);
+    mv.group.visible = !zv; if (zv) { scene.add(zv.group); audio.warm(MUSICA); } else audio.warmMusica(CARNE); scene.add(wires.group);
     gl.localClippingEnabled = true;
     scene.background = new THREE.Color(FOG); scene.fog = new THREE.FogExp2(FOG, 0.095);
     const spot = new THREE.SpotLight(0xfff0d8, 34, 24, 0.5, 0.85, 1.6); spot.position.set(0.22, -0.18, 0.05); spot.target.position.set(0.02, -0.06, -1);
@@ -85,7 +86,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
         case 'lockPlace': audio.play('lock_place', null, 0.8); break;
         case 'growlStart': audio.loop('growl', 'growl', pos(e), 1.5); break;
         case 'growlStop': audio.stopLoop('growl'); break;
-        case 'chaseStart': if (zel) break; audio.chaseStart(); audio.play(Math.random() < 0.5 ? 'scream1' : 'scream3', pos(e, 1.8), 1.2); break;
+        case 'chaseStart': if (zel) break; audio.play(Math.random() < 0.5 ? 'scream1' : 'scream3', pos(e, 1.8), 1.2); break;
         case 'chaseEnd': audio.chaseEnd(); break;
         // the Zelador has no voice: the blade's weight in the air and a breath forced out; his music is the terror radius below
         case 'swing': audio.play(zel ? 'zelGolpe' : 'roar2', pos(e, 1.8), 1.0, rnd(0.9, 1.1)); break;
@@ -185,7 +186,11 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
       if (live || zk) { audio.loop('resp', 'zelResp', at, 1); audio.moveLoop('resp', at); } else audio.stopLoop('resp');   // through his kill he is still breathing in the dreamer's face
       if (live && m.wire?.down && m.path.length && m.state !== 'wait') { audio.loop('arr', 'zelArrasto', [m.x, m.y + 0.1, m.z], 0.7); audio.moveLoop('arr', [m.x, m.y + 0.1, m.z]); } else audio.stopLoop('arr', 0.25);
       audio.terror(live ? bandaNaDificuldade(terrorBand(d, m.chasing), game.dificuldade) : null, MUSICA);   // the Pesadelo: only the chase
-    } else r.mv.update(killing ? fdt : dt, m, camera, killing);
+    } else {
+      r.mv.update(killing ? fdt : dt, m, camera, killing);
+      // his own music by distance (carnMusica.ts), the chase over all
+      audio.terror(game.status === 'playing' ? bandaNaDificuldade(terrorBand(d, m.chasing), game.dificuldade) : null, CARNE);
+    }
     r.wires.update(game.wires.wires, game.wires.fences.flatMap((f) => f.cells.map(([cx, cz]) => ({ level: f.level, cx, cz, t: f.t }))));
     r.dyn.update(dt, camera);
     if (killing) {
