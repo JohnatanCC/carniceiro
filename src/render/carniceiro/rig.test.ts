@@ -115,4 +115,43 @@ describe('Rig do Carniceiro', () => {
     for (let k = 0; k < 400; k++) rig.update(rnd() * 0.3, poseFor(states[k % states.length], k % 3 === 0), { camLocal: new THREE.Vector3(rnd() * 4 - 2, rnd() * 3, rnd() * 4 - 2), down: k % 7 ? DOWN : [0, 1, 0], accel: [rnd() * 40 - 20, 0, rnd() * 40 - 20], cycle: k * 0.07, time: k * 0.1 });
     expect(finite(bb)).toBe(true);
   });
+  it('rastejando, os dois conjuntos de mãos alternam', () => {
+    const { rig } = mk(), crawl = poseFor('chase', true); let flips = 0, prev = 0;
+    for (let k = 0; k < 80; k++) {                 // 4 m a 3 m/s; um ciclo a cada 2,2 m
+      rig.update(1 / 60, crawl, { camLocal: null, down: DOWN, accel: STILL, cycle: (k / 60) * 3 / 2.2, time: k / 60 });
+      const s = Math.sign(P(rig, 'mao_esq_1').z - P(rig, 'mao_dir_1').z);
+      if (prev && s && s !== prev) flips++; if (s) prev = s;
+    }
+    expect(flips).toBeGreaterThanOrEqual(2);
+  });
+  it('bote: os braços abertos fecham à frente em menos de 0,2 s', () => {
+    const { rig } = mk(), gap = () => P(rig, 'mao_esq_1').x - P(rig, 'mao_dir_1').x;
+    run(rig, poseFor('windup', false), 1); const open = gap();
+    run(rig, poseFor('recover', false), 0.2);
+    expect(gap()).toBeLessThan(open * 0.5);
+    expect(P(rig, 'mao_esq_1').z).toBeLessThan(P(rig, 'peito_topo').z); expect(P(rig, 'mao_dir_1').z).toBeLessThan(P(rig, 'peito_topo').z);
+    run(rig, poseFor('recover', false), 1.5);   // e depois soltam
+    expect(P(rig, 'mao_esq_1').y).toBeLessThan(P(rig, 'peito_esq').y);
+  });
+  it('breaking: golpes para baixo, um lado de cada vez', () => {
+    const { rig } = mk(), pose = poseFor('breaking', false); let flips = 0, prev = 0, lo = Infinity, hi = -Infinity;
+    for (let k = 0; k < 120; k++) {
+      rig.update(1 / 60, pose, { camLocal: null, down: DOWN, accel: STILL, cycle: 0, time: k / 60 });
+      if (k < 30) continue;
+      const y = P(rig, 'mao_esq_1').y, s = Math.sign(y - P(rig, 'mao_dir_1').y);
+      lo = Math.min(lo, y); hi = Math.max(hi, y);
+      if (prev && s && s !== prev) flips++; if (s) prev = s;
+    }
+    expect(flips).toBeGreaterThanOrEqual(3); expect(hi - lo).toBeGreaterThan(0.25);
+  });
+  it('exitLocker: as mãos ficam à frente do tronco', () => {
+    const { rig } = mk(); run(rig, poseFor('exitLocker', false), 1);
+    for (const n of ['mao_esq_1', 'mao_dir_1']) expect(P(rig, n).z, n).toBeLessThan(P(rig, 'peito_topo').z - 0.1);
+  });
+  it('cabelo atrasa numa arrancada', () => {
+    const a = mk(), b = mk(), name = [...a.bb.bones.keys()].find((n) => n.startsWith(PREFIXOS.mecha + 'topo_costas'))!;
+    run(a.rig, NEUTRAL, 2); run(b.rig, NEUTRAL, 2); run(a.rig, NEUTRAL, 0.3); run(b.rig, NEUTRAL, 0.3, null, { accel: [0, 0, -12] });
+    const back = (r: ReturnType<typeof mk>) => P(r.rig, name + '_ponta').z - P(r.rig, name).z;
+    expect(back(b)).toBeGreaterThan(back(a) + 0.03);
+  });
 });

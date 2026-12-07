@@ -160,4 +160,13 @@ describe('MonsterView: fluidez', () => {
     for (let i = 0; i < 10; i++) v.update(1 / 60, mk('patrol', { x: 5.5, z: 6.2 }), cam);
     expect(tailBox(v).max.x).toBeLessThan(7.5);
   });
+  it('em curva o tronco inclina para dentro', () => {
+    const side = (dir: number) => {
+      const v = view(); let yaw = 0, x = 5.5, z = 8;
+      for (let i = 0; i < 90; i++) { yaw += dir * 1.5 / 60; x += Math.sin(yaw) * 3 / 60; z += Math.cos(yaw) * 3 / 60; v.update(1 / 60, mk('chase', { chasing: true, x, z, yaw }), cam); }
+      const h = P(v, 'cabeca_topo'), y = v.inner.rotation.y;   // + = o lado para onde o yaw cresce
+      return (h.x - v.inner.position.x) * Math.cos(y) - (h.z - v.inner.position.z) * Math.sin(y);
+    };
+    expect(side(1)).toBeGreaterThan(0.03); expect(side(-1)).toBeLessThan(-0.03);
+  });
 });

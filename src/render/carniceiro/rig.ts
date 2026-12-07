@@ -12,13 +12,14 @@ import type { MaosModo, Pose } from './choreo';
  */
 const sp = (): Spring => ({ x: 0, v: 0 });
 const clampA = (v: number, m: number) => Math.max(-m, Math.min(m, v));
-const LOOK_MAX = 1.22, JAW_RAD = 0.62;
+const LOOK_MAX = 1.22, JAW_RAD = 0.62, GRAB = 0.32;
 /** how fast each face turns to the dreamer (spring stiffness): the top one first, the others late */
 const LOOK_K: Record<Corpo, number> = { topo: 60, esq: 12, dir: 5 };
 interface Head { neck?: THREE.Bone; head?: THREE.Bone; jaw?: THREE.Bone; yaw: Spring; pitch: Spring; sy: Spring; sz: Spring; ty: number; tz: number; hold: number; next: number; open: Spring; scream: number; phase: number }
-interface Arm { corpo: Corpo; k: number; side: number; ombro: THREE.Bone; cot?: THREE.Bone; mao?: THREE.Bone; dedos: THREE.Bone[]; polegares: THREE.Bone[]; sx: Spring; sz: Spring; ex: Spring; hx: Spring; curl: Spring; seed: number }
+interface Arm { corpo: Corpo; k: number; side: number; ombro: THREE.Bone; cot?: THREE.Bone; mao?: THREE.Bone; dedos: THREE.Bone[]; polegares: THREE.Bone[]; sx: Spring; sz: Spring; sy: Spring; ex: Spring; hx: Spring; curl: Spring; seed: number }
 interface Strand { root: THREE.Bone; tip?: THREE.Bone; p: Pendulo; stiff: number }
-interface ArmPose { sx: number; sz: number; ex: number; hx: number; curl: number }
+/** shoulder forward (sx), outward (sz) and, once raised, swung inward (yin); elbow bend (ex), wrist (hx), finger curl */
+interface ArmPose { sx: number; sz: number; ex: number; hx: number; curl: number; yin?: number }
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _r = new THREE.Matrix4(), _v = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3();
 const ONE = new THREE.Vector3(1, 1, 1);
 const frac = (v: number) => v - Math.floor(v), ease = (k: number) => k * k * (3 - 2 * k);
@@ -31,13 +32,15 @@ export class Rig {
   private lean = sp(); private spread = sp(); private reach = sp(); private rise = sp(); private rollS = sp();
   private heads = {} as Record<Corpo, Head>;
   private arms: Arm[] = []; private strands: Strand[] = [];
+  /** the lunge: seconds left of the grab that snaps the open arms shut, and the hands mode seen last frame */
+  private grab = 0; private lastMaos: MaosModo | null = null;
 
   constructor(private bb: BBMesh, private rnd: () => number = Math.random) {
     const B = (n: string) => bb.bones.get(n);
     CORPOS.forEach((c, i) => { this.heads[c] = { neck: B(`pescoco_${c}`), head: B(`cabeca_${c}`), jaw: B(`queixo_${c}`), yaw: sp(), pitch: sp(), sy: sp(), sz: sp(), ty: 0, tz: 0, hold: 0, next: 0.5 + rnd(), open: sp(), scream: 0, phase: i * 2.1 }; });
     for (const c of CORPOS) for (let k = 1; B(`ombro_${c}_${k}`); k++) {
       const tag = `${c}_${k}_`, pick = (p: string) => [...bb.bones.entries()].filter(([n]) => n.startsWith(p + tag)).map(([, b]) => b);
-      this.arms.push({ corpo: c, k, side: c === 'esq' ? 1 : c === 'dir' ? -1 : k % 2 ? 1 : -1, ombro: B(`ombro_${c}_${k}`)!, cot: B(`cotovelo_${c}_${k}`), mao: B(`mao_${c}_${k}`), dedos: pick(PREFIXOS.dedo), polegares: pick(PREFIXOS.polegar), sx: sp(), sz: sp(), ex: sp(), hx: sp(), curl: sp(), seed: this.arms.length * 7.3 + 1 });
+      this.arms.push({ corpo: c, k, side: c === 'esq' ? 1 : c === 'dir' ? -1 : k % 2 ? 1 : -1, ombro: B(`ombro_${c}_${k}`)!, cot: B(`cotovelo_${c}_${k}`), mao: B(`mao_${c}_${k}`), dedos: pick(PREFIXOS.dedo), polegares: pick(PREFIXOS.polegar), sx: sp(), sz: sp(), sy: sp(), ex: sp(), hx: sp(), curl: sp(), seed: this.arms.length * 7.3 + 1 });
     }
     for (const [n, b] of bb.bones) if ((n.startsWith(PREFIXOS.mecha) || n.startsWith(PREFIXOS.tira)) && !n.endsWith('_ponta')) this.strands.push({ root: b, tip: B(n + '_ponta'), p: novoPendulo(), stiff: n.startsWith(PREFIXOS.tira) ? 0.7 : 1 });
     this.hideDeathHands();
@@ -71,7 +74,10 @@ export class Rig {
     dt = Math.min(dt, 0.1);
     const time = Number.isFinite(o.time) ? o.time : 0, cycle = Number.isFinite(o.cycle) ? o.cycle : 0;
     this.bb.mesh.updateMatrixWorld(true);          // last frame's pose: good enough to aim heads and hang hair
-    springTo(this.lean, pose.lean, dt, 50, 0.75); springTo(this.spread, pose.spread, dt, 50, 0.7); springTo(this.reach, pose.reach, dt, 50, 0.7);
+    if (this.lastMaos === 'aberto' && pose.maos !== 'aberto') this.grab = GRAB;   // arms thrown open always end in a grab
+    this.lastMaos = pose.maos; this.grab = Math.max(0, this.grab - dt);
+    const g = this.grab > 0;                       // the grab: the side bodies clap shut with the arms
+    springTo(this.lean, pose.lean, dt, 50, 0.75); springTo(this.spread, g ? Math.min(pose.spread, -0.2) : pose.spread, dt, g ? 400 : 50, g ? 0.9 : 0.7); springTo(this.reach, g ? Math.max(pose.reach, 0.4) : pose.reach, dt, g ? 400 : 50, g ? 0.9 : 0.7);
     springTo(this.rise, pose.rise, dt, 40, 0.8); springTo(this.rollS, this.roll, dt, 40, 0.8);
     const shake = pose.convulse * 0.12, base = this.bb.bones.get('base');
     if (base) { const r = this.bb.rest.get('base')!; base.position.set(r.p.x, r.p.y + this.rise.x, r.p.z); }
@@ -82,7 +88,7 @@ export class Rig {
       this.turn(this.bone(`peito_${c}`), -this.reach.x * 0.4, 0, 0);
     }
     for (const c of CORPOS) this.updateHead(dt, c, pose, o.camLocal, time);
-    for (const a of this.arms) this.updateArm(dt, a, pose.maos, time, cycle);
+    for (const a of this.arms) this.updateArm(dt, a, g ? 'agarrar' : pose.maos, time, cycle, g ? 6 : 1);
     for (const s of this.strands) this.updateStrand(dt, s, o.down, o.accel);
     this.hideDeathHands();
   }
@@ -110,7 +116,7 @@ export class Rig {
     this.turn(h.jaw, -Math.max(0, h.open.x) * JAW_RAD, 0, 0);
   }
 
-  /** shoulder forward (sx) and outward (sz), elbow bend (ex), wrist (hx), finger curl: targets for one arm in a hands mode */
+  /** targets for one arm in a hands mode */
   private armPose(a: Arm, mode: MaosModo, time: number, cycle: number): ArmPose {
     const n = (f: number, s: number) => smoothNoise(time * f, a.seed + s), top = a.corpo === 'topo';
     const hang: ArmPose = { sx: 0.08 + 0.05 * n(0.4, 1), sz: 0.03 * n(0.3, 2), ex: 0.12, hx: 0, curl: 0.25 + 0.15 * n(0.6, 3) };
@@ -131,13 +137,14 @@ export class Rig {
         const u = frac(time * 2.3 + (a.corpo === 'dir' ? 0.5 : 0) + a.k * 0.07);
         return { sx: u < 0.7 ? 0.6 + 1.7 * ease(u / 0.7) : 2.3 - 1.8 * ((u - 0.7) / 0.3), sz: 0.1, ex: 0.5, hx: -0.2, curl: 0.9 };
       }
-      case 'agarrar': return { sx: 1.45, sz: 0.1, ex: 0.35, hx: -0.5, curl: 0.85 };
+      case 'agarrar': return { sx: 1.45, sz: 0.1, ex: 0.35, hx: -0.5, curl: 0.85, yin: top ? 0.25 : 1.1 };   // the side bodies lean out, so their arms swing in to meet
     }
   }
-  private updateArm(dt: number, a: Arm, mode: MaosModo, time: number, cycle: number) {
+  private updateArm(dt: number, a: Arm, mode: MaosModo, time: number, cycle: number, fast = 1) {
     const t = this.armPose(a, mode, time, cycle), w = a.corpo !== 'topo' && a.k > 2 ? 0.7 : 1;   // the odd extra arms move less
-    springTo(a.sx, t.sx * w, dt, 70, 0.6); springTo(a.sz, t.sz * w, dt, 70, 0.6); springTo(a.ex, t.ex, dt, 70, 0.6); springTo(a.hx, t.hx, dt, 70, 0.6); springTo(a.curl, t.curl, dt, 60, 0.7);
-    this.turn(a.ombro, a.sx.x, 0, a.sz.x * a.side);
+    const k = 70 * fast, z = fast > 1 ? 0.9 : 0.6;
+    springTo(a.sx, t.sx * w, dt, k, z); springTo(a.sz, t.sz * w, dt, k, z); springTo(a.sy, t.yin ?? 0, dt, k, z); springTo(a.ex, t.ex, dt, k, z); springTo(a.hx, t.hx, dt, k, z); springTo(a.curl, t.curl, dt, 60 * fast, 0.7);
+    this.turn(a.ombro, a.sx.x, a.sy.x * a.side, a.sz.x * a.side);
     this.turn(a.cot, a.ex.x, 0, 0); this.turn(a.mao, a.hx.x, 0, 0);
     for (const d of a.dedos) this.turn(d, -a.curl.x * 0.55, 0, 0);
     for (const d of a.polegares) this.turn(d, -a.curl.x * 0.4, 0, 0);
