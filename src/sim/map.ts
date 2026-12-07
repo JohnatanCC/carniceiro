@@ -31,6 +31,8 @@ export interface GameMap {
   zones: Zone[]; lockers: Locker[]; containers: Container[]; pallets: Pallet[]; windows: WindowV[]; lamps: Lamp[]; props: Prop[];
   spawn: { x: number; z: number; y: number; yaw: number }; monsterSpawn: { x: number; z: number; y: number };
   exit: { x: number; z: number; cx: number; cz: number };
+  /** the second way out, only in multiplayer matches (see MapOpts.secondExit) */
+  exit2?: { x: number; z: number; cx: number; cz: number };
 }
 export const idx = (cx: number, cz: number) => cx + cz * W;
 export const levelOf = (y: number) => (y > H * 0.5 ? 1 : 0);
@@ -62,12 +64,40 @@ export function zoneAt(map: GameMap, x: number, z: number, y: number): number {
   return map.zoneOf[levelOf(y)][idx(cx, cz)];
 }
 
+/** What a multiplayer match changes in the map: how many keys, no locks, a second exit. Without them the map is the single-player one. */
+export interface MapOpts { keys?: number; locks?: boolean; secondExit?: boolean }
 /** A map from its drawn layout (the school by default, or one made in the editor) plus per-seed loot. */
-export function buildMap(seed: number, def: LayoutDef = ESCOLA): GameMap {
+export function buildMap(seed: number, def: LayoutDef = ESCOLA, opts: MapOpts = {}): GameMap {
   const map = parseLayout(def);
-  if (def === ESCOLA) assignLoot(map, rng(seed), ESCOLA.infirmaryMedkit!);
+  if (opts.keys !== undefined || opts.locks === false) assignMatchLoot(map, rng(seed), opts.keys ?? 3, opts.locks !== false, def.infirmaryMedkit);
+  else if (def === ESCOLA) assignLoot(map, rng(seed), ESCOLA.infirmaryMedkit!);
   else assignLootAnywhere(map, rng(seed), def.infirmaryMedkit);
+  if (opts.secondExit && def.exit2) map.exit2 = { ...def.exit2 };
   return map;
+}
+/**
+ * Loot for a multiplayer match: exactly `n` keys, in different rooms while there are rooms (both floors taking
+ * turns, never lobby/reception), then in any container left; 3 medkits (one at medkitAt when given); 12 locks if `locks`.
+ */
+export function assignMatchLoot(map: GameMap, R: Rng, n: number, locks: boolean, medkitAt?: [level: number, cx: number, cz: number]): void {
+  if (map.containers.length < n + 3) throw new Error(`mapa: são precisas ao menos ${n + 3} gavetas ou armários de busca (há ${map.containers.length})`);
+  const med = medkitAt ? map.containers.find((c) => c.level === medkitAt[0] && c.cx === medkitAt[1] && c.cz === medkitAt[2]) : undefined;
+  if (med) med.loot = 'medkit';
+  const byZone = new Map<number, Container[]>();
+  for (const c of map.containers) { if (!byZone.has(c.zone)) byZone.set(c.zone, []); byZone.get(c.zone)!.push(c); }
+  const roomsOn = (level: number) => R.shuffle([...byZone.keys()].filter((id) => id >= 0 && map.zones[id].level === level && map.zones[id].kind === 'room' && !['lobby', 'reception'].includes(map.zones[id].type)));
+  const floors = R.next() < 0.5 ? [roomsOn(0), roomsOn(1)] : [roomsOn(1), roomsOn(0)], rooms: number[] = [];
+  for (let k = 0; rooms.length < floors[0].length + floors[1].length; k++) for (const f of floors) if (k < f.length) rooms.push(f[k]);
+  let keys = 0;
+  for (const zid of rooms) {
+    if (keys >= n) break;
+    const free = byZone.get(zid)!.filter((c) => !c.loot);
+    if (free.length) { R.pick(free).loot = 'key'; keys++; }
+  }
+  const rest = R.shuffle(map.containers.filter((c) => !c.loot));
+  while (keys < n) { rest.shift()!.loot = 'key'; keys++; }
+  rest.slice(0, med ? 2 : 3).forEach((c) => (c.loot = 'medkit'));
+  if (locks) rest.slice(med ? 2 : 3, (med ? 2 : 3) + 12).forEach((c) => (c.loot = 'lock'));
 }
 /** Loot for maps made in the editor: 3 keys in different zones when it can, 3 medkits, up to 12 locks. */
 export function assignLootAnywhere(map: GameMap, R: Rng, medkitAt?: [level: number, cx: number, cz: number]): void {

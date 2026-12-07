@@ -146,10 +146,12 @@ export function buildWorld(map: GameMap, tex: Textures, opts: WorldOpts = {}): W
   }
   // exit door + sign, on the face of the wall cell (cx, cz) seen from the floor cell (x, z)
   if (opts.exit !== false) {
-    const e = map.exit, dx = Math.sign(e.cx + 0.5 - e.x), dz = Math.sign(e.cz + 0.5 - e.z), fx = e.x + dx * 0.5, fz = e.z + dz * 0.5, rot = dx ? Math.PI / 2 : 0;
-    B.dark.box(fx + dx * 0.02, 1.15, fz + dz * 0.02, 1.8, 2.3, 0.12, rot);
-    B.metal.box(fx - dx * 0.03, 1.15, fz - dz * 0.03, 1.5, 2.1, 0.06, rot);
-    glow.push({ x: fx - dx * 0.05, y: 2.6, z: fz - dz * 0.05, sx: dx ? 0.04 : 0.7, sy: 0.2, sz: dx ? 0.7 : 0.04, color: new THREE.Color(0.1, 0.9, 0.3) });
+    for (const e of map.exit2 ? [map.exit, map.exit2] : [map.exit]) {
+      const dx = Math.sign(e.cx + 0.5 - e.x), dz = Math.sign(e.cz + 0.5 - e.z), fx = e.x + dx * 0.5, fz = e.z + dz * 0.5, rot = dx ? Math.PI / 2 : 0;
+      B.dark.box(fx + dx * 0.02, 1.15, fz + dz * 0.02, 1.8, 2.3, 0.12, rot);
+      B.metal.box(fx - dx * 0.03, 1.15, fz - dz * 0.03, 1.5, 2.1, 0.06, rot);
+      glow.push({ x: fx - dx * 0.05, y: 2.6, z: fz - dz * 0.05, sx: dx ? 0.04 : 0.7, sy: 0.2, sz: dx ? 0.7 : 0.04, color: new THREE.Color(0.1, 0.9, 0.3) });
+    }
   }
   if (yardId >= 0) yardDetails(map, B, yardId);
   // wear decals: the hand-placed ones and the ones the map spreads by itself
