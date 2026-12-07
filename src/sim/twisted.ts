@@ -122,7 +122,8 @@ export class TwistedPack {
       // a target gone (hidden, down, out) or a nearer one in sight while chasing: look again
       if (['chase', 'home', 'waking', 'rising'].includes(e.state) || !this.tgt(e)) this.choose(e);
       const p = this.tgt(e), d = this.dist(e);
-      if (!p && ['dodge', 'windup', 'lunge', 'ceifar'].includes(e.state)) { this.startChase(e); continue; }
+      if (!p && e.state === 'ceifar') { this.set(e, 'recover'); e.left = RECOVER_SLASH_MISS; continue; }   // the target hid or was taken mid-reap: the swing is spent
+      if (!p && ['dodge', 'windup', 'lunge'].includes(e.state)) { this.startChase(e); continue; }
       switch (e.state) {
         case 'waking': this.face(e, dt); if (e.t >= WAKE_TIME) this.startChase(e); break;
         case 'rising': if (e.t >= RISE_TIME) { if (this.sees(e)) this.startChase(e); else this.goHome(e); } break;
@@ -130,7 +131,7 @@ export class TwistedPack {
         case 'chase': {
           if (this.sees(e)) e.lost = 0; else e.lost += dt;
           if (e.lost > GIVE_UP) { this.goHome(e); break; }
-          if (d < SLASH_FROM && this.sees(e)) { this.slash(e); break; }
+          if (d < SLASH_FROM && this.reach(e)) { this.slash(e); break; }
           if (d < LUNGE_FROM && this.sees(e) && this.clearRun(e)) { this.set(e, 'windup'); g.emit('twistedLunge', { id: e.id, x: e.x, y: e.y, z: e.z }); break; }
           e.repath -= dt;
           if (e.repath <= 0) { e.repath = 0.5; e.path = p ? g.nav.findPath(e, p, this.avoid(e)) ?? [] : []; }
@@ -153,7 +154,7 @@ export class TwistedPack {
           if (!p) break;
           const gun = p.gun;
           this.face(e, dt);
-          if (d < SLASH_FROM && this.sees(e)) { this.slash(e); break; }   // the dreamer walked into the blade
+          if (d < SLASH_FROM && this.reach(e)) { this.slash(e); break; }   // the dreamer walked into the blade
           if (!this.sees(e) && e.t > 1) { this.startChase(e); break; }
           const ax = (p.x - e.x) / (d || 1), az = (p.z - e.z) / (d || 1);
           const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), facing = -(ax * fx + az * fz);
@@ -184,7 +185,7 @@ export class TwistedPack {
           if (e.t < SLASH_AIM) this.face(e, dt * 2);
           if (e.left < 0 && e.t >= SLASH_WIND) {
             const ahead = p ? (Math.sin(e.yaw) * (p.x - e.x) + Math.cos(e.yaw) * (p.z - e.z)) / (d || 1) : -1;
-            const hit = !!p && this.sees(e) && d < SLASH_R && ahead > SLASH_COS;
+            const hit = !!p && this.reach(e) && d < SLASH_R && ahead > SLASH_COS;
             if (hit) { g.damage(p!.id, 1, e); g.emit('twistedHit', { id: e.id, x: e.x, y: e.y, z: e.z }); }
             e.left = hit ? RECOVER_SLASH_HIT : RECOVER_SLASH_MISS;
           }
@@ -197,6 +198,8 @@ export class TwistedPack {
     }
   }
 
+  /** The blade can get at the target: in sight, on his own floor (not up a flight of stairs) and with nothing low between them (a desk, a window sill, a downed barricade), as for the lunge. */
+  private reach(e: Twisted) { const p = this.tgt(e); return !!p && this.sees(e) && Math.abs(p.y - e.y) < 0.6 && this.g.nav.walkLine(e, p); }
   private slash(e: Twisted) { this.set(e, 'ceifar'); e.left = -1; e.path = []; this.g.emit('twistedSlash', { id: e.id, x: e.x, y: e.y, z: e.z }); }
   private startChase(e: Twisted) { e.lost = 0; e.repath = 0; e.path = []; this.set(e, 'chase'); }
   private goHome(e: Twisted) {

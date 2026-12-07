@@ -85,10 +85,10 @@ describe.each([[1, 0], [2, 5], [3, 2], [4, 6]])('Retorcido: comportamento (semen
 
 describe('Retorcido: correções da revisão', () => {
   /** two free points 2 m apart on floor 0 that see each other but have something low (desk, window, pallet) between them */
-  const blockedPair = (g: Game) => {
+  const blockedPair = (g: Game, gap = 2) => {
     for (const z of g.map.zones) if (z.level === 0) for (const i of z.free) {
       const a = { x: (i % 64) + 0.5, y: 0, z: Math.floor(i / 64) + 0.5 };
-      for (const [dx, dz] of [[2, 0], [0, 2]]) {
+      for (const [dx, dz] of [[gap, 0], [0, gap], [-gap, 0], [0, -gap]]) {
         const b = { x: a.x + dx, y: 0, z: a.z + dz };
         if (g.nav.node(b.x, b.z, 0) < 0 || g.nav.cost(g.nav.node(b.x, b.z, 0)) === Infinity || surface(g.map, b.x, b.z, 0) === null) continue;
         if (g.nav.los(a, b) && !g.nav.walkLine(a, b)) return [a, b];
@@ -103,6 +103,14 @@ describe('Retorcido: correções da revisão', () => {
     e.x = a.x; e.z = a.z; e.y = 0; e.state = 'chase'; g.player.x = b.x; g.player.z = b.z; g.player.y = 0;
     step(g, 0.6);
     expect(g.events.some((v) => v.type === 'twistedLunge')).toBe(false);
+  });
+  it('não ceifa por cima de carteira/janela/barricada: a 1,5 m, com algo baixo no meio, ele contorna', () => {
+    const g = mk(), e = g.twisted.list[0];
+    for (const o of g.twisted.list) if (o !== e) { o.state = 'down'; o.t = -1e9; }
+    const [a, b] = blockedPair(g, 1.5), hp = g.player.hp;
+    e.x = a.x; e.z = a.z; e.y = 0; e.state = 'chase'; g.player.x = b.x; g.player.z = b.z; g.player.y = 0;
+    step(g, 0.05);   // from where he stands he may not cut (going round, he may)
+    expect(e.state).toBe('chase'); expect(g.events.some((v) => v.type === 'twistedSlash')).toBe(false); expect(g.player.hp).toBe(hp);
   });
   it('desviando, se o jogador se afasta ele volta a perseguir', () => {
     const g = mk(), e = g.twisted.list[0]; near(g, e, 4); e.state = 'dodge'; e.t = 0; e.dodgeFor = 99;
@@ -155,6 +163,12 @@ describe('Retorcido: ceifada', () => {
     const { g, e } = close(); const hp = g.player.hp;
     step(g, 0.1); g.twisted.hurt(e, 5); expect(e.state).toBe('recoil');
     step(g, 0.5); expect(g.player.hp).toBe(hp);
+  });
+  it('se o alvo some no meio da ceifada (escondeu-se, foi pego), ele se recupera em vez de emendar outra', () => {
+    const { g, e } = close();
+    step(g, 0.1); expect(e.state).toBe('ceifar');
+    (g as unknown as { targets(): unknown[] }).targets = () => [];
+    step(g, 0.1); expect(e.state).toBe('recover'); expect(e.left).toBeGreaterThan(0.5);
   });
   it('na rede o estado novo entra no fim da lista (os índices antigos não mudam)', () => {
     expect(TSTATES.slice(0, 11)).toEqual(['asleep', 'waking', 'chase', 'recoil', 'dodge', 'windup', 'lunge', 'recover', 'down', 'rising', 'home']);

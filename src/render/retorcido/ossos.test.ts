@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import raw from '../../assets/modelos/retorcido.bbmodel?raw';
 import { parseBB } from '../bbmodel';
-import { OSSOS, PREFIXO_DEDO, ossosFaltando } from './ossos';
+import { OSSOS, PREFIXO_DEDO, ossosFaltando, ossosGirados } from './ossos';
 
 const FILE = 'src/assets/modelos/retorcido.bbmodel';
 const model = parseBB(JSON.parse(raw)), names = model.bones.map((b) => b.name), B = (n: string) => model.bones.find((b) => b.name === n)!;
@@ -13,6 +13,11 @@ describe('o modelo do Retorcido', () => {
     expect(ossosFaltando(names)).toEqual([]);
     expect(model.bones.filter((b) => b.parent < 0).map((b) => b.name)).toEqual(['quadril']);
     expect(ossosFaltando(OSSOS.filter((n) => n !== 'lamina' && n !== 'pe_dir'))).toEqual(['lamina', 'pe_dir']);
+  });
+  it('nenhum osso animado vem girado no arquivo; ossosGirados acusa os que forem (a lâmina pode)', () => {
+    expect(ossosGirados(model.bones)).toEqual([]);
+    const turned = model.bones.map((b) => (['braco_esq', 'lamina', 'dedo_dir_2', 'lamina_ponta'].includes(b.name) ? { ...b, rotation: [0, 0, 12] as [number, number, number] } : b));
+    expect(ossosGirados(turned).sort()).toEqual(['braco_esq', 'dedo_dir_2']);
   });
   it('tem 4 dedos em cada mão', () => {
     for (const s of ['esq', 'dir']) expect(names.filter((n) => n.startsWith(`${PREFIXO_DEDO}${s}_`)).length).toBe(4);

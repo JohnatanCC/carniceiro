@@ -55,7 +55,7 @@ describe('jogador', () => {
     expect(g.player.keys).toBe(1); expect(called).toBe(1);
   });
   it('tranca: gasta 1 item, e o armário só pode ser trancado uma vez', () => {
-    const g = quiet(); const l = g.map.lockers[0]; g.player.locks = 2; g.twisted.list = [];   // a Retorcido sleeps within reach of this locker: the reap would interrupt the lock
+    const g = quiet(); const l = g.map.lockers[0]; g.player.locks = 2; g.twisted.list = [];   // a Retorcido sleeps within reach of this locker: his reap would interrupt the lock
     g.player.x = l.cx + 0.5 + l.dx; g.player.z = l.cz + 0.5 + l.dz; g.player.y = l.level * H; face(g, l.cx + 0.5, l.cz + 0.5);
     run(g, 1.6, { interact: true }); expect(l.locked).toBe(true); expect(g.player.locks).toBe(1);
     l.locked = false; run(g, 3, { interact: true }); expect(l.locked).toBe(false); expect(g.player.locks).toBe(1);

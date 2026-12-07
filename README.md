@@ -76,6 +76,7 @@ O Retorcido também é um modelo do Blockbench: `src/assets/modelos/retorcido.bb
 
 - Os grupos que o jogo procura estão em `src/render/retorcido/ossos.ts`: `quadril`, `coluna`, `peito`, `pescoco`, `cabeca`, `lamina`, `lamina_ponta` e, para `esq` e `dir`, `braco_*`, `antebraco_*`, `mao_*`, `perna_*`, `canela_*`, `pe_*`. Os `dedo_*` são opcionais.
 - A lâmina inteira está no grupo `lamina`: gire ou redesenhe à vontade. No arquivo ela aponta para a frente; o jogo a levanta e abaixa girando `pescoco` e `cabeca`.
+- **Não gire os grupos animados** (todos os da lista acima, menos `lamina` e `lamina_ponta`): para entortar um braço ou o tronco, gire os cubos dentro do grupo. O console avisa se um deles estiver girado.
 - Mover o pivô de um grupo muda onde a junta fica no jogo. **Não mude o comprimento das pernas** (coxa de 8 unidades, canela de 7,68): os passos são calculados com essas medidas, e os pés afundariam ou flutuariam.
 - É uma textura só (`retorcido.png`), sem a de brilho.
 - Se o arquivo não puder ser lido, os Retorcidos ficam invisíveis e o console (F12) diz o motivo.

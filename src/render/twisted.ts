@@ -3,7 +3,7 @@ import type { Twisted, TState } from '../sim/twisted';
 import { springTo, smoothNoise, track, wrapAngle, type Spring } from './anim';
 import raw from '../assets/modelos/retorcido.bbmodel?raw';
 import { lerBB, buildBB, bbTexture, type BBModel, type BBMesh } from './bbmodel';
-import { ossosFaltando, PREFIXO_DEDO } from './retorcido/ossos';
+import { ossosFaltando, ossosGirados, PREFIXO_DEDO } from './retorcido/ossos';
 
 /**
  * O Retorcido: a thin naked body bent forward, limbs too long, the trunk bound with dark straps, and instead of a
@@ -149,6 +149,8 @@ function model(): BBModel {
     if (lido.erro) { console.error(`${lido.erro} — retorcido.bbmodel não foi lido; os Retorcidos ficam invisíveis até o arquivo ser corrigido`); return MODEL; }
     const missing = ossosFaltando(MODEL.bones.map((b) => b.name));
     if (missing.length) console.error(`modelo: faltam os ossos ${missing.join(', ')} em retorcido.bbmodel (foram renomeados ou apagados no Blockbench?)`);
+    const turned = ossosGirados(MODEL.bones);
+    if (turned.length) console.error(`modelo: os grupos ${turned.join(', ')} de retorcido.bbmodel estão girados; o jogo espera esses grupos sem rotação (gire os cubos dentro deles), senão braços e pernas saem do lugar`);
   }
   return MODEL;
 }
@@ -253,7 +255,7 @@ export class TwistedView {
       for (const s of [v.vx, v.vz, v.walk, v.acc, v.jig, ...v.swing]) { s.x = 0; s.v = 0; }
       v.lastVz = 0;
     }
-    springTo(v.yaw, v.yaw.x + wrapAngle(e.yaw - v.yaw.x), dt, e.state === 'lunge' || e.state === 'windup' ? 160 : 70, 0.9);
+    springTo(v.yaw, v.yaw.x + wrapAngle(e.yaw - v.yaw.x), dt, e.state === 'lunge' || e.state === 'windup' || e.state === 'ceifar' ? 160 : 70, 0.9);
     const sy = Math.sin(v.yaw.x), cy = Math.cos(v.yaw.x);
     springTo(v.vz, wx * sy + wz * cy, dt, 60, 1); springTo(v.vx, wx * cy - wz * sy, dt, 60, 1);
     const speed = Math.hypot(v.vx.x, v.vz.x);

@@ -132,7 +132,7 @@ describe('Retorcido: pés e pernas (revisão)', () => {
     v.update(1 / 60, { x: 100, y: 0, z: 100 }); e.state = 'chase'; e.t = 5;
     v.update(1 / 60, { x: 3, y: 0, z: 6 });
     v.group.updateMatrixWorld(true);
-    expect(new THREE.Box3().setFromObject(v.group).max.y).toBeGreaterThan(1.3);
+    expect(new THREE.Box3().setFromObject(v.group, true).max.y).toBeGreaterThan(1.3);
   });
 });
 
