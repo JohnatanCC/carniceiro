@@ -62,6 +62,9 @@ Considerados e descartados:
 
 ### Sonhador
 
+- **Rastros de corrida:** correndo, o sonhador deixa arranhões vermelhos brilhantes no chão e nas paredes perto, que
+  somem aos poucos em 6 s. *Escolha minha (como no Dead by Daylight): só o pesadelo vê; um a cada ~0,8 m corrido, com
+  posição e ângulo um pouco aleatórios.*
 - Anda, corre, agacha, pula janelas e barricadas e derruba barricadas como hoje.
 - Procura gavetas e armários de busca segurando E, com teste de habilidade.
   - O teste roda na máquina do próprio jogador, que manda acerto ou erro ao anfitrião. *Escolha minha: o atraso da rede
