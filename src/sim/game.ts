@@ -86,7 +86,7 @@ export class Game implements Arena {
     if (this.status === 'playing') this.updateGun(dt, input);
     if (this.status === 'playing') this.twisted.update(dt);
     if (this.status === 'playing') this.monster.update(dt);
-    if (this.status === 'playing' && this.kind === 'zelador') this.wires.update(dt, (level, cx, cz, _owner, centre) => this.wireErupts(level, cx, cz, centre), [this.player, this.monster]);
+    if (this.status === 'playing' && this.kind === 'zelador') this.wires.update(dt, (level, cx, cz, _owner, centre) => this.wireErupts(level, cx, cz, centre), [this.player, this.monster], [{ id: 'zelador', x: this.monster.x, y: this.monster.y, z: this.monster.z }]);
   }
   /** Red wire comes up in a cell: the player standing there is cut (a bar) and slowed. */
   private wireErupts(level: number, cx: number, cz: number, centre: boolean) {

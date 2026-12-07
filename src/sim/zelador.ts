@@ -17,7 +17,9 @@ export const PES_NAMES: Record<PesKind, string> = { carniceiro: 'O Carniceiro', 
 /** his speed as a multiple of a dreamer's run, free and with the blade down; how much of the mouse's turn is left then */
 export const ZEL_SPEED = 1.08, ZEL_DRAG = 0.92, DRAG_SENS = 0.45;
 export const WIRE_LIFE = 45, WIRE_MAX = 60, WIRE_SLOW = 0.5, WIRE_SLOW_TIME = 0.6, WIRE_GAP = 1, WIRE_NOISE = 28;
-export const BURST_RANGE = 20, BURST_STEP = 0.12, BURST_W = 4, BURST_CHARGES = 2, BURST_GAP = 4, BURST_RECHARGE = 8, FENCE_W = 5, FENCE_LIFE = 8;
+export const BURST_RANGE = 20, BURST_STEP = 0.12, BURST_W = 2.5, BURST_CHARGES = 2, BURST_GAP = 4, BURST_RECHARGE = 8, FENCE_W = 5, FENCE_LIFE = 8;
+/** a fence sinks for its last FENCE_SINK s, and sinking it blocks nothing; it goes at once when its own Zelador comes within FENCE_OPEN m of a cell of it */
+export const FENCE_SINK = 0.4, FENCE_OPEN = 2.2;
 /** seconds a burst's wire stays red (and outside the trail's limit) before it is trail like any other */
 export const RED_TIME = 8;
 
@@ -27,7 +29,7 @@ export const newWireState = (): WireState => ({ down: false, charges: BURST_CHAR
 
 export interface Wire { level: number; cx: number; cz: number; t: number; /** from a burst */ red: boolean }
 export interface Burst { owner: string; level: number; x: number; z: number; dx: number; dz: number; /** metres run */ n: number; t: number; /** the last cell strung on its line */ cx: number; cz: number; /** every cell it has strung (each comes up once) */ done: Set<number> }
-export interface Fence { level: number; cells: [number, number][]; t: number }
+export interface Fence { level: number; cells: [number, number][]; t: number; /** the Zelador whose burst raised it */ owner: string }
 
 /** The wire on the floors of a match: the trail, the bursts on their way and the fences standing. */
 export class Wires {
@@ -64,23 +66,26 @@ export class Wires {
   }
   /**
    * `dt` later: wire grows old and goes, bursts run on (`erupt` is called for each new cell they string), and each
-   * burst that ends leaves its fence, which never closes on a body (`bodies`: everyone standing in the school).
+   * burst that ends leaves its fence, which never closes on a body (`bodies`: everyone standing in the school) and
+   * gives way to the Zelador who raised it (`owners`: the Zeladors, by the id their bursts carry).
    */
-  update(dt: number, erupt: (level: number, cx: number, cz: number, owner: string, /** the cell on the burst's line (the ones beside it come up with it) */ centre: boolean) => void, bodies: { x: number; y: number; z: number }[]) {
+  update(dt: number, erupt: (level: number, cx: number, cz: number, owner: string, /** the cell on the burst's line (the ones beside it come up with it) */ centre: boolean) => void, bodies: { x: number; y: number; z: number }[], owners: { id: string; x: number; y: number; z: number }[] = []) {
     for (const w of this.wires) w.t += dt;
     this.wires = this.wires.filter((w) => w.t < WIRE_LIFE);
     let faded = false;
     for (const w of this.wires) if (w.red && w.t >= RED_TIME) { w.red = false; faded = true; }
     if (faded) this.trim();
     for (const f of this.fences) f.t += dt;
-    for (const f of this.fences) if (f.t >= FENCE_LIFE) for (const [cx, cz] of f.cells) if (this.map.block[f.level][idx(cx, cz)] === B_WIRE) this.map.block[f.level][idx(cx, cz)] = B_NONE;
+    // his own fence does not stand in his way: near it, it sinks
+    for (const f of this.fences) if (f.t < FENCE_LIFE - FENCE_SINK && owners.some((o) => o.id === f.owner && Math.abs(o.y - f.level * H) < 1.5 && f.cells.some(([cx, cz]) => Math.hypot(o.x - cx - 0.5, o.z - cz - 0.5) < FENCE_OPEN))) f.t = FENCE_LIFE - FENCE_SINK;
+    for (const f of this.fences) if (f.t >= FENCE_LIFE - FENCE_SINK - 1e-9) for (const [cx, cz] of f.cells) if (this.map.block[f.level][idx(cx, cz)] === B_WIRE) this.map.block[f.level][idx(cx, cz)] = B_NONE;
     this.fences = this.fences.filter((f) => f.t < FENCE_LIFE);
     // a standing fence: whoever turns up inside a cell of it (reborn there, out of a locker) opens that cell; a cell
     // something else took and gave back (a barricade dropped on it and broken) is wire again
     for (const f of this.fences) f.cells = f.cells.filter(([cx, cz]) => {
       const c = idx(cx, cz), b = this.map.block[f.level];
       if (bodies.some((p) => Math.abs(p.y - f.level * H) < 1.5 && Math.floor(p.x) === cx && Math.floor(p.z) === cz)) { if (b[c] === B_WIRE) b[c] = B_NONE; return false; }
-      if (b[c] === B_NONE) b[c] = B_WIRE;
+      if (b[c] === B_NONE && f.t < FENCE_LIFE - FENCE_SINK - 1e-9) b[c] = B_WIRE;
       return true;
     });
     for (const b of this.bursts) {
@@ -91,9 +96,9 @@ export class Wires {
           if (!this.lay(b.level, cx, cz, true)) { b.n = Infinity; break; }
           b.cx = cx; b.cz = cz;
           if (!b.done.has(idx(cx, cz))) { b.done.add(idx(cx, cz)); erupt(b.level, cx, cz, b.owner, true); }
-          // the strip is BURST_W wide: the line's cell and those beside it (one more to one side: the width is even),
-          // each side as far as the floor is open, so it never comes up behind a wall
-          for (const side of [-1, 1]) for (let j = 1; j <= (side < 0 ? Math.ceil((BURST_W - 1) / 2) : Math.floor((BURST_W - 1) / 2)); j++) {
+          // the strip is BURST_W wide, in whole floor cells: the line's cell and those within BURST_W / 2 of it on each
+          // side (2.5 m: one a side), each side as far as the floor is open, so it never comes up behind a wall
+          for (const side of [-1, 1]) for (let j = 1; j <= BURST_W / 2; j++) {
             const sx = Math.floor(b.x + b.dx * k - b.dz * side * j), sz = Math.floor(b.z + b.dz * k + b.dx * side * j);
             if ((sx !== cx || sz !== cz) && !this.lay(b.level, sx, sz, true)) break;
             if (!b.done.has(idx(sx, sz))) { b.done.add(idx(sx, sz)); erupt(b.level, sx, sz, b.owner, false); }
@@ -115,7 +120,7 @@ export class Wires {
       if (free(cx, cz)) cells.push([cx, cz]);
     }
     for (const [cx, cz] of cells) this.map.block[b.level][idx(cx, cz)] = B_WIRE;
-    if (cells.length) this.fences.push({ level: b.level, cells, t: 0 });
+    if (cells.length) this.fences.push({ level: b.level, cells, t: 0, owner: b.owner });
   }
 
   /** flat, level, cx, cz, red, age each (the wire) and level, cx, cz, age each (the fence cells) */
@@ -144,5 +149,5 @@ export function fenceList(w: { fences?: number[] }): { level: number; cx: number
 /** Puts the host's fences on a guest's map: those cells block, and no others do for wire. */
 export function applyFences(m: GameMap, w: { fences?: number[] }): void {
   for (const l of [0, 1]) { const b = m.block[l]; for (let i = 0; i < b.length; i++) if (b[i] === B_WIRE) b[i] = B_NONE; }
-  for (const f of fenceList(w)) { const c = idx(f.cx, f.cz); if (m.block[f.level]?.[c] === B_NONE) m.block[f.level][c] = B_WIRE; }
+  for (const f of fenceList(w)) { if (f.t >= FENCE_LIFE - FENCE_SINK - 1e-9) continue; const c = idx(f.cx, f.cz); if (m.block[f.level]?.[c] === B_NONE) m.block[f.level][c] = B_WIRE; }
 }

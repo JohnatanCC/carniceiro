@@ -288,7 +288,8 @@ export class Match implements Arena {
     for (const p of this.players.values()) if (p.son) this.dreamerTimers(p);
     this.hands?.update(SIM_DT);
     this.twisted?.update(SIM_DT);
-    this.wires.update(SIM_DT, (level, cx, cz, _owner, centre) => this.wireErupts(level, cx, cz, centre), [...this.players.values()].filter((p) => p.pes || p.son?.life === 'vivo').map((p) => p.body));
+    this.wires.update(SIM_DT, (level, cx, cz, _owner, centre) => this.wireErupts(level, cx, cz, centre), [...this.players.values()].filter((p) => p.pes || p.son?.life === 'vivo').map((p) => p.body),
+      [...this.players.values()].filter((p) => p.pes?.kind === 'zelador').map((p) => ({ id: p.id, x: p.body.x, y: p.body.y, z: p.body.z })));
     for (const a of this.alerts) a.t += SIM_DT;
     for (const c of this.scratches) c.t += SIM_DT;
     this.alerts = this.alerts.filter((a) => a.t < ALERT_TIME);

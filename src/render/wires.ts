@@ -1,14 +1,24 @@
 import * as THREE from 'three';
 import { H } from '../sim/map';
-import { FENCE_LIFE, WIRE_LIFE, type Wire } from '../sim/zelador';
+import { FENCE_LIFE, FENCE_SINK, WIRE_LIFE, type Wire } from '../sim/zelador';
 
 /** Barbed wire in a tangle, light on nothing: the meshes tint it (rust for the trail, red for a burst). */
-function wireTexture(): THREE.Texture {
+function wireTexture(dense = false): THREE.Texture {
   if (typeof document === 'undefined') return new THREE.Texture();
   const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d')!; let s = 7;
+  const g = c.getContext('2d')!; let s = dense ? 23 : 7;
   const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  for (let k = 0; k < 9; k++) {
+  if (dense) {
+    // a fence: taut strands across and up, close together, every one barbed; the tangle below goes over them
+    for (let k = 0; k < 6; k++) {
+      const y = 5 + k * 10.6 + (r() - 0.5) * 4, x = 5 + k * 10.6 + (r() - 0.5) * 4;
+      g.strokeStyle = k % 2 ? '#ffffff' : '#c4c4c4'; g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(0, y); g.quadraticCurveTo(32, y + (r() - 0.5) * 6, 64, y); g.stroke();
+      g.beginPath(); g.moveTo(x, 0); g.quadraticCurveTo(x + (r() - 0.5) * 6, 32, x, 64); g.stroke();
+      for (let u = 3; u < 64; u += 9) { g.fillStyle = '#ffffff'; g.fillRect(u + (r() * 3 | 0), y - 2, 1, 4); g.fillRect(x - 2, u + (r() * 3 | 0), 4, 1); }
+    }
+  }
+  for (let k = 0; k < (dense ? 13 : 9); k++) {
     // a strand from one edge to another, sagging, a barb every few pixels
     const x0 = r() * 64, y0 = r() < 0.5 ? 0 : 64 * r(), x1 = r() * 64, y1 = 64, bx = 32 + (r() - 0.5) * 50, by = 32 + (r() - 0.5) * 50;
     g.strokeStyle = k % 3 === 0 ? '#ffffff' : '#b9b9b9'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(bx, by, x1, y1); g.stroke();
@@ -36,7 +46,7 @@ export class WiresView {
   /** `tex`: another wire texture (tests run without a canvas); `cap`: the most cells of each kind it draws */
   constructor(tex?: THREE.Texture, private cap = 200) {
     this.own = !tex; this.tex = tex ?? wireTexture();
-    this.tall = this.tex.clone(); this.tall.repeat.set(1, 3); this.tall.needsUpdate = !!this.tex.image;
+    this.tall = tex ? tex.clone() : wireTexture(true); this.tall.repeat.set(1, 3); this.tall.needsUpdate = !!this.tall.image;
     const flat = new THREE.PlaneGeometry(1, 1); flat.rotateX(-Math.PI / 2);
     const mat = (map: THREE.Texture, color: number, emissive: number) => new THREE.MeshLambertMaterial({ map, color, emissive, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide });
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => { const x = new THREE.InstancedMesh(g, m, cap); x.count = 0; x.frustumCulled = false; this.group.add(x); return x; };
@@ -61,7 +71,7 @@ export class WiresView {
       if (w.red) this.put(this.thorns, x, y, z, rot, w.t < 0.15 ? 0.1 + 0.8 * (w.t / 0.15) : 0.3 + 0.6 * Math.exp(-(w.t - 0.15) * 5), fade);
     }
     for (const f of fences) {
-      const up = Math.max(0.02, Math.min(1, f.t / 0.35, (FENCE_LIFE - f.t) / 0.4));
+      const up = Math.max(0.02, Math.min(1, f.t / 0.35, (FENCE_LIFE - f.t) / FENCE_SINK));
       this.put(this.fence, f.cx + 0.5, f.level * H + (H / 2) * up, f.cz + 0.5, turn(f.cx, f.cz), up);
     }
     for (const m of [this.trail, this.red, this.thorns, this.fence]) m.instanceMatrix.needsUpdate = true;

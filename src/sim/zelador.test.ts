@@ -5,7 +5,7 @@ import { Match, SIM_DT, modsOf, applyWorld } from './match';
 import { buildMap, idx, B_NONE, B_WIRE, FLOOR } from './map';
 import { lane } from './testLane';
 import { PES_SPEED, SON_HP, HOLD_LUNGE } from './mrules';
-import { ZEL_SPEED, ZEL_DRAG, WIRE_LIFE, WIRE_MAX, WIRE_SLOW, WIRE_SLOW_TIME, WIRE_GAP, BURST_STEP, BURST_RANGE, BURST_W, BURST_CHARGES, BURST_GAP, BURST_RECHARGE, FENCE_W, FENCE_LIFE, RED_TIME, Wires, wireBetween, wireList, fenceList } from './zelador';
+import { ZEL_SPEED, ZEL_DRAG, WIRE_LIFE, WIRE_MAX, WIRE_SLOW, WIRE_SLOW_TIME, WIRE_GAP, BURST_STEP, BURST_RANGE, BURST_W, BURST_CHARGES, BURST_GAP, BURST_RECHARGE, FENCE_W, FENCE_LIFE, FENCE_SINK, FENCE_OPEN, RED_TIME, applyFences, Wires, wireBetween, wireList, fenceList } from './zelador';
 
 const duo = () => new Match(7, [{ id: 's', side: 'sonhador' }, { id: 'z', side: 'pesadelo', kind: 'zelador' }]);
 /** runs `secs` with each player holding the given input (presses only on the first step) */
@@ -161,6 +161,26 @@ describe('O Zelador: a rajada', () => {
     r.map.block[0][idx(cx, cz)] = B_NONE; r.w.update(SIM_DT, () => {}, []);
     expect(r.map.block[0][idx(cx, cz)]).toBe(B_WIRE);
   });
+  it('a parede some quando o Zelador que a fez chega perto: não o bloqueia', () => {
+    const r = fenced(() => []), [cx, cz] = r.cells[0], f = r.w.fences[0];
+    // far from it, or someone else near it: it stands
+    r.w.update(SIM_DT, () => {}, [], [{ id: 'z', x: cx + 0.5, y: 0, z: cz + 0.5 + FENCE_OPEN + 0.5 }, { id: 'outro', x: cx + 0.5, y: 0, z: cz + 1.4 }, { id: 'z', x: cx + 0.5, y: 3, z: cz + 1.4 }]);
+    expect(r.map.block[0][idx(cx, cz)]).toBe(B_WIRE); expect(f.t).toBeLessThan(1);
+    // near: every cell opens at once and the fence sinks
+    r.w.update(SIM_DT, () => {}, [], [{ id: 'z', x: cx + 0.5, y: 0, z: cz + 0.5 + FENCE_OPEN - 0.1 }]);
+    for (const [x, z] of r.cells) expect(r.map.block[0][idx(x, z)]).toBe(B_NONE);
+    expect(r.w.fences.length).toBe(1); expect(f.t).toBeGreaterThanOrEqual(FENCE_LIFE - FENCE_SINK);
+    r.w.update(FENCE_SINK / 2, () => {}, [], []);
+    for (const [x, z] of r.cells) expect(r.map.block[0][idx(x, z)]).toBe(B_NONE);   // sinking, it does not close again
+    r.w.update(FENCE_SINK, () => {}, [], []); expect(r.w.fences.length).toBe(0);
+  });
+  it('uma parede afundando (o fim dos 8 s) já não bloqueia, nem no mapa de um convidado', () => {
+    const r = fenced(() => []), [cx, cz] = r.cells[0];
+    r.w.update(FENCE_LIFE - FENCE_SINK - 0.2, () => {}, []); expect(r.map.block[0][idx(cx, cz)]).toBe(B_WIRE);
+    const guest = buildMap(7); applyFences(guest, r.w.pack()); expect(guest.block[0][idx(cx, cz)]).toBe(B_WIRE);
+    r.w.update(0.25, () => {}, []); expect(r.map.block[0][idx(cx, cz)]).toBe(B_NONE); expect(r.w.fences.length).toBe(1);
+    applyFences(guest, r.w.pack()); expect(guest.block[0][idx(cx, cz)]).toBe(B_NONE);
+  });
   it('o golpe não atravessa a parede de arame', () => {
     const r = fenced(() => []), [cx, cz] = r.cells[0];
     expect(wireBetween(r.map, 0, cx + 0.5, cz - 0.4, cx + 0.5, cz + 1.4)).toBe(true);
@@ -184,16 +204,15 @@ describe('O Zelador: a rajada', () => {
     fresh.lay(0, open[WIRE_MAX][0], open[WIRE_MAX][1]); // one over the limit
     expect(fresh.at(0, open[0][0], open[0][1])).toBeDefined(); expect(fresh.at(0, open[1][0], open[1][1])).toBeUndefined();
   });
-  it('a rajada vai a 20 m, a 0,12 s por metro, e tem 4 m de largura', () => { expect(BURST_RANGE).toBe(20); expect(BURST_STEP).toBeCloseTo(0.12); expect(BURST_W).toBe(4); });
-  it('o arame brota em toda a largura: 2 m para cada lado da linha, sem atravessar parede', () => {
+  it('a rajada vai a 20 m, a 0,12 s por metro, e tem 2,5 m de largura', () => { expect(BURST_RANGE).toBe(20); expect(BURST_STEP).toBeCloseTo(0.12); expect(BURST_W).toBe(2.5); });
+  it('o arame brota em toda a largura: o quadrado da linha e um de cada lado, sem atravessar parede', () => {
     const map = buildMap(7), at = lane(map), w = new Wires(map), cx = Math.floor(at.x), cz = Math.floor(at.z) - 1, up: string[] = [];
     const open = (x: number) => map.cells[0][idx(x, cz)] === FLOOR && map.block[0][idx(x, cz)] === B_NONE && !map.ramp[idx(x, cz)];
     w.start('z', 0, at.x, at.z, 0, -1); w.update(BURST_STEP + 0.001, (_l, x, z) => up.push(`${x},${z}`), []);
-    // the line runs down the middle of column cx: the strip covers cx-2..cx+1, each side as far as the floor is open
-    const want = [cx]; for (const x of [cx - 1, cx - 2]) { if (!open(x)) break; want.push(x); } if (open(cx + 1)) want.push(cx + 1);
+    const want = [cx]; if (open(cx - 1)) want.push(cx - 1); if (open(cx + 1)) want.push(cx + 1);
     expect(up.sort()).toEqual(want.map((x) => `${x},${cz}`).sort());
     for (const x of want) expect(w.at(0, x, cz)?.red).toBe(true);
-    expect(w.at(0, cx - 3, cz)).toBeUndefined(); expect(w.at(0, cx + 2, cz)).toBeUndefined();
+    expect(w.at(0, cx - 2, cz)).toBeUndefined(); expect(w.at(0, cx + 2, cz)).toBeUndefined();
     // each cell comes up once, however long the burst runs
     w.update(BURST_STEP * 3, (_l, x, z) => up.push(`${x},${z}`), []);
     expect(new Set(up).size).toBe(up.length);
