@@ -14,6 +14,7 @@ import {
   RESPAWN_TIME, REVIVE_MUL, HEAL_RANGE, HOLD_LUNGE, LUNGE_MAX, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HIT_RANGE, HIT_CONE,
   PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, SKILL_CHANCE_HEAL, SKILL_CHANCE_SEARCH, ALERT_TIME,
   SHOT_STUN, SHOT_STUN_RANGE, SCRATCH_GAP, SCRATCH_LIFE, KEY_DEPOSIT, EXIT_WINDOW, ESCAPE_RANGE, WIN_KILLS,
+  HIDE_TIME, EXPOSE_TIME, LOCK_TIME,
 } from './mrules';
 import { RADIUS, SP_RUN, VAULT_FAST, startVault } from './body';
 import { SEARCH_TIME } from './game';
@@ -127,7 +128,7 @@ export function modsOf(p: MPlayer): Mods {
     return { side: 'pesadelo', frozen: busy, speedMul: PES_SPEED * (lunge ? LUNGE_MUL : 1), forward: lunge };
   }
   const s = p.son!;
-  return { side: 'sonhador', frozen: s.life !== 'vivo', speedMul: s.boost > 0 ? BOOST_MUL : 1 };
+  return { side: 'sonhador', frozen: s.life !== 'vivo' || !!s.hide, speedMul: s.boost > 0 ? BOOST_MUL : 1 };
 }
 
 const held = (i: Input): Input => ({ ...i, interactPressed: false, skillPressed: false, firePressed: false, reloadPressed: false });
@@ -307,7 +308,7 @@ export class Match {
     s.attack = 'golpe'; s.t = 0;
     let hit: MPlayer | null = null, bd = HIT_RANGE;
     for (const q of this.players.values()) {
-      if (q.son?.life !== 'vivo' || Math.abs(q.body.y - b.y) > 1) continue;
+      if (q.son?.life !== 'vivo' || q.son.hide || Math.abs(q.body.y - b.y) > 1) continue;
       const dx = q.body.x - b.x, dz = q.body.z - b.z, d = Math.hypot(dx, dz);
       if (d > bd || (d > 0.5 && (dx * fx + dz * fz) / d < Math.cos(HIT_CONE))) continue;
       if (!this.nav.los({ x: b.x, y: b.y + 1, z: b.z }, { x: q.body.x, y: q.body.y + 1, z: q.body.z })) continue;
@@ -355,7 +356,7 @@ export class Match {
     const s = p.son!, b = p.body;
     this.cancel(p);
     for (const q of this.players.values()) if (q.son?.action && q.son.action.target === p.id) this.cancel(q);
-    b.vault = null; b.moving = false; b.running = false;
+    b.vault = null; b.moving = false; b.running = false; s.hide = null;
     s.corpse = { x: b.x, y: b.y, z: b.z };
     if (s.chances > 0 && !this.doors.spikes) { s.life = 'morto'; s.respawn = RESPAWN_TIME; s.chances--; }
     else { s.life = 'fora'; this.kills++; this.dropKeys(p); }
@@ -387,13 +388,13 @@ export class Match {
   }
   /** What a living dreamer can use now, among the map's things, keys on the floor, hurt teammates and teammates' bodies. */
   private dreamerFocus(p: MPlayer): Cand | null {
-    const b = p.body, m = this.map, cands: Cand[] = [...mapCandidates(m, b, false), ...palletCandidates(m, b)];
+    const b = p.body, m = this.map, cands: Cand[] = [...mapCandidates(m, b, true), ...palletCandidates(m, b)];
     for (const d of this.dropped) if (Math.abs(d.y - b.y) < 1) cands.push({ type: 'keys', id: d.id, x: d.x, z: d.z, range: 1.7 });
     if (levelOf(b.y) === 0 && !this.doors.open && !this.doors.spikes) this.exits().forEach((e, k) => cands.push({ type: 'door', id: k, x: e.fx, z: e.fz, range: 1.8 }));
     for (const q of this.players.values()) {
       const s = q.son;
       if (!s || q === p) continue;
-      if (s.life === 'vivo' && s.hp < SON_HP && Math.abs(q.body.y - b.y) < 1) cands.push({ type: 'mate', id: q.id, x: q.body.x, z: q.body.z, range: HEAL_RANGE });
+      if (s.life === 'vivo' && !s.hide && s.hp < SON_HP && Math.abs(q.body.y - b.y) < 1) cands.push({ type: 'mate', id: q.id, x: q.body.x, z: q.body.z, range: HEAL_RANGE });
       if (s.life === 'morto' && s.corpse && Math.abs(s.corpse.y - b.y) < 1) cands.push({ type: 'corpse', id: q.id, x: s.corpse.x, z: s.corpse.z, range: HEAL_RANGE });
     }
     return pickFocus(b, cands);
@@ -401,12 +402,18 @@ export class Match {
   /** The text shown for what the player is looking at. */
   promptOf(id: string): string | null {
     const p = this.players.get(id), f = p?.aux.focus;
-    if (!p || !f) return null;
+    if (!p || !f || p.son?.hide) return null;
     const m = this.map;
     switch (f.type) {
       case 'container': { const c = m.containers[f.id as number]; return c.searched ? '[E] Pegar kit médico' : c.kind === 'gaveta' ? '[E] Procurar na gaveta' : '[E] Procurar no armário'; }
       case 'pallet': return m.pallets[f.id as number].state === 'up' ? '[E] Derrubar barricada' : '[E] Pular barricada';
       case 'window': return '[E] Pular janela';
+      case 'locker': {
+        const l = m.lockers[f.id as number];
+        if (l.locked) return 'Armário trancado';
+        if (this.lockerHolder(l.id) === 'sonhador') return 'Armário ocupado';
+        return p.son!.inv.locks > 0 && !l.lockUsed ? '[E] Esconder-se · segure [Q] para trancar' : '[E] Esconder-se';
+      }
       case 'keys': return '[E] Pegar as chaves';
       case 'mate': return p.son!.inv.medkit > 0 ? '[E] Curar (kit médico)' : '[E] Curar';
       case 'corpse': return '[E] Ajudar a renascer';
@@ -418,6 +425,7 @@ export class Match {
   private dreamerActs(p: MPlayer, i: Input) {
     const s = p.son!, b = p.body, a = p.aux, m = this.map;
     a.pause = Math.max(0, a.pause - SIM_DT);
+    if (s.hide) { a.focus = null; this.hiding(p, i); return; }
     this.dreamerGun(p, i);
     if (b.vault) { a.focus = null; return; }
     if (s.action && s.action.kind !== 'revive' && Math.hypot(i.mx, i.mz) > 0.1) this.cancel(p);
@@ -431,6 +439,7 @@ export class Match {
         return;
       }
       if (f.type === 'container') { const c = m.containers[f.id as number]; if (c.searched && c.loot === 'medkit') { if (takeMedkit(c, s.inv)) this.emit('pickup', { kind: 'medkit', id: c.id }); return; } }
+      if (f.type === 'locker') { this.tryHide(p, f.id as number); return; }
       if (f.type === 'keys') {
         const k = this.dropped.findIndex((d) => d.id === f.id);
         if (k >= 0) { s.inv.keys += this.dropped[k].n; this.dropped.splice(k, 1); this.emit('pickup', { kind: 'key', x: b.x, y: b.y, z: b.z }); }
@@ -442,8 +451,10 @@ export class Match {
       : f.type === 'mate' ? { kind: 'heal', target: f.id }
       : f.type === 'corpse' ? { kind: 'revive', target: f.id }
       : f.type === 'door' && s.inv.keys > 0 ? { kind: 'deposit', target: f.id } : null;
-    const self = !hold && i.heal && !b.moving && s.inv.medkit > 0 && s.hp < SON_HP ? { kind: 'heal' as const, target: p.id } : null;
-    const want = hold ?? self;
+    const lk = f?.type === 'locker' ? m.lockers[f.id as number] : null;
+    const lock = !hold && lk && i.heal && s.inv.locks > 0 && !lk.lockUsed && !this.lockerHolder(lk.id) ? { kind: 'lock' as const, target: lk.id } : null;
+    const self = !hold && !lock && !lk && i.heal && !b.moving && s.inv.medkit > 0 && s.hp < SON_HP ? { kind: 'heal' as const, target: p.id } : null;
+    const want = hold ?? lock ?? self;
     if (!want) { if (s.action) this.cancel(p); return; }
     if (!s.action || s.action.kind !== want.kind || s.action.target !== want.target) {
       this.cancel(p); s.action = { ...want, progress: 0 };
@@ -457,6 +468,14 @@ export class Match {
         this.cancel(p); this.emit('pickup', { kind: got, id: c.id, x: b.x, y: b.y, z: b.z });
         return;
       }
+    } else if (act.kind === 'lock') {
+      act.progress += SIM_DT / LOCK_TIME;
+      if (act.progress >= 1) {
+        const l = m.lockers[act.target as number];
+        l.locked = true; l.lockUsed = true; s.inv.locks--;
+        this.cancel(p); this.emit('lockPlace', { id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5, kind: p.id });
+        return;
+      }
     } else if (act.kind === 'deposit') {
       act.progress += SIM_DT / KEY_DEPOSIT;
       if (act.progress >= 1) {
@@ -467,7 +486,7 @@ export class Match {
       }
     } else if (act.kind === 'heal') {
       const t = this.players.get(act.target as string)?.son;
-      if (!t || t.life !== 'vivo' || t.hp >= SON_HP) { this.cancel(p); return; }
+      if (!t || t.life !== 'vivo' || t.hide || t.hp >= SON_HP) { this.cancel(p); return; }
       const kit = s.inv.medkit > 0;
       if (a.pause <= 0) act.progress += SIM_DT / (kit ? HEAL_KIT : HEAL_HAND);
       if (act.progress >= 1) {
@@ -477,6 +496,46 @@ export class Match {
       }
     }
     this.dreamerSkill(p, i);
+  }
+  // ---- lockers ----
+  /** Who is in (or going into) this locker: a dreamer hiding, a nightmare's power, or nobody. */
+  lockerHolder(id: number): 'sonhador' | 'pesadelo' | null {
+    for (const q of this.players.values()) {
+      if (q.son?.hide?.locker === id) return 'sonhador';
+      if (q.pes && q.pes.power.locker === id && q.pes.power.mode !== 'livre') return 'pesadelo';
+    }
+    return null;
+  }
+  /** Where a body stands in front of a locker, looking out of it. */
+  lockerFront(id: number): { x: number; y: number; z: number; yaw: number } {
+    const l = this.map.lockers[id];
+    return { x: l.cx + 0.5 + l.dx, y: l.level * H, z: l.cz + 0.5 + l.dz, yaw: Math.atan2(-l.dx, -l.dz) };
+  }
+  /** E on a locker: in it, unless locked or someone is there. */
+  private tryHide(p: MPlayer, id: number) {
+    const l = this.map.lockers[id], who = this.lockerHolder(id);
+    if (l.locked || who === 'sonhador') return;
+    if (who === 'pesadelo') { this.caughtEntering(p, id); return; }
+    this.cancel(p);
+    const at = this.lockerFront(id), b = p.body;
+    Object.assign(b, { x: at.x, y: at.y, z: at.z, yaw: at.yaw, vault: null, moving: false, running: false });
+    p.son!.hide = { mode: 'entrando', locker: id, t: 0, hidden: 0 };
+    this.emit('hideIn', { id, x: at.x, y: at.y, z: at.z, kind: p.id });
+  }
+  /** A dreamer opens the locker a nightmare waits in (the capture comes with the power). */
+  protected caughtEntering(_p: MPlayer, _id: number) { /* Task 3 */ }
+  /** Getting in, waiting inside (exposed after a while), getting out with E. */
+  private hiding(p: MPlayer, i: Input) {
+    const h = p.son!.hide!, b = p.body;
+    h.t += SIM_DT;
+    if (h.mode === 'entrando') { if (h.t >= HIDE_TIME) { h.mode = 'dentro'; h.t = 0; } return; }
+    if (h.mode === 'dentro') {
+      const was = h.hidden; h.hidden += SIM_DT;
+      if (was < EXPOSE_TIME && h.hidden >= EXPOSE_TIME) this.emit('exposed', { id: h.locker, kind: p.id });
+      if (i.interactPressed) { h.mode = 'saindo'; h.t = 0; this.emit('hideOut', { id: h.locker, x: b.x, y: b.y, z: b.z, kind: p.id }); }
+      return;
+    }
+    if (h.t >= HIDE_TIME) p.son!.hide = null;
   }
   /** Skill checks while searching or healing: the host rolls them, the player's own screen runs them and answers. */
   private dreamerSkill(p: MPlayer, i: Input) {
@@ -560,7 +619,7 @@ export class Match {
     this.cancel(p);
     for (const q of this.players.values()) if (q.son?.action && q.son.action.target === id) this.cancel(q);
     this.dropKeys(p);
-    s.life = 'saiu'; s.corpse = null;
+    s.life = 'saiu'; s.corpse = null; s.hide = null;
   }
   /** Everything a guest needs for this moment; `events` are the ones since the last snap. */
   snap(events: GameEvent[] = []): Snap {

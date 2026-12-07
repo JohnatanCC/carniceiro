@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { canStand, SP_RUN } from './body';
-import { SON_HP, CHANCES, RESPAWN_TIME, REVIVE_MUL, PES_SPEED, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HOLD_LUNGE, LUNGE_MAX, LUNGE_MUL, PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, ALERT_TIME, SHOT_STUN, SCRATCH_GAP, SCRATCH_LIFE, KEY_DEPOSIT, EXIT_WINDOW } from './mrules';
+import { HIDE_TIME, EXPOSE_TIME, LOCK_TIME, SON_HP, CHANCES, RESPAWN_TIME, REVIVE_MUL, PES_SPEED, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HOLD_LUNGE, LUNGE_MAX, LUNGE_MUL, PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, ALERT_TIME, SHOT_STUN, SCRATCH_GAP, SCRATCH_LIFE, KEY_DEPOSIT, EXIT_WINDOW } from './mrules';
 import { newSkill, BARRELS, START_SHELLS } from './rules';
 import { rng } from './rng';
 import { W, idx, FLOOR, B_NONE } from './map';
@@ -463,5 +463,89 @@ describe('Match 2.2: regras e trancas', () => {
     const mt = trio();
     expect(mt.players.get('g2')!.pes!.power).toEqual({ mode: 'livre', locker: -1, t: 0, cooldown: 0, stealth: 0, victim: null });
     expect(mt.players.get('h')!.son!.hide).toBeNull();
+  });
+});
+
+/** A free locker on the ground floor whose front cell a body can stand on; the body there, facing it. */
+const atLocker = (mt: Match, id: string, skip = 0) => {
+  const ok = mt.map.lockers.filter((l) => l.level === 0 && canStand(mt.map, { x: 0, y: 0, z: 0, r: 0.3 } as never, l.cx + 0.5 + l.dx, l.cz + 0.5 + l.dz));
+  const l = ok[skip];
+  const b = put(mt, id, { x: l.cx + 0.5 + l.dx, z: l.cz + 0.5 + l.dz }); b.yaw = Math.atan2(l.dx, l.dz);
+  return l;
+};
+const S = (secs: number) => Math.ceil(secs / SIM_DT) + 1;
+
+describe('Match 2.2: sonhador nos armários', () => {
+  it('E on a locker hides: getting in, inside, then E again gets out', () => {
+    const mt = quiet(), l = atLocker(mt, 'h');
+    drive(mt, 'h', {}, 1);
+    expect(mt.promptOf('h')).toBe('[E] Esconder-se');
+    drive(mt, 'h', { interactPressed: true }, 1);
+    expect(son(mt, 'h').hide).toMatchObject({ mode: 'entrando', locker: l.id });
+    expect(modsOf(mt.players.get('h')!).frozen).toBe(true);
+    drive(mt, 'h', {}, S(HIDE_TIME));
+    expect(son(mt, 'h').hide?.mode).toBe('dentro');
+    expect(mt.promptOf('h')).toBeNull();
+    drive(mt, 'h', { interactPressed: true }, 1);
+    expect(son(mt, 'h').hide?.mode).toBe('saindo');
+    drive(mt, 'h', {}, S(HIDE_TIME));
+    expect(son(mt, 'h').hide).toBeNull();
+    expect(modsOf(mt.players.get('h')!).frozen).toBe(false);
+  });
+  it('inside for more than 10 s: exposed, once, with an event for the dreamer', () => {
+    const mt = quiet(); atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1); drive(mt, 'h', {}, S(HIDE_TIME));
+    mt.drainEvents();
+    drive(mt, 'h', {}, S(EXPOSE_TIME - 0.2));
+    expect(mt.drainEvents().some((e) => e.type === 'exposed')).toBe(false);
+    drive(mt, 'h', {}, S(0.4));
+    expect(mt.drainEvents().filter((e) => e.type === 'exposed')).toEqual([expect.objectContaining({ kind: 'h' })]);
+    drive(mt, 'h', {}, S(1));
+    expect(mt.drainEvents().some((e) => e.type === 'exposed')).toBe(false);
+  });
+  it('one body per locker: a second dreamer cannot get in', () => {
+    const mt = quiet(), l = atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1);
+    atLocker(mt, 'g1'); drive(mt, 'g1', {}, 1);
+    expect(mt.promptOf('g1')).toBe('Armário ocupado');
+    drive(mt, 'g1', { interactPressed: true }, 1);
+    expect(son(mt, 'g1').hide).toBeNull();
+    expect(son(mt, 'h').hide?.locker).toBe(l.id);
+  });
+  it('a locked locker: nobody hides in it', () => {
+    const mt = quiet(), l = atLocker(mt, 'h'); l.locked = true; l.lockUsed = true;
+    drive(mt, 'h', {}, 1);
+    expect(mt.promptOf('h')).toBe('Armário trancado');
+    drive(mt, 'h', { interactPressed: true }, 1);
+    expect(son(mt, 'h').hide).toBeNull();
+  });
+  it('a dreamer with a lock locks a free locker holding Q', () => {
+    const mt = quiet(), l = atLocker(mt, 'h'); son(mt, 'h').inv.locks = 1;
+    drive(mt, 'h', {}, 1);
+    expect(mt.promptOf('h')).toBe('[E] Esconder-se · segure [Q] para trancar');
+    drive(mt, 'h', { heal: true }, S(LOCK_TIME));
+    expect(l.locked).toBe(true); expect(l.lockUsed).toBe(true); expect(son(mt, 'h').inv.locks).toBe(0);
+    expect(mt.drainEvents().some((e) => e.type === 'lockPlace')).toBe(true);
+  });
+  it('hidden: no blow reaches, no gun, not a teammate to heal', () => {
+    const mt = quiet(), l = atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1); drive(mt, 'h', {}, S(HIDE_TIME));
+    const hb = mt.players.get('h')!.body, nb = put(mt, 'g2', { x: hb.x + l.dx * 0.9, z: hb.z + l.dz * 0.9 });
+    nb.yaw = Math.atan2(l.dx, l.dz);
+    son(mt, 'h').hp = 3;
+    drive(mt, 'g2', { fire: true }, 1); drive(mt, 'g2', {}, 2);
+    expect(son(mt, 'h').hp).toBe(3);
+    const shells = son(mt, 'h').inv.gun.loaded;
+    drive(mt, 'h', { firePressed: true }, 1);
+    expect(son(mt, 'h').inv.gun.loaded).toBe(shells);
+  });
+  it('dying or leaving clears the hiding', () => {
+    const mt = quiet(); atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1);
+    kill(mt, 'h');
+    expect(son(mt, 'h').hide).toBeNull();
+    atLocker(mt, 'g1'); drive(mt, 'g1', { interactPressed: true }, 1);
+    mt.remove('g1');
+    expect(son(mt, 'g1').hide).toBeNull();
   });
 });

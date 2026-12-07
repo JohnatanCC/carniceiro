@@ -31,7 +31,7 @@ export const AIM_CONE = 0.14;
 
 export type Life = 'vivo' | 'morto' | 'fugiu' | 'fora' | 'saiu';
 /** something a dreamer does holding a key: the target is a container id, a player id or a door index */
-export interface MAction { kind: 'search' | 'heal' | 'deposit' | 'revive'; target: string | number; progress: number }
+export interface MAction { kind: 'search' | 'heal' | 'deposit' | 'revive' | 'lock'; target: string | number; progress: number }
 export interface SonState {
   hp: number; chances: number; life: Life;
   /** seconds left to respawn while 'morto' */
