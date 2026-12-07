@@ -7,6 +7,19 @@ import { connectSignal, signalUrl, type Sig } from './sigClient';
  */
 const ICE: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 const JOIN_TIMEOUT = 15000;
+/** a connection 'disconnected' this long is taken as gone ('failed' can take half a minute) */
+const DISCONNECT_GRACE = 5000;
+
+/** Calls `gone` when the connection fails or closes, or stays disconnected for DISCONNECT_GRACE. */
+function watchGone(pc: RTCPeerConnection, gone: () => void) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  pc.onconnectionstatechange = () => {
+    const st = pc.connectionState;
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (st === 'failed' || st === 'closed') gone();
+    else if (st === 'disconnected') timer = setTimeout(() => { if (pc.connectionState === 'disconnected') gone(); }, DISCONNECT_GRACE);
+  };
+}
 
 type Hs = { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit };
 
@@ -38,7 +51,9 @@ class HostT extends Emitter implements Transport {
     sig.on((m) => {
       if (m.t === 'peer') this.connect(m.id);
       else if (m.t === 'signal') void this.links.get(m.from)?.handle(m.data as Hs);
-      else if (m.t === 'left') { const l = this.links.get(m.id); if (l && l.dc?.readyState !== 'open') this.drop(m.id); }
+      // a guest keeps its signalling socket open while it plays, so that socket closing means its tab is gone:
+      // the quickest sign there is (the peer connection itself takes seconds to notice)
+      else if (m.t === 'left') this.drop(m.id);
     });
   }
   private async connect(peer: string) {
@@ -49,7 +64,7 @@ class HostT extends Emitter implements Transport {
     dc.onopen = () => this.emitPeer(peer);
     dc.onmessage = (e) => { try { this.emitMessage(peer, JSON.parse(String(e.data))); } catch { /* bad packet */ } };
     dc.onclose = () => this.drop(peer);
-    link.pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(link.pc.connectionState)) this.drop(peer); };
+    watchGone(link.pc, () => this.drop(peer));
     await link.pc.setLocalDescription(await link.pc.createOffer());
     this.sig.send({ t: 'signal', to: peer, data: { sdp: link.pc.localDescription!.toJSON() } });
   }
@@ -79,7 +94,7 @@ class GuestT extends Emitter implements Transport {
       dc.onmessage = (ev) => { try { this.emitMessage(host, JSON.parse(String(ev.data))); } catch { /* bad packet */ } };
       dc.onclose = () => this.end();
     };
-    this.link.pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(this.link.pc.connectionState)) this.end(); };
+    watchGone(this.link.pc, () => this.end());
   }
   private end() { this.emitClosed(HOST_LEFT); this.link.close(); this.sig.close(); }
   send(_to: string, msg: unknown) { const dc = this.link.dc; if (dc?.readyState === 'open') dc.send(JSON.stringify(msg)); }

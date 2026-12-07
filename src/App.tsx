@@ -11,6 +11,7 @@ import { MenuList } from './menuList';
 import { MultiplayerScreen, RoomScreen } from './lobby';
 import type { Session as NetSession } from './net/session';
 import { startClock } from './net/clock';
+import { MatchScene } from './render/matchScene';
 import { EditorHome } from './editor/EditorHome';
 import { History, toLayout, validate, type EditMap } from './editor/model';
 import { listMaps, saveMap, playMapId, setPlayMap, type Saved } from './editor/storage';
@@ -76,7 +77,10 @@ export default function App() {
     if (!net) return;
     const stop = startClock((dt) => net.advance(dt));
     const off = net.onChange(() => { if (net.phase === 'fim') { setNetNote(net.error); setNet(null); setScreen('multi'); } else setTick((n) => n + 1); });
-    return () => { stop(); off(); };
+    // closing the tab says goodbye at once, instead of the others noticing the silence seconds later
+    const bye = () => net.leave();
+    window.addEventListener('pagehide', bye);
+    return () => { stop(); off(); window.removeEventListener('pagehide', bye); };
   }, [net]);
   const leaveRoom = () => { net?.leave(); setNet(null); setNetNote(null); setScreen('multi'); };
   const enterRoom = (s: NetSession) => { setNetNote(null); setNet(s); setScreen('room'); };
@@ -133,7 +137,7 @@ export default function App() {
       {(screen === 'menu' || screen === 'editorHome' || screen === 'multi') && <MenuBackground ps2={ps2} music={music} />}
       {screen === 'multi' && <MultiplayerScreen onRoom={enterRoom} onBack={() => { setNetNote(null); setScreen('menu'); }} notice={netNote} />}
       {screen === 'room' && net && (net.phase === 'partida'
-        ? <div className='ps2-screen'><header className='ps2-title small'><h1>A PARTIDA COMEÇOU</h1></header><MenuList items={[{ label: 'SAIR', act: leaveRoom }]} /></div>
+        ? <MatchScene session={net} controls={controls} onLeave={leaveRoom} />
         : <RoomScreen session={net} onLeave={leaveRoom} />)}
       {screen === 'editorHome' && <EditorHome onOpen={openEditor} onBack={toMenu} />}
       {screen === 'editor' && session.current && <Suspense fallback={<div className="ps2-screen"><p className="ps2-note">CARREGANDO O EDITOR…</p></div>}><Editor session={session.current} onSave={saveEditing} onTest={testEditing} onExit={exitEditor} /></Suspense>}

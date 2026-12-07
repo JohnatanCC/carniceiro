@@ -38,3 +38,4 @@
 .lobby-actions .mp-note { flex-basis: 100%; }
 .mp-btn.ready.on { color: #e7f5d8; border-color: #6f9a52; background: rgba(50, 80, 36, 0.6); }
 .lobby-count { position: absolute; left: 0; right: 0; top: 42vh; text-align: center; font-size: clamp(28px, 4vw, 48px); letter-spacing: 0.16em; color: #f3ece0; animation: fadein 0.4s ease-out; }
+.mp-tag { position: absolute; left: 28px; top: 22px; font-size: 12px; letter-spacing: 0.28em; color: #a39c8c; }
