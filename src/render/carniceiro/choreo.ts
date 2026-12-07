@@ -1,63 +1,65 @@
 import type { Monster, MState } from '../../sim/monster';
 
-/** The fields of the monster the view reads (the showcase passes a fake one). */
+/**
+ * What the Carniceiro's body does in each AI state: a table of pose targets. The numbers are offsets added to the
+ * model's rest pose (rig.ts turns them into bone rotations through springs); the view blends between states.
+ */
 export type MonsterLike = Pick<Monster, 'x' | 'y' | 'z' | 'yaw' | 'state' | 't' | 'chasing' | 'lockerId'>;
-export type ArmMode = 'hang' | 'grope' | 'reach' | 'crawl' | 'spread' | 'limp' | 'thrash' | 'slam' | 'ceiling' | 'closeup';
-export interface BodyPose { amp: number; freq: number; speed: number; lean: number; stretchY: number; squash: number; pulse: number; convulse: number }
-export interface FacePose { attention: number; snapRate: 'rare' | 'normal' | 'often' | 'frantic'; whisper: number; mouth: number; slack: number }
-export interface Pose { body: BodyPose; face: FacePose; arms: ArmMode; visible: boolean }
+export type MaosModo = 'pendurado' | 'tatear' | 'alcancar' | 'rastejar' | 'aberto' | 'caido' | 'debater' | 'golpear' | 'teto' | 'agarrar';
+export interface Pose {
+  visible: boolean;
+  /** radians, added to rest: trunk pitch (+ forward), side bodies spread (+ outward) and reach (+ forward) */
+  lean: number; spread: number; reach: number;
+  /** metres the bodies rise (+) or sink into the goo */
+  rise: number;
+  /** tail: lateral wave amplitude (m) and coil 0..1 (1 = the trail pulled in under the body) */
+  wave: number; coil: number;
+  /** faces: 0..1 how hard they track the dreamer; jaw 0..1; neck snaps per second; tremor 0..1 */
+  attention: number; jaw: number; snaps: number; tremor: number;
+  /** goo shader */
+  pulse: number; convulse: number;
+  maos: MaosModo;
+}
+const NUM = ['lean', 'spread', 'reach', 'rise', 'wave', 'coil', 'attention', 'jaw', 'snaps', 'tremor', 'pulse', 'convulse'] as const;
 
-const B = (lean: number, stretchY: number, squash: number, pulse: number, convulse: number, amp: number, freq = 1.6, speed = 0.6): BodyPose =>
-  ({ amp, freq, speed, lean, stretchY, squash, pulse, convulse });
-const F = (attention: number, snapRate: FacePose['snapRate'], whisper: number, mouth: number, slack: number): FacePose =>
-  ({ attention, snapRate, whisper, mouth, slack });
-
-const CALM: Pose = { body: B(0, 1, 1, 0.6, 0, 0.17), face: F(0.2, 'rare', 1, 0.05, 0), arms: 'grope', visible: true };
-const CHASE: Pose = { body: B(0.55, 1, 1, 1.8, 0, 0.22, 2, 1.4), face: F(1, 'often', 0.3, 0.3, 0), arms: 'crawl', visible: true };
-const HIDDEN: Pose = { ...CALM, arms: 'hang', visible: false };
-
+const CALM: Pose = { visible: true, lean: 0.08, spread: 0, reach: 0, rise: 0, wave: 0.12, coil: 0, attention: 0.35, jaw: 0.05, snaps: 0.15, tremor: 0.5, pulse: 0.5, convulse: 0, maos: 'tatear' };
+const CHASE: Pose = { ...CALM, lean: 0.75, spread: 0.15, reach: 0.5, rise: -0.15, wave: 0.3, attention: 1, jaw: 0.35, snaps: 1.2, tremor: 0.3, pulse: 1.6, maos: 'rastejar' };
 const TABLE: Record<MState, Pose> = {
-  patrol: { ...CALM, arms: 'hang' },
+  patrol: { ...CALM, maos: 'pendurado' },
   wait: CALM,
   search: CALM,
-  investigate: { body: B(0.25, 1, 1, 0.8, 0, 0.17), face: F(0.6, 'normal', 0.5, 0.1, 0), arms: 'reach', visible: true },
+  investigate: { ...CALM, lean: 0.3, reach: 0.25, attention: 0.7, maos: 'alcancar' },
   chase: CHASE,
-  windup: { body: B(-0.15, 1.15, 1.1, 2.2, 0, 0.26, 2.2, 1.8), face: F(1, 'often', 0, 0.8, 0), arms: 'spread', visible: true },
-  recover: { body: B(0.3, 0.85, 1.05, 0.5, 0, 0.08), face: F(0.3, 'rare', 0.2, 0.2, 0.8), arms: 'limp', visible: true },
-  stunned: { body: B(0.1, 0.8, 1.2, 1.0, 1, 0.22, 2.4, 2), face: F(0.4, 'frantic', 0, 0.5, 0.4), arms: 'thrash', visible: true },
-  breaking: { body: B(0.45, 1, 1, 1.4, 0.2, 0.14, 2, 1.2), face: F(0.5, 'often', 0, 0.4, 0), arms: 'slam', visible: true },
-  toLocker: { ...CALM, arms: 'hang' }, // he walks the corridor to the locker
-  inLocker: HIDDEN,
-  exitLocker: HIDDEN,
-  ceiling: { body: B(0, 0.4, 1.5, 0.4, 0, 0.12, 1.4, 0.4), face: F(1, 'normal', 0, 0.5, 0.3), arms: 'ceiling', visible: true },
-  dropping: { body: B(0.2, 1.4, 0.8, 2.0, 0.3, 0.2, 2.2, 1.8), face: F(1, 'frantic', 0, 1, 0), arms: 'spread', visible: true },
+  // the lunge winds up: he rears back, the tail coils, arms and mouths open
+  windup: { ...CALM, lean: -0.35, spread: 0.7, reach: -0.4, rise: 0.2, wave: 0, coil: 0.8, attention: 1, jaw: 0.8, snaps: 2, tremor: 0, pulse: 2.2, convulse: 0.3, maos: 'aberto' },
+  recover: { ...CALM, lean: 0.55, spread: -0.1, reach: 0.1, rise: -0.3, wave: 0.05, attention: 0.2, jaw: 0.2, snaps: 0.1, tremor: 0.2, maos: 'caido' },
+  stunned: { ...CALM, lean: 0.2, spread: 0.3, rise: -0.2, wave: 0.35, coil: 0.3, attention: 0.2, jaw: 0.5, snaps: 5, tremor: 1, pulse: 2.4, convulse: 1, maos: 'debater' },
+  breaking: { ...CALM, lean: 0.5, spread: 0.2, reach: 0.3, wave: 0.08, attention: 0.4, jaw: 0.4, snaps: 1.5, tremor: 0.2, pulse: 2, convulse: 0.2, maos: 'golpear' },
+  toLocker: { ...CALM, maos: 'pendurado' },   // he crawls the corridor to the locker
+  inLocker: { ...CALM, visible: false },
+  exitLocker: { ...CALM, lean: 0.5, reach: 0.9, rise: -0.5, wave: 0, coil: 1, attention: 1, jaw: 0.6, snaps: 1, maos: 'agarrar' },
+  ceiling: { ...CALM, lean: 0.15, spread: 0.25, wave: 0, coil: 1, attention: 1, jaw: 0.5, snaps: 0.6, pulse: 1.4, maos: 'teto' },
+  dropping: { ...CALM, lean: 0.1, spread: 0.8, reach: 0.2, wave: 0, coil: 1, attention: 1, jaw: 1, snaps: 4, tremor: 0, pulse: 2.2, convulse: 0.3, maos: 'aberto' },
 };
-
-const clone = (p: Pose): Pose => ({ body: { ...p.body }, face: { ...p.face }, arms: p.arms, visible: p.visible });
 
 /** Target pose for an AI state (calm states take the chase pose while he is chasing). */
 export function poseFor(state: MState, chasing: boolean): Pose {
-  if (chasing && (state === 'patrol' || state === 'wait' || state === 'search' || state === 'investigate')) return clone(CHASE);
-  return clone(TABLE[state]);
+  if (chasing && (state === 'patrol' || state === 'wait' || state === 'search' || state === 'investigate')) return { ...CHASE };
+  return { ...TABLE[state] };
 }
-
-const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+/** Between two poses: numbers mix; what cannot mix (visible, hands) switches halfway. */
 export function blendPose(a: Pose, b: Pose, k: number): Pose {
-  const body = { ...a.body }, face = { ...a.face };
-  for (const key of Object.keys(body) as (keyof BodyPose)[]) body[key] = lerp(a.body[key], b.body[key], k);
-  for (const key of ['attention', 'whisper', 'mouth', 'slack'] as const) face[key] = lerp(a.face[key], b.face[key], k);
-  const late = k >= 0.5;
-  face.snapRate = late ? b.face.snapRate : a.face.snapRate;
-  return { body, face, arms: late ? b.arms : a.arms, visible: late ? b.visible : a.visible };
+  if (k <= 0) return { ...a };
+  if (k >= 1) return { ...b };
+  const out = { ...(k < 0.5 ? a : b) };
+  for (const n of NUM) out[n] = a[n] + (b[n] - a[n]) * k;
+  return out;
 }
-
-/** Seconds to blend into a state: the lunge windup is abrupt on purpose. */
+/** Seconds to blend into a state: the lunge windup and the drop are abrupt on purpose. */
 export function transitionTime(to: MState): number {
-  switch (to) {
-    case 'windup': return 0;
-    case 'dropping': case 'stunned': return 0.15;
-    case 'chase': case 'breaking': return 0.35;
-    case 'recover': return 0.3;
-    default: return 0.4;
-  }
+  if (to === 'windup') return 0.08;
+  if (to === 'dropping') return 0.1;
+  if (to === 'stunned' || to === 'chase' || to === 'exitLocker') return 0.15;
+  if (to === 'recover' || to === 'breaking') return 0.25;
+  return 0.4;
 }

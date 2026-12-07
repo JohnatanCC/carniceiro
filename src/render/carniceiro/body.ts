@@ -1,12 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { BodyPose } from './choreo';
 
 type U = { value: number };
 export interface BodyUniforms { uTime: U; uAmp: U; uFreq: U; uSpeed: U; uLean: U; uStretchY: U; uSquash: U; uPulse: U; uConvulse: U }
-
-/** Overlapping blobs that make the silhouette: [height, radius]. */
-const BLOBS: [number, number][] = [[0.55, 0.52], [1.2, 0.5], [1.85, 0.4]];
 
 const GLSL_HEAD = /* glsl */ `
 uniform float uTime, uAmp, uFreq, uSpeed, uLean, uStretchY, uSquash, uPulse, uConvulse;
@@ -53,34 +48,4 @@ export function makeGooMaterial(uniforms: BodyUniforms = {
   };
   material.customProgramCacheKey = () => 'carniceiro-body';
   return { material, uniforms };
-}
-
-/** The dark mass: one merged mesh whose vertices the GPU displaces with animated noise. */
-export class Body {
-  readonly mesh: THREE.Mesh;
-  readonly uniforms: BodyUniforms = {
-    uTime: { value: 0 }, uAmp: { value: 0.1 }, uFreq: { value: 1.6 }, uSpeed: { value: 0.6 }, uLean: { value: 0 },
-    uStretchY: { value: 1 }, uSquash: { value: 1 }, uPulse: { value: 0.6 }, uConvulse: { value: 0 },
-  };
-  constructor() {
-    const parts = BLOBS.map(([y, r]) => new THREE.SphereGeometry(r, 32, 20).scale(1, 1.1, 0.9).translate(0, y, 0));
-    const geo = mergeGeometries(parts)!; parts.forEach((p) => p.dispose());
-    this.mesh = new THREE.Mesh(geo, makeGooMaterial(this.uniforms).material);
-    this.mesh.frustumCulled = false; // the shader moves vertices past the bounding sphere
-  }
-  apply(p: BodyPose, time: number) {
-    const u = this.uniforms;
-    u.uTime.value = time; u.uAmp.value = p.amp; u.uFreq.value = p.freq; u.uSpeed.value = p.speed; u.uLean.value = p.lean;
-    u.uStretchY.value = p.stretchY; u.uSquash.value = p.squash; u.uPulse.value = p.pulse; u.uConvulse.value = p.convulse;
-  }
-  /** Approximate surface point (no noise, current stretch/lean): u = angle 0..1 from the front (+z), v = height 0..1. */
-  surface(u: number, v: number, out: THREE.Vector3): THREE.Vector3 {
-    const y = 0.2 + v * 1.95, a = u * Math.PI * 2;
-    let r = 0.05;
-    for (const [c, br] of BLOBS) { const h = (y - c) / 1.1; if (Math.abs(h) < br) r = Math.max(r, Math.sqrt(br * br - h * h)); }
-    r *= 0.95;
-    const U = this.uniforms, yy = y * U.uStretchY.value;
-    return out.set(Math.sin(a) * r * U.uSquash.value, yy, Math.cos(a) * r * 0.9 * U.uSquash.value + U.uLean.value * yy * yy * 0.25);
-  }
-  dispose() { this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); }
 }

@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import type { MState } from '../../sim/monster';
 import type { Textures } from '../textures';
 import { MonsterView } from './index';
-import { poseFor, type MonsterLike } from './choreo';
+import { type MonsterLike } from './choreo';
+import { CORPOS } from './ossos';
 
 const map = { lockers: [{ id: 0, level: 0, cx: 5, cz: 5, dx: 0, dz: 1, locked: false, lockUsed: false }] };
 const mk = (state: MState, extra: Partial<MonsterLike> = {}): MonsterLike => ({ x: 5.5, y: 0, z: 8, yaw: 0, state, t: 0, chasing: false, lockerId: 0, ...extra });
@@ -11,133 +12,152 @@ const tex = { smoke: new THREE.Texture() } as Textures;
 const cam = new THREE.PerspectiveCamera();
 const seeded = () => { let s = 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; };
 const view = () => new MonsterView(tex, map, seeded());
-const armInstances = (v: MonsterView) => {
-  const m = new THREE.Matrix4(), s = new THREE.Vector3(); let n = 0;
-  for (let i = 0; i < v.arms.mesh.count; i++) { v.arms.mesh.getMatrixAt(i, m); s.setFromMatrixScale(m); if (s.x > 0.001) n++; }
-  return n;
-};
+const tailBox = (v: MonsterView) => { v.cauda.mesh.geometry.computeBoundingBox(); return v.cauda.mesh.geometry.boundingBox!; };
+const P = (v: MonsterView, n: string) => v.rig.bonePos(n, new THREE.Vector3());
 
 describe('MonsterView', () => {
-  it('no máximo 15 draw calls', () => {
+  it('o monstro inteiro em no máximo 6 draw calls', () => {
     const v = view();
-    for (let i = 0; i < 300; i++) v.update(1 / 60, mk('chase', { chasing: true }), cam);
-    expect(v.drawCalls()).toBeGreaterThan(3);
-    expect(v.drawCalls()).toBeLessThanOrEqual(15);
+    for (let i = 0; i < 120; i++) v.update(1 / 60, mk('chase', { chasing: true }), cam);
+    expect(v.drawCalls()).toBeGreaterThanOrEqual(3); expect(v.drawCalls()).toBeLessThanOrEqual(6);
   });
-  it('dentro do armário fica invisível; saindo, só dedos', () => {
+  it('o grupo que a cena recebe fica parado; quem anda é o de dentro', () => {
+    const v = view(); v.update(1 / 60, mk('patrol'), cam);
+    expect(v.group.position.toArray()).toEqual([0, 0, 0]);
+    expect(v.inner.position.x).toBeCloseTo(5.5); expect(v.inner.position.z).toBeCloseTo(8);
+    expect(P(v, 'cabeca_topo').x).toBeCloseTo(5.5, 0); expect(P(v, 'cabeca_topo').z).toBeCloseTo(8, 0);
+  });
+  it('a frente do modelo aponta para onde ele olha (yaw 0 = +z)', () => {
+    const v = view(); for (let i = 0; i < 60; i++) v.update(1 / 60, mk('chase', { chasing: true }), cam);
+    expect(P(v, 'cabeca_topo').z).toBeGreaterThan(8.2);
+  });
+  it('dentro do armário fica invisível; saindo, fica espremido no lugar do armário', () => {
     const v = view();
     v.update(1 / 60, mk('inLocker'), cam);
-    expect(v.drawCalls()).toBe(0);
+    expect(v.group.visible).toBe(false); expect(v.drawCalls()).toBe(0);
     v.update(1 / 60, mk('exitLocker'), cam);
-    expect(v.body.mesh.visible).toBe(false);
-    expect(v.arms.mesh.visible).toBe(true);
-    expect(armInstances(v)).toBe(20);
-    expect(v.faces.every((f) => !f.visible)).toBe(true);
+    expect(v.group.visible).toBe(true);
+    expect(v.inner.position.x).toBeCloseTo(5.5); expect(v.inner.position.z).toBeCloseTo(5.5);
+    expect(v.inner.scale.x).toBeLessThan(0.7);
   });
-  it('lockerBurst faz escorrer em ~0,3 s e gritar', () => {
+  it('lockerBurst faz escorrer em ~0,3 s e todos gritam', () => {
     const v = view();
     v.update(1 / 60, mk('patrol'), cam);
     v.onEvent({ type: 'lockerBurst', id: 0 });
     v.update(1 / 60, mk('patrol'), cam);
-    expect(v.body.uniforms.uStretchY.value).toBeGreaterThan(1.3);
+    expect(v.inner.scale.y).toBeGreaterThan(1.3);
+    for (let i = 0; i < 14; i++) v.update(1 / 60, mk('patrol'), cam);
+    for (const c of CORPOS) expect(v.rig.jawOpen[c]).toBeGreaterThan(0.5);
     for (let i = 0; i < 30; i++) v.update(1 / 60, mk('patrol'), cam);
-    expect(v.body.uniforms.uStretchY.value).toBeCloseTo(poseFor('patrol', false).body.stretchY, 1);
-    expect(v.faceCtls.some((f) => f.morph.scream > 0.5)).toBe(true);
+    expect(v.inner.scale.y).toBeCloseTo(1, 2); expect(v.inner.scale.x).toBeCloseTo(1, 2);
   });
   it('chaseStart faz pelo menos um rosto gritar', () => {
-    const v = view(); v.onEvent({ type: 'chaseStart' });
-    for (let i = 0; i < 12; i++) v.update(1 / 60, mk('chase', { chasing: true }), cam);
-    expect(v.faceCtls.filter((f) => f.morph.scream > 0.5).length).toBeGreaterThanOrEqual(1);
+    const v = view(); v.update(1 / 60, mk('patrol'), cam); v.onEvent({ type: 'chaseStart' });
+    for (let i = 0; i < 4; i++) v.update(1 / 60, mk('patrol'), cam);
+    expect(CORPOS.filter((c) => v.rig.jawOpen[c] > 0.5).length).toBeGreaterThanOrEqual(1);
   });
   it('estado muda sem evento: nada fica preso', () => {
     const v = view();
     v.update(1 / 60, mk('exitLocker'), cam);
-    v.update(1 / 60, mk('ceiling'), cam);
-    expect(v.body.mesh.visible).toBe(true);
-    expect(armInstances(v)).toBeGreaterThan(20);
+    for (let i = 0; i < 30; i++) v.update(1 / 60, mk('patrol'), cam);
+    expect(v.group.visible).toBe(true); expect(v.inner.scale.x).toBeCloseTo(1, 2); expect(v.inner.position.z).toBeCloseTo(8);
   });
-  it('no teto fica pendurado perto do forro', () => {
+  it('no teto fica pendurado perto do forro, de cabeça para baixo, com a cauda junto', () => {
     const v = view();
-    for (let i = 0; i < 10; i++) v.update(1 / 60, mk('ceiling'), cam);
-    expect(v.group.position.y).toBeGreaterThan(3);
+    for (let i = 0; i < 20; i++) v.update(1 / 60, mk('ceiling'), cam);
+    expect(v.inner.position.y).toBeGreaterThan(3); expect(v.inner.scale.y).toBeLessThan(0);
+    expect(P(v, 'cabeca_topo').y).toBeLessThan(2);
+    const b = tailBox(v).clone().applyMatrix4(v.cauda.mesh.matrixWorld);
+    expect(b.min.y).toBeGreaterThan(1.2); expect(b.max.x - b.min.x).toBeLessThan(2.2);
   });
-  it('close-up na morte ignora o teto e fica na frente da câmera', () => {
+  it('caindo do teto, desvira', () => {
+    const v = view();
+    for (let i = 0; i < 20; i++) v.update(1 / 60, mk('ceiling'), cam);
+    for (let i = 0; i < 60; i++) v.update(1 / 60, mk('dropping'), cam);
+    expect(v.inner.scale.y).toBeCloseTo(1); expect(v.inner.position.y).toBeCloseTo(0);
+  });
+  it('na morte ignora o teto e o armário, fica na frente da câmera e todos gritam', () => {
     const v = view();
     for (let i = 0; i < 5; i++) v.update(1 / 60, mk('ceiling'), cam);
     cam.position.set(0, 1.6, 0); cam.rotation.set(0, 0, 0); cam.updateMatrixWorld();
+    v.onEvent({ type: 'death' });
     v.update(1 / 60, mk('dropping'), cam, true);
-    const d = Math.hypot(v.group.position.x, v.group.position.z);
-    expect(d).toBeLessThan(2.3);
-    expect(v.group.position.z).toBeLessThan(0);
-    expect(v.inner.scale.y).toBeCloseTo(1);
-    expect(v.body.mesh.visible).toBe(true);
-    for (let i = 0; i < 60; i++) v.update(1 / 60, mk('dropping'), cam, true);
-    expect(v.faces[0].morphTargetInfluences![0]).toBeGreaterThan(1);
-  });
-  it('close-up mesmo se ele estava dentro do armário', () => {
-    const v = view();
-    v.update(1 / 60, mk('exitLocker'), cam, true);
-    expect(v.group.visible).toBe(true);
-    expect(v.body.mesh.visible).toBe(true);
+    expect(Math.hypot(v.inner.position.x, v.inner.position.z)).toBeLessThan(2.3);
+    expect(v.inner.position.z).toBeLessThan(0); expect(v.inner.scale.y).toBeCloseTo(1);
+    for (let i = 0; i < 30; i++) v.update(1 / 60, mk('dropping'), cam, true);
+    expect(v.rig.jawOpen.topo).toBeGreaterThan(0.8);
+    const w = view(); w.update(1 / 60, mk('inLocker'), cam, true);
+    expect(w.group.visible).toBe(true);
   });
   it('dt 0 e dt 0,1 não quebram', () => {
     const v = view();
     v.update(0, mk('chase'), cam);
     for (let i = 0; i < 50; i++) v.update(0.1, mk('stunned'), cam);
-    expect(Number.isFinite(v.group.position.x)).toBe(true);
-    expect(Number.isFinite(v.body.uniforms.uLean.value)).toBe(true);
+    expect(v.inner.position.toArray().every(Number.isFinite)).toBe(true);
+    expect(P(v, 'mao_esq_1').toArray().every(Number.isFinite)).toBe(true);
+    expect(Array.from(v.cauda.mesh.geometry.attributes.position.array as Float32Array).every(Number.isFinite)).toBe(true);
   });
   it('dispose libera geometrias e materiais', () => {
     const v = view();
     const g = vi.spyOn(THREE.BufferGeometry.prototype, 'dispose'), m = vi.spyOn(THREE.Material.prototype, 'dispose');
     v.dispose();
-    expect(g.mock.calls.length).toBeGreaterThanOrEqual(6);
+    expect(g.mock.calls.length).toBeGreaterThanOrEqual(4);
     expect(m.mock.calls.length).toBeGreaterThanOrEqual(4);
     g.mockRestore(); m.mockRestore();
+  });
+  it('o topo da cabeça fica abaixo da verga das portas (2,3 m) em patrulha', () => {
+    const v = view(); for (let i = 0; i < 120; i++) v.update(1 / 60, mk('patrol'), cam);
+    expect(P(v, 'cabeca_topo').y + 0.24).toBeLessThan(2.3); expect(P(v, 'cabeca_topo').y).toBeGreaterThan(1.6);
   });
 });
 
 describe('MonsterView: fluidez', () => {
-  const arms = (v: MonsterView) => Array.from(v.arms.mesh.instanceMatrix.array as Float32Array);
-  const jump = (a: number[], b: number[]) => { let m = 0; for (let i = 0; i < a.length; i += 16) for (const k of [12, 13, 14]) m = Math.max(m, Math.abs(a[i + k] - b[i + k])); return m; };
-  it('trocar de estado não faz os braços saltarem (sem pulo de pose)', () => {
-    // stunned thrashes, breaking smashes down and a chase throws the arms forward: fast strokes on purpose, but continuous (the old snaps were 0.8 m)
-    for (const [a, b, lim] of [['patrol', 'stunned', 0.25], ['chase', 'recover', 0.12], ['investigate', 'patrol', 0.12], ['chase', 'breaking', 0.4], ['patrol', 'chase', 0.2]] as [MState, MState, number][]) {
-      const v = view(), chasing = a === 'chase';
-      for (let i = 0; i < 90; i++) v.update(1 / 60, mk(a, { chasing }), cam);
-      let prev = arms(v), worst = 0;
-      for (let i = 0; i < 40; i++) { v.update(1 / 60, mk(b, { chasing: b === 'chase' || b === 'breaking' }), cam); const cur = arms(v); worst = Math.max(worst, jump(prev, cur)); prev = cur; }
-      expect(worst, `${a} → ${b}`).toBeLessThan(lim);
-    }
-  });
   it('vira com suavidade: o corpo não gira de uma vez', () => {
     const v = view();
     for (let i = 0; i < 30; i++) v.update(1 / 60, mk('patrol', { yaw: 0 }), cam);
     v.update(1 / 60, mk('patrol', { yaw: Math.PI * 0.9 }), cam);
-    expect(Math.abs(v.group.rotation.y)).toBeLessThan(0.3);
+    expect(Math.abs(v.inner.rotation.y)).toBeLessThan(0.3);
     for (let i = 0; i < 90; i++) v.update(1 / 60, mk('patrol', { yaw: Math.PI * 0.9 }), cam);
-    expect(v.group.rotation.y).toBeCloseTo(Math.PI * 0.9, 1);
+    expect(v.inner.rotation.y).toBeCloseTo(Math.PI * 0.9, 1);
   });
-  it('rastejando, os braços acompanham a distância: parado quase não rasteja', () => {
+  it('rastejando, as mãos acompanham a distância: parado quase não rasteja', () => {
     const travel = (speed: number) => {
-      // arm motion relative to the body: every instance position minus the body's
-      const v = view(); let x = 5.5, total = 0, prev: number[] | null = null;
-      const rel = () => { const a = arms(v); for (let i = 0; i < a.length; i += 16) { a[i + 12] -= v.group.position.x; a[i + 14] -= v.group.position.z; } return a; };
-      for (let i = 0; i < 180; i++) { x += speed / 60; v.update(1 / 60, mk('chase', { chasing: true, x }), cam); const cur = rel(); if (prev && i > 60) total += jump(prev, cur); prev = cur; }
+      const v = view(); let x = 5.5, total = 0, prev: THREE.Vector3 | null = null;
+      for (let i = 0; i < 180; i++) {
+        x += speed / 60; v.update(1 / 60, mk('chase', { chasing: true, x, yaw: Math.PI / 2 }), cam);
+        const cur = P(v, 'mao_esq_1').sub(v.inner.position); if (prev && i > 60) total += cur.distanceTo(prev); prev = cur;
+      }
       return total;
     };
     expect(travel(0)).toBeLessThan(travel(4.4) * 0.5);
   });
-});
-
-describe('MonsterView: inclinação (revisão)', () => {
-  it('trocar de estado andando não faz a inclinação saltar', () => {
-    for (const [a, b] of [['patrol', 'chase'], ['chase', 'recover']] as [MState, MState][]) {
-      const v = view(); let x = 5.5;
-      for (let i = 0; i < 90; i++) { x += 2.5 / 60; v.update(1 / 60, mk(a, { chasing: a === 'chase', x }), cam); }
-      let prev = v.body.uniforms.uLean.value, worst = 0;
-      for (let i = 0; i < 30; i++) { x += 2.5 / 60; v.update(1 / 60, mk(b, { chasing: b === 'chase', x }), cam); const l = v.body.uniforms.uLean.value; worst = Math.max(worst, Math.abs(l - prev)); prev = l; }
-      expect(worst, `${a} → ${b}`).toBeLessThan(0.06);
+  it('trocar de estado andando não faz o tronco saltar', () => {
+    for (const [a, b] of [['patrol', 'chase'], ['chase', 'recover'], ['patrol', 'stunned']] as [MState, MState][]) {
+      const v = view(), bone = v.rig.bone('tronco_topo')!; let x = 5.5;
+      for (let i = 0; i < 90; i++) { x += 2.5 / 60; v.update(1 / 60, mk(a, { chasing: a === 'chase', x, yaw: Math.PI / 2 }), cam); }
+      const prev = bone.quaternion.clone(); let worst = 0;
+      for (let i = 0; i < 30; i++) { x += 2.5 / 60; v.update(1 / 60, mk(b, { chasing: b === 'chase', x, yaw: Math.PI / 2 }), cam); worst = Math.max(worst, bone.quaternion.angleTo(prev)); prev.copy(bone.quaternion); }
+      expect(worst, `${a} → ${b}`).toBeLessThan(0.08);
     }
+  });
+  it('a cauda segue o caminho andado', () => {
+    const v = view(); let x = 5.5;
+    for (let i = 0; i < 180; i++) { x += 3 / 60; v.update(1 / 60, mk('chase', { chasing: true, x, yaw: Math.PI / 2 }), cam); }
+    const b = tailBox(v);
+    expect(b.max.x).toBeGreaterThan(x - 0.6); expect(b.min.x).toBeLessThan(x - 2); expect(b.min.x).toBeGreaterThan(x - 4.5);
+  });
+  it('teleporte não estica a cauda', () => {
+    const v = view(); let x = 5.5;
+    for (let i = 0; i < 120; i++) { x += 3 / 60; v.update(1 / 60, mk('chase', { chasing: true, x }), cam); }
+    v.update(1 / 60, mk('chase', { chasing: true, x: x + 20, z: 30 }), cam);
+    const b = tailBox(v);
+    expect(b.max.x - b.min.x).toBeLessThan(4.5); expect(b.max.z - b.min.z).toBeLessThan(4.5); expect(b.min.x).toBeGreaterThan(x + 15);
+  });
+  it('sair do armário não deixa a cauda esticada até onde ele entrou', () => {
+    const v = view(); let x = 12;
+    for (let i = 0; i < 60; i++) { x += 0.8 / 60; v.update(1 / 60, mk('toLocker', { x, z: 5.5 }), cam); }
+    v.update(1 / 60, mk('inLocker'), cam); v.update(1 / 60, mk('exitLocker'), cam);
+    for (let i = 0; i < 10; i++) v.update(1 / 60, mk('patrol', { x: 5.5, z: 6.2 }), cam);
+    expect(tailBox(v).max.x).toBeLessThan(7.5);
   });
 });
