@@ -81,7 +81,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
         case 'pesTeleporte': audio.play('scream3', pos(e, 1.8), 1.1, 0.75, true); break;
         case 'lockerShake': audio.play('locker_shake', pos(e), 1.3); break;
         case 'lockStruggle': audio.play('lock_struggle', pos(e), 1.4); break;
-        case 'lockerBurst': r.cam.shake(near(e, 10) * 0.5); audio.play('locker_burst', pos(e), 1.5); audio.play('scream2', pos(e), 1.1); break;
+        case 'lockerBurst': r.cam.shake(near(e, 10) * 0.5); audio.play('locker_burst', pos(e), 1.5); audio.play('scream2', pos(e), 0.6); break;
         case 'lockBreak': audio.play('lock_break', pos(e), 1.2); break;
         case 'lockPlace': audio.play('lock_place', null, 0.8); break;
         case 'growlStart': audio.loop('growl', 'growl', pos(e), 1.5); break;
