@@ -16,6 +16,7 @@ import { EditorHome } from './editor/EditorHome';
 import { History, toLayout, validate, type EditMap } from './editor/model';
 import { listMaps, saveMap, playMapId, setPlayMap, type Saved } from './editor/storage';
 import type { Session } from './editor/Editor';
+import { PES_KINDS, PES_NAMES, type PesKind } from './sim/zelador';
 
 const Editor = lazy(() => import('./editor/Editor'));
 type Screen = 'menu' | 'playing' | 'paused' | 'dead' | 'escaped' | 'editorHome' | 'editor' | 'multi' | 'room';
@@ -69,6 +70,9 @@ export default function App() {
   const lastLayout = useRef<LayoutDef | undefined>(undefined), lastError = useRef('');
   const [, setTick] = useState(0);
   const playMap = saves.find((s) => s.id === playId) ?? null;
+  // which nightmare hunts in NOVO JOGO (kept between visits; ?pesadelo=zelador picks it for one)
+  const [pes, setPes] = useState<PesKind>(() => { const v = params.get('pesadelo') ?? (() => { try { return localStorage.getItem('carniceiro.pesadelo'); } catch { return null; } })(); return PES_KINDS.includes(v as PesKind) ? (v as PesKind) : 'carniceiro'; });
+  const cyclePes = () => { const next = PES_KINDS[(PES_KINDS.indexOf(pes) + 1) % PES_KINDS.length]; setPes(next); try { localStorage.setItem('carniceiro.pesadelo', next); } catch { /* sem armazenamento: vale só agora */ } };
 
   // multiplayer: the room (and later the match) this browser is in; its clock runs from a worker
   const [net, setNet] = useState<NetSession | null>(null);
@@ -88,7 +92,7 @@ export default function App() {
   const start = (layout: LayoutDef | undefined = lastLayout.current) => {
     const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e9) + 1;
     let g: Game;
-    try { g = new Game(seed, { layout }); } catch (e) { lastError.current = `Não deu para abrir o mapa: ${(e as Error).message}`; setNote(lastError.current); return false; }
+    try { g = new Game(seed, { layout, pesadelo: pes }); } catch (e) { lastError.current = `Não deu para abrir o mapa: ${(e as Error).message}`; setNote(lastError.current); return false; }
     lastLayout.current = layout;
     setPanel('none'); setNote(null); setGame(g); setGid((n) => n + 1); setScreen('playing');
     void audio.init(); audio.resume(); controls.requestLock();
@@ -153,6 +157,7 @@ export default function App() {
             <>
               <MenuList items={[
                 { label: 'NOVO JOGO', act: newGame },
+                { label: `PESADELO: ${PES_NAMES[pes].toUpperCase()}`, act: cyclePes },
                 ...(saves.length ? [{ label: `MAPA: ${playMap ? playMap.name.toUpperCase() : 'ESCOLA'}`, act: cycleMap }] : []),
                 { label: 'MULTIPLAYER', act: () => { setNote(null); setScreen('multi'); } },
                 { label: 'EDITOR DE MAPA', act: () => { setNote(null); setSaves(listMaps()); setScreen('editorHome'); } },

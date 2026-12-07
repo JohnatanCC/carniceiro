@@ -18,11 +18,14 @@ import { MAX_HP } from '../sim/game';
 import { wrapAngle } from './anim';
 import { TwistedView } from './twisted';
 import { ShotgunView } from './shotgun';
+import { ZeladorView, zelAnimAI, type ZeladorLike } from './zelador';
+import { WiresView } from './wires';
+import { terrorBand } from '../terror';
 import { FIM_SIMPLES, MORTE_SECS, foiOCarniceiro, podePular } from './carniceiro/morte';
 
 const FOG = 0x101417, FACE = new THREE.Vector3();
 interface Props { game: Game; controls: Controls; audio: AudioEngine; paused: boolean; onEnd: (r: 'dead' | 'escaped') => void }
-interface Rig { flick: Flicker; dyn: Dynamic; mv: MonsterView; fog: FogView; hands: HandsView; tw: TwistedView; gun: ShotgunView; screen: ScreenPass; cam: CameraRig; fx: ScreenFx; spot: THREE.SpotLight; deathT: number; /** the Carniceiro killed: his scene plays (morte.ts) */ kill: boolean; /** a key or click asked to skip it */ skip: boolean; ended: boolean; look: { yaw: number; pitch: number }; time: number }
+interface Rig { /** O Zelador hunts in place of the Carniceiro: his body, and the wire */ zv: ZeladorView | null; zm: ZeladorLike; wires: WiresView; flick: Flicker; dyn: Dynamic; mv: MonsterView; fog: FogView; hands: HandsView; tw: TwistedView; gun: ShotgunView; screen: ScreenPass; cam: CameraRig; fx: ScreenFx; spot: THREE.SpotLight; deathT: number; /** the Carniceiro killed: his scene plays (morte.ts) */ kill: boolean; /** a key or click asked to skip it */ skip: boolean; ended: boolean; look: { yaw: number; pitch: number }; time: number }
 
 function Scene({ game, controls, audio, paused, onEnd }: Props) {
   const { scene, camera, gl } = useThree();
@@ -30,6 +33,8 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
   pausedRef.current = paused;
   useEffect(() => {
     const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex), hands = new HandsView(game, tex.smoke), tw = new TwistedView(game.twisted.list), gun = new ShotgunView();
+    const zv = game.kind === 'zelador' ? new ZeladorView() : null, wires = new WiresView();
+    mv.group.visible = !zv; if (zv) scene.add(zv.group); scene.add(wires.group);
     gl.localClippingEnabled = true;
     scene.background = new THREE.Color(FOG); scene.fog = new THREE.FogExp2(FOG, 0.095);
     const spot = new THREE.SpotLight(0xfff0d8, 34, 24, 0.5, 0.85, 1.6); spot.position.set(0.22, -0.18, 0.05); spot.target.position.set(0.02, -0.06, -1);
@@ -37,21 +42,21 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     camera.add(spot, spot.target, near, gun.group);
     scene.add(world.group, dyn.group, mv.group, fog.group, hands.group, tw.group, camera);
     controls.yaw = game.player.yaw; controls.pitch = 0;
-    rig.current = { flick: new Flicker(), dyn, mv, fog, hands, tw, gun, screen: new ScreenPass(), cam: new CameraRig(), fx: new ScreenFx(), spot, deathT: 0, kill: false, skip: false, ended: false, look: { yaw: controls.yaw, pitch: 0 }, time: 0 };
+    rig.current = { zv, zm: { x: 0, y: 0, z: 0, yaw: 0, anim: 'parado' }, wires, flick: new Flicker(), dyn, mv, fog, hands, tw, gun, screen: new ScreenPass(), cam: new CameraRig(), fx: new ScreenFx(), spot, deathT: 0, kill: false, skip: false, ended: false, look: { yaw: controls.yaw, pitch: 0 }, time: 0 };
     (window as unknown as Record<string, unknown>).__dbg = { game, controls, scene, camera, gl, rig };
     // any key or click skips the kill scene, once the scream is over (a key held down since before does not count)
     const skip = (e: Event) => { const r = rig.current; if ((e as KeyboardEvent).repeat) return; if (r && r.kill && game.status === 'dead' && podePular(r.mv.deathT, pausedRef.current)) r.skip = true; };
     window.addEventListener('keydown', skip); window.addEventListener('pointerdown', skip);
     return () => {
       window.removeEventListener('keydown', skip); window.removeEventListener('pointerdown', skip);
-      scene.remove(world.group, dyn.group, mv.group, fog.group, hands.group, tw.group, camera); hands.dispose(); tw.dispose(); gun.dispose(); rig.current?.screen.dispose(); camera.remove(spot, spot.target, near, gun.group);
+      scene.remove(world.group, dyn.group, mv.group, fog.group, hands.group, tw.group, camera); hands.dispose(); tw.dispose(); gun.dispose(); if (zv) { scene.remove(zv.group); zv.dispose(); } scene.remove(wires.group); wires.dispose(); audio.terror(null); rig.current?.screen.dispose(); camera.remove(spot, spot.target, near, gun.group);
       world.dispose(); dyn.dispose(); mv.dispose(); Object.values(tex).forEach((t) => t.dispose()); audio.stopAllLoops(); audio.chaseEnd(0.3); rig.current = null;
     };
   }, [game, scene, camera, gl, controls, audio]);
 
   useFrame((_, delta) => {
     const r = rig.current; if (!r) return;
-    const dt = Math.min(delta, 0.1), p = game.player, m = game.monster;
+    const dt = Math.min(delta, 0.1), p = game.player, m = game.monster, zel = !!r.zv;
     if (!paused && game.status === 'playing') {
       const input = controls.read(), n = Math.max(1, Math.ceil(dt / (1 / 60)));
       for (let k = 0; k < n; k++) { game.update(dt / n, input); input.interactPressed = false; input.skillPressed = false; input.firePressed = false; input.reloadPressed = false; }
@@ -73,12 +78,16 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
         case 'lockPlace': audio.play('lock_place', null, 0.8); break;
         case 'growlStart': audio.loop('growl', 'growl', pos(e), 1.5); break;
         case 'growlStop': audio.stopLoop('growl'); break;
-        case 'chaseStart': audio.chaseStart(); audio.play(Math.random() < 0.5 ? 'scream1' : 'scream3', pos(e, 1.8), 1.2); break;
+        case 'chaseStart': if (zel) break; audio.chaseStart(); audio.play(Math.random() < 0.5 ? 'scream1' : 'scream3', pos(e, 1.8), 1.2); break;
         case 'chaseEnd': audio.chaseEnd(); break;
-        case 'swing': audio.play('roar2', pos(e, 1.8), 1.0, rnd(0.9, 1.1)); break;
-        case 'palletHit': case 'stun': audio.play('roar1', pos(e, 1.8), 1.0); break;
+        // the Zelador has no voice: the blade's weight in the air and a breath forced out; his music is the terror radius below
+        case 'swing': audio.play(zel ? 'zelGolpe' : 'roar2', pos(e, 1.8), 1.0, rnd(0.9, 1.1)); break;
+        case 'palletHit': case 'stun': audio.play(zel ? 'zelGolpe' : 'roar1', pos(e, 1.8), 1.0, zel ? 0.6 : 1); break;
+        case 'wire': audio.play('arame', null, 1.0, rnd(0.9, 1.1)); r.cam.shake(0.25); break;
+        case 'wireBurst': audio.play('zelRajada', pos(e, 0.3), 1.1, rnd(0.95, 1.05)); r.cam.shake(near(e, 8) * 0.3); break;
+        case 'wireUp': audio.play('arameSobe', pos(e, 0.3), 0.8, rnd(0.9, 1.15)); break;
         case 'hit': audio.play('hit', null, 1); r.cam.hit(e.x ?? m.x, e.z ?? m.z); r.fx.hit(); break;
-        case 'death': r.kill = foiOCarniceiro(e, m); r.cam.hit(e.x ?? m.x, e.z ?? m.z); r.fx.hit(); audio.play('jumpscare', null, 1.3); audio.chaseEnd(1.8); audio.stopAllLoops(); break;
+        case 'death': r.kill = !zel && foiOCarniceiro(e, m); r.cam.hit(e.x ?? m.x, e.z ?? m.z); r.fx.hit(); audio.play('jumpscare', null, 1.3); audio.chaseEnd(1.8); audio.stopAllLoops(); break;
         case 'skillWarn': audio.play('skill_warn', null, 0.8); break;
         case 'skillGood': audio.play('skill_good', null, 0.7); break;
         case 'skillFail': audio.play('skill_fail', null, 1); r.cam.shake(0.45); break;
@@ -137,7 +146,17 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     r.look.yaw = controls.yaw; r.look.pitch = controls.pitch; r.time += fdt;
     const sfx = r.fx.update(fdt, { hp: p.hp, maxHp: MAX_HP, tension, dead, held: p.held > 0, kill: killing ? kt0 : undefined });
     const fx = -Math.sin(controls.yaw), fz = -Math.cos(controls.yaw);
-    r.mv.update(killing ? fdt : dt, m, camera, killing); r.dyn.update(dt, camera);
+    if (r.zv) {
+      Object.assign(r.zm, { x: m.x, y: m.y, z: m.z, yaw: m.yaw, anim: zelAnimAI(m) });
+      r.zv.update(fdt, r.zm);
+      // no footsteps: his breath, the blade grinding the floor while he drags it, and his own music by distance
+      const live = game.status === 'playing', at: [number, number, number] = [m.x, m.y + 1.9, m.z];
+      if (live) { audio.loop('resp', 'zelResp', at, 1); audio.moveLoop('resp', at); } else audio.stopLoop('resp');
+      if (live && m.wire?.down && m.path.length && m.state !== 'wait') { audio.loop('arr', 'zelArrasto', [m.x, m.y + 0.1, m.z], 0.7); audio.moveLoop('arr', [m.x, m.y + 0.1, m.z]); } else audio.stopLoop('arr', 0.25);
+      audio.terror(live ? terrorBand(d, m.chasing) : null, 'zelTerror');
+    } else r.mv.update(killing ? fdt : dt, m, camera, killing);
+    r.wires.update(game.wires.wires, game.wires.fences.flatMap((f) => f.cells.map(([cx, cz]) => ({ level: f.level, cx, cz, t: f.t }))));
+    r.dyn.update(dt, camera);
     if (killing) {
       // the scene's sounds and knocks: the fall, the scissors as the hands rise, then every stab
       const kt = r.mv.deathT, at = (s: number) => kt0 < s && kt >= s;

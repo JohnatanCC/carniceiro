@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import raw from '../assets/modelos/zelador.bbmodel?raw';
 import { parseBB } from './bbmodel';
-import { ZeladorView, ZEL_OSSOS, zelAnim, BURST_SHOW, type ZAnim, type ZeladorLike } from './zelador';
+import { ZeladorView, ZEL_OSSOS, zelAnim, zelAnimAI, BURST_SHOW, type ZAnim, type ZeladorLike } from './zelador';
 import { BURST_GAP } from '../sim/zelador';
 
 const mk = (anim: ZAnim): ZeladorLike => ({ x: 3, y: 0, z: 4, yaw: 0, anim });
@@ -55,5 +55,20 @@ describe('O Zelador: qual animação', () => {
     expect(zelAnim(pes({ attack: 'segurando' }), true)).toBe('preparando'); expect(zelAnim(pes({ attack: 'golpe' }), false)).toBe('golpe'); expect(zelAnim(pes({ attack: 'pausa' }), false)).toBe('pausa');
     expect(zelAnim(pes({ stun: 1, attack: 'golpe' }), false)).toBe('atordoado'); expect(zelAnim(pes({ breaking: true }), false)).toBe('quebrando');
     expect(zelAnim(pes({ power: { ...power, mode: 'matando' } }), false)).toBe('matando'); expect(zelAnim(pes({ power: { ...power, mode: 'abrindo' } }), false)).toBe('abrindo');
+  });
+});
+
+describe('zelAnimAI (offline)', () => {
+  const m = (state: string, o: Partial<{ t: number; down: boolean; burstT: number; path: unknown[] }> = {}) => ({ state, t: o.t ?? 0, burstT: o.burstT ?? 0, path: o.path ?? [{}], wire: { down: o.down ?? false, charges: 2, gap: 0, recharge: 0 } }) as unknown as Parameters<typeof zelAnimAI>[0];
+  it('each thing he does has its animation', () => {
+    expect(zelAnimAI(m('patrol', { down: true }))).toBe('arrastando');
+    expect(zelAnimAI(m('chase'))).toBe('andando');
+    expect(zelAnimAI(m('wait', { path: [] }))).toBe('parado');
+    expect(zelAnimAI(m('windup', { t: 0.1 }))).toBe('preparando');
+    expect(zelAnimAI(m('windup', { t: 0.35 }))).toBe('golpe');
+    expect(zelAnimAI(m('recover'))).toBe('pausa');
+    expect(zelAnimAI(m('recover', { burstT: 0.4 }))).toBe('rajada');
+    expect(zelAnimAI(m('stunned'))).toBe('atordoado');
+    expect(zelAnimAI(m('breaking'))).toBe('quebrando');
   });
 });

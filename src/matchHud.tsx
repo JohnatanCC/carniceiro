@@ -3,6 +3,7 @@ import type { Session } from './net/session';
 import type { Member } from './net/room';
 import type { SnapPlayer, Doors, Result } from './sim/match';
 import { SON_HP, CHANCES, POWER_CD } from './sim/mrules';
+import { BURST_CHARGES, BURST_RECHARGE, type WireState } from './sim/zelador';
 import { BARRELS, MEDKIT_CHARGES, stepSkill, type Skill } from './sim/rules';
 
 type Icon = 'vivo' | 'morto' | 'fugiu' | 'fora' | 'saiu';
@@ -120,15 +121,24 @@ export function PesadeloHud({ session, aim }: { session: Session; aim: { current
   useTick();
   const v = session.view();
   if (!v.world) return null;
-  const pw = powerHud(v.meState?.pes, aim.current >= 0);
+  const pes = v.meState?.pes, pw = powerHud(pes, aim.current >= 0), zw = wireHud(pes?.wire);
   return (
     <div className="hud">
       <div className="cross" />
+      {pes?.kind === 'zelador' ? (
+        <div className="mh-power">
+          <span className="k">RAJADA FARPADA</span>
+          <div className="pips">{Array.from({ length: zw.max }, (_, i) => <i key={i} className={i < zw.charges ? 'on' : ''} />)}</div>
+          <div className={'bar' + (zw.bar >= 1 ? ' full' : '')}><i style={{ width: `${zw.bar * 100}%` }} /></div>
+          {zw.hints.map((h) => <div key={h} className="hint">{h}</div>)}
+        </div>
+      ) : (
       <div className="mh-power">
         <span className="k">TELEPORTE</span>
         <div className={'bar' + (pw.bar >= 1 ? ' full' : '')}><i style={{ width: `${pw.bar * 100}%` }} /></div>
         {pw.hints.map((h) => <div key={h} className="hint">{h}</div>)}
       </div>
+      )}
       <Top doors={v.world.doors} />
       <Team rows={teamRows(v.players, session.roster)} full={false} me={session.myId} />
     </div>
@@ -158,6 +168,13 @@ export function powerHud(pes: SnapPlayer['pes'] | undefined, aiming: boolean): {
   if (w.mode === 'armario') return { bar, hints: ['[BOTÃO DIREITO] armários', '[ESPAÇO] sair do armário', ...click] };
   if (w.mode !== 'livre' || w.cooldown > 0) return { bar, hints: [] };
   return { bar, hints: ['[BOTÃO DIREITO] armários', ...click] };
+}
+/** The Zelador's power on his HUD: the charges he has, the bar of the one coming back (1 with all of them) and what he can do now. */
+export function wireHud(w: WireState | undefined): { charges: number; max: number; bar: number; hints: string[] } {
+  if (!w) return { charges: 0, max: BURST_CHARGES, bar: 0, hints: [] };
+  const bar = w.charges >= BURST_CHARGES ? 1 : Math.min(1, w.recharge / BURST_RECHARGE);
+  const hints = !w.down ? ['[BOTÃO DIREITO] espada no chão'] : w.charges <= 0 ? ['sem cargas'] : w.gap > 0 ? [`aguarde ${Math.ceil(w.gap)}s`] : ['[CLIQUE] rajada farpada'];
+  return { charges: w.charges, max: BURST_CHARGES, bar, hints };
 }
 /** A dreamer in a locker: hidden or exposed (null outside one, or getting out). */
 export function hideText(son: Pick<NonNullable<SnapPlayer['son']>, 'hide'>): string | null {

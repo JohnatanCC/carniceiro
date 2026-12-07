@@ -12,6 +12,9 @@ import type { Twisted } from '../sim/twisted';
 import type { Hand } from '../sim/hands';
 import { HandsView } from './hands';
 import { TwistedView } from './twisted';
+import { ZeladorView, zelAnim, type ZeladorLike } from './zelador';
+import { WiresView } from './wires';
+import { wireList, fenceList, DRAG_SENS } from '../sim/zelador';
 import { makeTextures } from './textures';
 import { buildWorld } from './world';
 import { Dynamic, type GameLike } from './objects';
@@ -30,10 +33,10 @@ import { SonhadorHud, PesadeloHud, ResultScreen, followSkill, type LocalSkill } 
 
 const FOG = 0x101417;
 interface Props { session: Session; controls: Controls; audio: AudioEngine }
-interface Other { id: string; group: THREE.Group; tag: THREE.Sprite; mv?: MonsterView; m?: MonsterLike }
+interface Other { id: string; group: THREE.Group; tag: THREE.Sprite; mv?: MonsterView; m?: MonsterLike; /** O Zelador, in place of the Carniceiro */ zv?: ZeladorView; zm?: ZeladorLike }
 interface Rig {
   cam: CameraRig; others: Map<string, Other>; make: (id: string) => Other; spot: THREE.SpotLight; dyn: Dynamic; fake: GameLike;
-  marks: MatchMarks; gun: ShotgunView; nav: Nav; look: { yaw: number; pitch: number }; time: number;
+  marks: MatchMarks; wires: WiresView; gun: ShotgunView; nav: Nav; look: { yaw: number; pitch: number }; time: number;
   /** a black veil before the eyes: the locker view darkens the world, a teleport fades out and in */
   shade: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; fade: number; power: PowerSnap | null;
   /** the school's enemies, drawn from the world's lists (made when the first list arrives) */
@@ -54,7 +57,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     const map = session.map!, tex = makeTextures(), world = buildWorld(map, tex);
     const fake = matchGameLike(session), dyn = new Dynamic(fake, world.light, tex);
     const dreamers = session.roster.filter((x) => x.side === 'sonhador').map((x) => x.id);
-    const marks = new MatchMarks(map, dreamers), gun = new ShotgunView();
+    const marks = new MatchMarks(map, dreamers), gun = new ShotgunView(), wires = new WiresView();
     scene.background = new THREE.Color(FOG); scene.fog = new THREE.FogExp2(FOG, 0.095);
     const spot = new THREE.SpotLight(0xfff0d8, 34, 24, 0.5, 0.85, 1.6); spot.position.set(0.22, -0.18, 0.05); spot.target.position.set(0.02, -0.06, -1);
     const near = new THREE.PointLight(0xaab4bd, 0.35, 4.5, 2);
@@ -62,14 +65,18 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     const shade = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false }));
     shade.position.z = -0.1; shade.renderOrder = 5; shade.visible = false;
     camera.add(spot, spot.target, near, gun.group, shade);
-    scene.add(world.group, dyn.group, marks.group, camera, hemi);
+    scene.add(world.group, dyn.group, marks.group, wires.group, camera, hemi);
     const geo = standInGeometry(), people = new THREE.Group(); scene.add(people);
     const others = new Map<string, Other>();
     const make = (id: string): Other => {
       const mem = session.roster.find((x) => x.id === id), group = new THREE.Group();
       const tag = nameSprite(mem?.name ?? '?', false);
       let o: Other = { id, group, tag };
-      if (mem?.side === 'pesadelo') {
+      if (mem?.side === 'pesadelo' && mem.kind === 'zelador') {
+        const zv = new ZeladorView();
+        o = { id, group, tag, zv, zm: { x: 0, y: 0, z: 0, yaw: 0, anim: 'parado' } };
+        group.add(zv.group); tag.position.y = 3;
+      } else if (mem?.side === 'pesadelo') {
         const mv = new MonsterView(tex, map);
         o = { id, group, tag, mv, m: { x: 0, y: 0, z: 0, yaw: 0, state: 'wait', t: 0, chasing: false, lockerId: -1 } };
         group.add(mv.group); tag.position.y = 3;
@@ -81,11 +88,11 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     };
     controls.yaw = session.view().me.yaw; controls.pitch = 0;
     void audio.init(); audio.resume();
-    rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, gun, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0, shade, fade: 0, power: null, foes: { tex, tl: [], hl: [], tw: null, hv: null, viewer: { x: 0, y: 0, z: 0 } } };
+    rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, wires, gun, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0, shade, fade: 0, power: null, foes: { tex, tl: [], hl: [], tw: null, hv: null, viewer: { x: 0, y: 0, z: 0 } } };
     Object.assign(window, { __net: session, __controls: controls }); // for checking by hand in the console, like __dbg
     return () => {
-      scene.remove(world.group, dyn.group, marks.group, camera, hemi, people); camera.remove(spot, spot.target, near, gun.group, shade); shade.geometry.dispose(); shade.material.dispose();
-      for (const o of others.values()) { o.mv?.dispose(); o.tag.material.map?.dispose(); o.tag.material.dispose(); o.group.traverse((x) => { if (x instanceof THREE.Mesh && x.geometry === geo) (x.material as THREE.Material).dispose(); }); }
+      scene.remove(world.group, dyn.group, marks.group, wires.group, camera, hemi, people); wires.dispose(); controls.sens = 1; camera.remove(spot, spot.target, near, gun.group, shade); shade.geometry.dispose(); shade.material.dispose();
+      for (const o of others.values()) { o.mv?.dispose(); o.zv?.dispose(); o.tag.material.map?.dispose(); o.tag.material.dispose(); o.group.traverse((x) => { if (x instanceof THREE.Mesh && x.geometry === geo) (x.material as THREE.Material).dispose(); }); }
       geo.dispose(); world.dispose(); dyn.dispose(); marks.dispose(); gun.dispose(); Object.values(tex).forEach((t) => t.dispose());
       const f = rig.current?.foes;
       if (f?.tw) { scene.remove(f.tw.group); f.tw.dispose(); }
@@ -100,7 +107,8 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     // what the player holds now; the session's fixed steps (driven by the clock) take it
     const input = controls.locked ? controls.read() : { ...noInput(), yaw: controls.yaw };
     const mySide = session.members.find((x) => x.id === session.myId)?.side ?? 'sonhador';
-    const pw = r.power, viewing = playing && mySide === 'pesadelo' && input.heal && !!pw && (pw.mode === 'livre' || pw.mode === 'armario');
+    const myKind = session.roster.find((x) => x.id === session.myId)?.kind ?? 'carniceiro', kindOf = (id: string | undefined) => session.roster.find((x) => x.id === id)?.kind ?? 'carniceiro';
+    const pw = r.power, viewing = playing && mySide === 'pesadelo' && myKind !== 'zelador' && input.heal && !!pw && (pw.mode === 'livre' || pw.mode === 'armario');
     if (viewing) { camera.getWorldDirection(_dir); input.aim = aimLocker(camera.position, _dir, session.map!.lockers); }
     aim.current = viewing ? input.aim : -1;
     if (playing) session.localInput(input);
@@ -110,6 +118,8 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     skill.current = fs.local;
     if (fs.answer) session.answerSkill(fs.answer.id, fs.answer.ok);
     r.power = mine?.pes?.power ?? null;
+    // the Zelador turns heavily with his blade down
+    controls.sens = playing && mine?.pes?.wire?.down ? DRAG_SENS : 1;
     const state = new Map(v.players.map((p) => [p.id, p]));
     r.time += dt;
 
@@ -118,7 +128,16 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     for (const [id, p] of v.others) {
       const o = r.others.get(id) ?? r.make(id), st = state.get(id);
       o.group.position.set(p.x, p.y, p.z);
-      if (o.mv && o.m) {
+      if (o.zv && o.zm) {
+        Object.assign(o.zm, { x: p.x, y: p.y, z: p.z, yaw: p.yaw + Math.PI, anim: zelAnim(st?.pes, p.moving) });
+        if (st?.pes?.breaking) breaker = p;
+        o.zv.update(dt, o.zm);
+        o.group.position.set(0, 0, 0); o.tag.position.set(p.x, p.y + 3, p.z); o.tag.visible = tagShown(st?.pes, mySide);
+        // no footsteps: his breath, and the blade grinding the floor while he drags it
+        const at: [number, number, number] = [p.x, p.y + 1.9, p.z];
+        if (playing) { audio.loop('resp' + id, 'zelResp', at, 1); audio.moveLoop('resp' + id, at); } else audio.stopLoop('resp' + id);
+        if (playing && st?.pes?.wire?.down && p.moving) { audio.loop('arr' + id, 'zelArrasto', [p.x, p.y + 0.1, p.z], 0.7); audio.moveLoop('arr' + id, [p.x, p.y + 0.1, p.z]); } else audio.stopLoop('arr' + id, 0.25);
+      } else if (o.mv && o.m) {
         // the Carniceiro looks along (sin yaw, cos yaw); a body along (-sin yaw, -cos yaw)
         Object.assign(o.m, { x: p.x, y: p.y, z: p.z, yaw: p.yaw + Math.PI, state: pesAnim(st?.pes, p.moving, p.running), chasing: p.running });
         if (st?.pes?.breaking) breaker = p;
@@ -131,7 +150,12 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         o.group.visible = !st?.son || (st.son.life === 'vivo' && !st.son.hide);
       }
     }
-    for (const [id, o] of r.others) if (!v.others.has(id)) { o.group.removeFromParent(); o.mv?.dispose(); r.others.delete(id); }
+    for (const [id, o] of r.others) if (!v.others.has(id)) { o.group.removeFromParent(); o.mv?.dispose(); o.zv?.dispose(); audio.stopLoop('resp' + id); audio.stopLoop('arr' + id); r.others.delete(id); }
+    // a Zelador hears himself: the breath close under the cloth, his own blade on the floor
+    if (playing && myKind === 'zelador' && mine?.pes) {
+      audio.loop('respEu', 'zelResp', null, 0.22);
+      if (mine.pes.wire?.down && me.moving) audio.loop('arrEu', 'zelArrasto', null, 0.3); else audio.stopLoop('arrEu', 0.25);
+    } else { audio.stopLoop('respEu'); audio.stopLoop('arrEu'); }
     // the furniture views: a barricade shaking under a nightmare, this player's drawer opening
     if (mine?.pes?.power && (mine.pes.power.mode === 'armario' || mine.pes.power.mode === 'saindo')) inside = mine.pes.power;
     Object.assign(r.fake.monster, breaker ? { ...breaker, state: 'breaking' } : { x: -99, y: -99, z: -99, state: 'patrol' });
@@ -147,9 +171,14 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     for (const e of session.takeEvents()) {
       r.dyn.onEvent(e);
       switch (e.type) {
-        case 'swing': audio.play('roar1', pos(e, 1.8), 1.0, rnd(0.9, 1.1)); break;
-        case 'lunge': audio.play('roar2', pos(e, 1.8), 1.0, rnd(0.9, 1.1)); break;
-        case 'palletHit': case 'stun': audio.play('roar1', pos(e, 1.8), 1.0); break;
+        // the Zelador has no voice: the blade's weight in the air and a breath forced out
+        case 'swing': audio.play(kindOf(e.kind) === 'zelador' ? 'zelGolpe' : 'roar1', pos(e, 1.8), 1.0, rnd(0.9, 1.1)); break;
+        case 'lunge': audio.play(kindOf(e.kind) === 'zelador' ? 'zelGolpe' : 'roar2', pos(e, 1.8), 1.0, kindOf(e.kind) === 'zelador' ? rnd(0.7, 0.8) : rnd(0.9, 1.1)); break;
+        case 'wire': audio.play('arame', mineE(e) ? null : pos(e, 0.2), 1.0, rnd(0.9, 1.1)); if (mineE(e)) r.cam.shake(0.25); break;
+        case 'wireBurst': audio.play('zelRajada', mineE(e) ? null : pos(e, 0.3), 1.1, rnd(0.95, 1.05)); r.cam.shake(mineE(e) ? 0.3 : nearMe(e, 8) * 0.3); break;
+        case 'wireDry': if (mineE(e)) audio.play('arameSeco', null, 0.8); break;
+        case 'wireUp': audio.play('arameSobe', pos(e, 0.3), 0.8, rnd(0.9, 1.15)); break;
+        case 'palletHit': case 'stun': if (kindOf(e.kind) === 'zelador') audio.play('zelGolpe', pos(e, 1.8), 1.0, 0.6); else audio.play('roar1', pos(e, 1.8), 1.0); break;
         case 'hit':
           if (state.get(e.kind ?? '')?.son?.caught) audio.play('roar1', pos(e, 1.8), 1.0, rnd(0.9, 1.1));
           if (mineE(e)) { audio.play('hit', null, 1); r.cam.shake(0.7); }
@@ -213,6 +242,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     }
     if (act?.kind === 'heal' || act?.kind === 'revive') audio.loop('heal', 'heal', null, 0.5); else audio.stopLoop('heal', 0.15);
     r.marks.update(v, mySide, r.time);
+    if (v.world) r.wires.update(wireList(v.world), fenceList(v.world));
     // the school's enemies: the host's lists, eased toward each new snap (a guest gets them 20 times a second)
     const fo = r.foes;
     if (v.world) {
@@ -235,18 +265,18 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     r.shade.visible = r.shade.material.opacity > 0.01;
 
     // the terror radius: a living dreamer hears the nearest nightmare (the chase when it runs at them in sight)
-    let band: number | null = null;
+    let band: number | null = null, who: string | undefined;
     if (playing && mine?.son?.life === 'vivo') {
       let near = Infinity, chase = false, any = false;
       for (const p of v.players) if (p.pes && !pesHidden(p.pes)) {
         const o = v.others.get(p.id) ?? p, d = Math.hypot(o.x - me.x, o.z - me.z) + Math.abs(o.y - me.y) * 3;
         const seen = d <= 12 && r.nav.los({ x: me.x, y: me.y + 1.5, z: me.z }, { x: o.x, y: o.y + 1.5, z: o.z });
-        any = true; near = Math.min(near, d);
+        any = true; if (d < near) { near = d; who = p.id; }
         if (isChase({ ...p, x: o.x, y: o.y, z: o.z }, me, seen)) chase = true;
       }
       if (any) band = terrorBand(near, chase);
     }
-    audio.terror(band);
+    audio.terror(band, band !== null && kindOf(who) === 'zelador' ? 'zelTerror' : undefined);
     (window as unknown as Record<string, unknown>).__terror = band;
 
     // the camera: first person while alive; a fallen or escaped dreamer watches another (a click changes who)

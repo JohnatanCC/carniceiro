@@ -1,5 +1,5 @@
 import { TERROR_BANDS } from './terror';
-import { SFX, TAKES } from './sfx';
+import { SFX, TAKES, LOOPS } from './sfx';
 const NAMES = ['ambiente', 'perseguicao', 'terror', 'drip', 'exit_open', 'glass', 'growl', 'heal', 'hit', 'jumpscare', 'key', 'lock_break', 'lock_place', 'lock_struggle',
   'locker_burst', 'locker_shake', 'mstep', 'pallet_break', 'pallet_drop', 'pickup', 'roar1', 'roar2', 'scream1', 'scream2', 'scream3', 'search', 'skill_fail',
   'skill_good', 'skill_warn', 'step', 'vault'];
@@ -16,7 +16,7 @@ export class AudioEngine {
   private amb: { gain: GainNode; filter: BiquadFilterNode } | null = null;
   private chase: Loop | null = null;
   private loops = new Map<string, Loop>();
-  private terrorNow: { band: number; src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private terrorNow: { key: string; src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private tension = 0;
   ready = false;
 
@@ -48,6 +48,8 @@ export class AudioEngine {
       const d = make(ctx.sampleRate), b = ctx.createBuffer(1, d.length, ctx.sampleRate);
       b.getChannelData(0).set(d); this.buf.set(name + k, b);
     }
+    // the Zelador's breath, his blade on the floor and his music: loops, one take each
+    for (const [name, make] of Object.entries(LOOPS)) { const d = make(ctx.sampleRate), b = ctx.createBuffer(1, d.length, ctx.sampleRate); b.getChannelData(0).set(d); this.buf.set(name, b); }
     this.ready = true;
     this.startAmbient();
   }
@@ -100,6 +102,12 @@ export class AudioEngine {
     l.gain.gain.cancelScheduledValues(ctx.currentTime); l.gain.gain.setValueAtTime(l.gain.gain.value, ctx.currentTime);
     l.gain.gain.linearRampToValueAtTime(0, ctx.currentTime + fade); l.src.stop(ctx.currentTime + fade + 0.05);
   }
+  /** Moves a positional loop (its maker walks) and sets how loud it is. */
+  moveLoop(key: string, pos: Pos, vol?: number) {
+    const l = this.loops.get(key), ctx = this.ctx; if (!l || !ctx) return;
+    if (l.panner) { l.panner.positionX.value = pos[0]; l.panner.positionY.value = pos[1]; l.panner.positionZ.value = pos[2]; }
+    if (vol !== undefined) l.gain.gain.setTargetAtTime(vol, ctx.currentTime, 0.1);
+  }
   stopAllLoops() { for (const k of [...this.loops.keys()]) this.stopLoop(k, 0.2); }
   /** 0 = Carniceiro far away, 1 = on top of the player. */
   setTension(t: number, dt: number) {
@@ -109,19 +117,22 @@ export class AudioEngine {
     this.amb.gain.gain.value = (0.1 + 0.8 * k) * duck;
     this.amb.filter.frequency.value = 260 + 9000 * k * k;
   }
-  /** The terror radius: a section of the terror track looping (see terror.ts), crossfading in 0.6 s; null fades it out. */
-  terror(band: number | null) {
-    const ctx = this.ctx, b = this.buf.get('terror');
-    if (!ctx || !b || (this.terrorNow?.band ?? null) === band) return;
+  /**
+   * The terror radius: a section of the terror track looping (see terror.ts), crossfading in 0.6 s; null fades it out.
+   * `own`: the nightmare has its own music, a built loop per section named `own + band` (the Zelador's 'zelTerror').
+   */
+  terror(band: number | null, own?: string) {
+    const ctx = this.ctx, b = own && band !== null ? this.buf.get(own + band) : this.buf.get('terror'), key = band === null ? null : `${own ?? ''}${band}`;
+    if (!ctx || !b || (this.terrorNow?.key ?? null) === key) return;
     const now = ctx.currentTime, old = this.terrorNow;
     if (old) { old.gain.gain.cancelScheduledValues(now); old.gain.gain.setValueAtTime(old.gain.gain.value, now); old.gain.gain.linearRampToValueAtTime(0, now + 0.6); old.src.stop(now + 0.7); }
     this.terrorNow = null;
-    if (band === null) return;
-    const s = TERROR_BANDS[band], src = ctx.createBufferSource();
+    if (band === null || key === null) return;
+    const s = own ? { from: 0, to: b.duration } : TERROR_BANDS[band], src = ctx.createBufferSource();
     src.buffer = b; src.loop = true; src.loopStart = s.from; src.loopEnd = Math.min(s.to, b.duration);
     const gain = ctx.createGain(); gain.gain.value = 0; gain.gain.linearRampToValueAtTime(0.9, now + 0.6);
     src.connect(gain).connect(this.master); src.start(now, s.from);
-    this.terrorNow = { band, src, gain };
+    this.terrorNow = { key, src, gain };
   }
   chaseStart() {
     const ctx = this.ctx, b = this.buf.get('perseguicao');

@@ -194,6 +194,123 @@ export const retPasso: Sfx = (sr, rnd = Math.random) => {
   return finish(d, sr, 1.3, 0.0008, 0.03);
 };
 
-export const SFX: Record<string, Sfx> = { gosma, baque, tesoura, golpe, ceifada, retAcorda, retLevanta, retBote, retDor, retCai, retPasso };
+// ───── O Zelador: wire, the great blade, breath under the cloth, and his own music ─────
+/** A dreamer walks into the wire: the strands twang against each other and a barb drags. */
+export const arame: Sfx = (sr, rnd = Math.random) => {
+  const d = new Float32Array(Math.floor(sr * 0.6));
+  for (let k = 0; k < 4; k++) ring(d, sr, 0.01 + 0.05 * k + 0.03 * rnd(), 1700 + 2600 * rnd(), 0.35 - 0.05 * k, 14 + 8 * rnd());
+  scrape(d, sr, rnd, 0.02, 0.3, 3200 + 600 * rnd(), 2200, 0.35);
+  return finish(d, sr, 1.4, 0.001, 0.08);
+};
+/** Red wire tearing up through the floor: a hard short rip that climbs, and the strands left singing. */
+export const arameSobe: Sfx = (sr, rnd = Math.random) => {
+  const d = new Float32Array(Math.floor(sr * 0.45)), lp = low(sr, 180);
+  for (let i = 0; i < Math.floor(sr * 0.05); i++) { const t = i / sr; d[i] += lp(rnd() * 2 - 1) * Math.exp(-t * 60) * 4; }
+  scrape(d, sr, rnd, 0, 0.16, 900 + 300 * rnd(), 4200 + 800 * rnd(), 0.8);
+  ring(d, sr, 0.12, 2600 + 900 * rnd(), 0.3, 12); ring(d, sr, 0.15, 3900 + 900 * rnd(), 0.18, 18);
+  return finish(d, sr, 1.5, 0.001, 0.06);
+};
+/** The burst with no charge: the blade knocks the floor and nothing answers. */
+export const arameSeco: Sfx = (sr, rnd = Math.random) => {
+  const d = new Float32Array(Math.floor(sr * 0.3)), lp = low(sr, 260);
+  for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] = lp(rnd() * 2 - 1) * Math.exp(-t * 45) * 3; }
+  ring(d, sr, 0.002, 520 + 80 * rnd(), 0.35, 30);
+  return finish(d, sr, 1.3, 0.001, 0.05);
+};
+/** The burst: the great blade driven into the floor (a deep blow, the steel groaning), then the wire running away under it. */
+export const zelRajada: Sfx = (sr, rnd = Math.random) => {
+  const d = new Float32Array(Math.floor(sr * 1.3)), lp = low(sr, 140); let ph = 0;
+  for (let i = 0; i < d.length; i++) { const t = i / sr; ph += TAU * (48 + 50 * Math.exp(-t * 18)) / sr; d[i] = Math.sin(ph) * Math.exp(-t * 7) * 0.9 + lp(rnd() * 2 - 1) * Math.exp(-t * 20) * 3 + (t < 0.005 ? (rnd() * 2 - 1) * 0.8 : 0); }
+  ring(d, sr, 0.003, 310 + 40 * rnd(), 0.5, 3.5); ring(d, sr, 0.006, 705 + 90 * rnd(), 0.25, 6);
+  scrape(d, sr, rnd, 0.12, 1.15, 1300 + 300 * rnd(), 3400, 0.4);
+  return finish(d, sr, 1.5, 0.001, 0.12);
+};
+/** His blow: no voice, only the weight of the blade pushing the air aside and a breath forced out through the cloth. */
+export const zelGolpe: Sfx = (sr, rnd = Math.random) => {
+  const d = new Float32Array(Math.floor(sr * 0.75)), air = band(sr), huff = band(sr), f1 = 620 + 120 * rnd();
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, n = rnd() * 2 - 1, u = Math.min(1, t / 0.4);
+    const swish = air(n, 140 + 520 * Math.sin(Math.PI * u) ** 2, 0.5) * Math.sin(Math.PI * u) ** 2;
+    const breath = huff(n, f1 - 200 * t, 0.9) * Math.min(1, t / 0.05) * Math.exp(-Math.max(0, t - 0.12) * 9) * 0.5;
+    d[i] = swish + breath;
+  }
+  return finish(d, sr, 1.3, 0.01, 0.1);
+};
+
+/** brings a loop's peak to 0.9 (soft-clipped); no fades: its end runs into its start */
+function level(d: Float32Array, drive: number): Float32Array {
+  let peak = 0;
+  for (let i = 0; i < d.length; i++) { d[i] = Math.tanh(d[i] * drive); peak = Math.max(peak, Math.abs(d[i])); }
+  const g = peak > 1e-6 ? 0.9 / peak : 0;
+  for (let i = 0; i < d.length; i++) d[i] *= g;
+  return d;
+}
+/** He has no footsteps: he is heard breathing. In through the cloth, a wait, and a long heavy breath out with a rattle in it. */
+export const zelResp: Sfx = (sr, rnd = Math.random) => {
+  const L = 3.8, d = new Float32Array(Math.floor(sr * L)), a = band(sr), b = band(sr), lp = low(sr, 900);
+  const bell = (t: number, t0: number, t1: number, sharp: number) => (t <= t0 || t >= t1 ? 0 : Math.sin(Math.PI * (t - t0) / (t1 - t0)) ** sharp);
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, n = lp(rnd() * 2 - 1), inh = bell(t, 0.1, 1.35, 1.4), exh = bell(t, 1.75, 3.6, 0.8) * Math.exp(-Math.max(0, t - 2.1) * 0.9);
+    const rattle = 0.75 + 0.25 * Math.sin(TAU * 27 * t) * Math.sin(TAU * 3.1 * t);
+    d[i] = a(n, 520 + 260 * inh, 0.55) * inh * 0.55 + b(n, 430 - 110 * exh, 0.4) * exh * rattle;
+  }
+  return level(d, 1.2);
+};
+/** The blade on the floor as he walks: steel grinding over concrete, coming and going with each step. */
+export const zelArrasto: Sfx = (sr, rnd = Math.random) => {
+  const L = 2.4, d = new Float32Array(Math.floor(sr * L)), a = band(sr), b = band(sr), f = 1500 + 300 * rnd();
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, x = rnd() * 2 - 1, env = Math.sin(Math.PI * t / L) ** 0.5 * (0.55 + 0.45 * Math.abs(Math.sin(TAU * t * 2.5 / L * 2)));
+    d[i] = (a(x, f * (1 + 0.1 * Math.sin(TAU * t / L)), 0.07) + b(x, f * 1.9, 0.1) * 0.5) * env * (0.6 + 0.4 * Math.abs(Math.sin(TAU * 41 * t)));
+  }
+  return level(d, 1.2);
+};
+/**
+ * His terror music, one loop per distance (terror.ts): far, a low drone that beats against itself; nearer, a heart under
+ * it and a wrong note; very near, the heart fast and a cluster of strings shaking; the chase, drums and a bass that runs.
+ * Everything pitched or timed is a whole number of cycles in the loop, and the noise is shut at its ends, so it loops clean.
+ */
+function zelTerror(bandNo: number): Sfx {
+  return (sr, rnd = Math.random) => {
+    const beat = [2, 1, 0.6, 0.4][bandNo], beats = [4, 8, 14, 20][bandNo], L = beat * beats, d = new Float32Array(Math.floor(sr * L));
+    const q = (hz: number) => Math.round(hz * L) / L;   // the nearest pitch that closes the loop
+    const D = 36.71, drone = [q(D), q(D * 2.003), q(D * 3.01)], wrong = q(D * 2 * 1.0595), lp = low(sr, 500 + 500 * bandNo), air = band(sr), hat = band(sr);
+    const cluster = [q(587.3), q(622.3), q(830.6), q(880)], bass = [D * 2, D * 2, D * 2 * 1.1892, D * 2 * 1.0595].map(q);
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr, n = rnd() * 2 - 1, bt = t / beat, k = Math.floor(bt), u = bt - k, tb = u * beat, edge = Math.sin(Math.PI * t / L) ** 0.3;
+      let v = (Math.sin(TAU * drone[0] * t) * 0.5 + Math.sin(TAU * drone[1] * t) * 0.3 + Math.sin(TAU * drone[2] * t) * 0.12) * (0.45 + 0.1 * bandNo) * (1 + 0.25 * Math.sin(TAU * t * 2 / L));
+      v += lp(n) * 0.25 * edge * (0.5 + 0.5 * Math.sin(TAU * t / L) ** 2);                    // the room's air
+      if (bandNo === 0) v += Math.sin(TAU * 55 * Math.exp(-tb * 3) * tb + 0) * Math.exp(-tb * 2.2) * (k % 2 === 0 ? 0.35 : 0);   // a far, slow knock
+      if (bandNo >= 1) {
+        // the heart: two thumps a beat (one in the chase, where the drum takes over)
+        const th = (x: number, amp: number) => (x < 0 ? 0 : Math.sin(TAU * (42 + 70 * Math.exp(-x * 30)) * x) * Math.exp(-x * (9 + 3 * bandNo)) * amp);
+        v += th(tb, 0.9) + (bandNo < 3 ? th(tb - beat * 0.3, 0.55) : 0);
+        v += Math.sin(TAU * wrong * t) * 0.16 * (0.5 + 0.5 * Math.sin(TAU * t / L - 1.5));
+      }
+      if (bandNo >= 2) {
+        // strings in a cluster, each shaking at its own rate
+        let c = 0; for (let j = 0; j < 4; j++) c += Math.sin(TAU * cluster[j] * t + 1.5 * Math.sin(TAU * q(5 + j * 0.7) * t)) * (0.6 + 0.4 * Math.sin(TAU * q(0.25 * (j + 1)) * t));
+        v += c * (bandNo === 2 ? 0.07 : 0.1);
+      }
+      if (bandNo === 3) {
+        // the bass runs in eighths, the off-beat hisses, every fourth beat a blow of metal
+        const e = (u * 2) % 1, note = bass[(k + (u >= 0.5 ? 1 : 0)) % 4], te = e * beat / 2;
+        v += (Math.sin(TAU * note * t) + 0.5 * Math.sin(TAU * note * 2 * t) + 0.3 * Math.sin(TAU * note * 3 * t)) * Math.exp(-te * 9) * 0.5;
+        v += hat(u >= 0.5 ? n : 0, 6000, 0.7) * Math.exp(-(u - 0.5) * beat * 40) * (u >= 0.5 ? 0.35 : 0);
+        if (k % 4 === 3) v += air(tb < 0.01 ? n : 0, 1250, 0.03) * 2.5 * Math.exp(-tb * 5);
+      }
+      d[i] = v;
+    }
+    // the same gain for every band (no per-band normalising): the nearer he is the louder it plays
+    const g = 0.75; let peak = 0;
+    for (let i = 0; i < d.length; i++) { d[i] = Math.tanh(d[i] * g); peak = Math.max(peak, Math.abs(d[i])); }
+    if (peak > 0.9) for (let i = 0; i < d.length; i++) d[i] *= 0.9 / peak;
+    return d;
+  };
+}
+/** Sounds that loop (their end runs into their start), by name; audio.ts keeps one take of each. */
+export const LOOPS: Record<string, Sfx> = { zelResp, zelArrasto, zelTerror0: zelTerror(0), zelTerror1: zelTerror(1), zelTerror2: zelTerror(2), zelTerror3: zelTerror(3) };
+
+export const SFX: Record<string, Sfx> = { gosma, baque, tesoura, golpe, ceifada, retAcorda, retLevanta, retBote, retDor, retCai, retPasso, arame, arameSobe, arameSeco, zelRajada, zelGolpe };
 /** how many takes of a sound audio.ts keeps, named `gosma0`, `gosma1`…: repeated sounds must not repeat exactly */
-export const TAKES: Record<string, number> = { gosma: 4, baque: 1, tesoura: 2, golpe: 3, ceifada: 3, retAcorda: 2, retLevanta: 2, retBote: 2, retDor: 3, retCai: 2, retPasso: 4 };
+export const TAKES: Record<string, number> = { gosma: 4, baque: 1, tesoura: 2, golpe: 3, ceifada: 3, retAcorda: 2, retLevanta: 2, retBote: 2, retDor: 3, retCai: 2, retPasso: 4, arame: 3, arameSobe: 3, arameSeco: 1, zelRajada: 2, zelGolpe: 3 };

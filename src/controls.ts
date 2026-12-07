@@ -3,6 +3,8 @@ import type { Input } from './sim/game';
 /** Keyboard + mouse look. Edges (E, Space, F) are consumed by read(). */
 export class Controls {
   keys = new Set<string>(); yaw = 0; pitch = 0; locked = false; flashlight = true; noLock = false;
+  /** how much of the mouse's turn is taken (1: all of it; the Zelador with his blade down turns heavily) */
+  sens = 1;
   /** PS2-style filter (P) */
   ps2 = new URLSearchParams(location.search).get('ps2') !== '0';
   private ePressed = false; private spacePressed = false; private firePressed = false; private rPressed = false; private el: HTMLElement | null = null;
@@ -22,7 +24,8 @@ export class Controls {
   private ku = (e: KeyboardEvent) => { this.keys.delete(e.code); };
   private mm = (e: MouseEvent) => {
     if (!this.locked || this.noLock) return;
-    this.yaw -= e.movementX * 0.0022; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - e.movementY * 0.0022));
+    const k = 0.0022 * this.sens;
+    this.yaw -= e.movementX * k; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - e.movementY * k));
   };
   private md = (e: MouseEvent) => { if (this.locked && e.button === 2) this.keys.add('Mouse2'); if (this.locked && e.button === 0) { this.firePressed = true; this.keys.add('Mouse0'); } };
   private mu = (e: MouseEvent) => { if (e.button === 2) this.keys.delete('Mouse2'); if (e.button === 0) this.keys.delete('Mouse0'); };

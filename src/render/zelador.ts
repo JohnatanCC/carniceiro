@@ -30,6 +30,17 @@ export function zelAnim(pes: SnapPlayer['pes'] | undefined, moving: boolean): ZA
   return moving ? 'andando' : 'parado';
 }
 
+/** The same for the Zelador the game plays offline (monster.ts): his state, the blow's two halves, the burst's stab. */
+export function zelAnimAI(m: { state: string; t: number; burstT: number; path: unknown[]; wire: { down: boolean } | null }): ZAnim {
+  if (m.state === 'stunned') return 'atordoado';
+  if (m.state === 'breaking') return 'quebrando';
+  if (m.burstT > 0) return 'rajada';
+  if (m.state === 'windup') return m.t < 0.28 ? 'preparando' : 'golpe';
+  if (m.state === 'recover') return 'pausa';
+  if (m.state === 'wait' || !m.path.length) return 'parado';
+  return m.wire?.down ? 'arrastando' : 'andando';
+}
+
 /**
  * A pose. Angles in radians. Limbs: + swings forward. Trunk and head: + bends forward. `blade` is where the blade
  * points, as a pitch in the world: 0 straight back, + down (π/2 straight down), − up, and past −π/2 it comes over the

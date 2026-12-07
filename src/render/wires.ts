@@ -1,0 +1,74 @@
+import * as THREE from 'three';
+import { H } from '../sim/map';
+import { FENCE_LIFE, WIRE_LIFE, type Wire } from '../sim/zelador';
+
+/** Barbed wire in a tangle, light on nothing: the meshes tint it (rust for the trail, red for a burst). */
+function wireTexture(): THREE.Texture {
+  if (typeof document === 'undefined') return new THREE.Texture();
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d')!; let s = 7;
+  const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  for (let k = 0; k < 9; k++) {
+    // a strand from one edge to another, sagging, a barb every few pixels
+    const x0 = r() * 64, y0 = r() < 0.5 ? 0 : 64 * r(), x1 = r() * 64, y1 = 64, bx = 32 + (r() - 0.5) * 50, by = 32 + (r() - 0.5) * 50;
+    g.strokeStyle = k % 3 === 0 ? '#ffffff' : '#b9b9b9'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(bx, by, x1, y1); g.stroke();
+    for (let u = 0.08; u < 1; u += 0.13) {
+      const x = (1 - u) ** 2 * x0 + 2 * u * (1 - u) * bx + u * u * x1, y = (1 - u) ** 2 * y0 + 2 * u * (1 - u) * by + u * u * y1, a = r() * Math.PI;
+      g.strokeStyle = '#ffffff'; g.lineWidth = 1; g.beginPath(); g.moveTo(x - Math.cos(a) * 3, y - Math.sin(a) * 3); g.lineTo(x + Math.cos(a) * 3, y + Math.sin(a) * 3); g.stroke();
+    }
+  }
+  const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+/** a quarter turn for each cell, always the same one: the tangle does not repeat down a corridor nor flicker */
+const turn = (cx: number, cz: number) => ((cx * 7 + cz * 13) & 3) * Math.PI / 2;
+
+/**
+ * The Zelador's wire as everyone sees it: the trail lying on the floor (rusty), a burst's wire (red, with thorns that
+ * shoot up as it comes) and the fences (red, floor to ceiling, rising and sinking).
+ */
+export class WiresView {
+  readonly group = new THREE.Group();
+  readonly trail: THREE.InstancedMesh; readonly red: THREE.InstancedMesh; readonly thorns: THREE.InstancedMesh; readonly fence: THREE.InstancedMesh;
+  private tex: THREE.Texture; private tall: THREE.Texture; private own: boolean;
+
+  /** `tex`: another wire texture (tests run without a canvas); `cap`: the most cells of each kind it draws */
+  constructor(tex?: THREE.Texture, private cap = 200) {
+    this.own = !tex; this.tex = tex ?? wireTexture();
+    this.tall = this.tex.clone(); this.tall.repeat.set(1, 3); this.tall.needsUpdate = !!this.tex.image;
+    const flat = new THREE.PlaneGeometry(1, 1); flat.rotateX(-Math.PI / 2);
+    const mat = (map: THREE.Texture, color: number, emissive: number) => new THREE.MeshLambertMaterial({ map, color, emissive, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide });
+    const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => { const x = new THREE.InstancedMesh(g, m, cap); x.count = 0; x.frustumCulled = false; this.group.add(x); return x; };
+    this.trail = mesh(flat, mat(this.tex, 0xa3978a, 0x14110f));
+    this.red = mesh(flat, mat(this.tex, 0xd8281e, 0x4a0c08));
+    this.thorns = mesh(new THREE.BoxGeometry(0.8, 1, 0.8).translate(0, 0.5, 0), mat(this.tex, 0xd8281e, 0x4a0c08));
+    this.fence = mesh(new THREE.BoxGeometry(0.96, H, 0.96), mat(this.tall, 0xd8281e, 0x5a0e09));
+  }
+  private put(mesh: THREE.InstancedMesh, x: number, y: number, z: number, rot: number, sy: number, sxz = 1) {
+    if (mesh.count >= this.cap) return;
+    mesh.setMatrixAt(mesh.count++, _m.compose(_p.set(x, y, z), _q.setFromAxisAngle(_up, rot), _s.set(sxz, sy, sxz)));
+  }
+  /** `wires` and `fences` as wireList and fenceList read them from the world. */
+  update(wires: Wire[], fences: { level: number; cx: number; cz: number; t: number }[]) {
+    this.trail.count = this.red.count = this.thorns.count = this.fence.count = 0;
+    for (const w of wires) {
+      const x = w.cx + 0.5, z = w.cz + 0.5, y = w.level * H, rot = turn(w.cx, w.cz);
+      // old wire draws in on itself before it goes
+      const fade = Math.min(1, Math.max(0.2, (WIRE_LIFE - w.t) / 2));
+      this.put(w.red ? this.red : this.trail, x, y + 0.035 + ((w.cx + w.cz) & 1) * 0.004, z, rot, 1, fade);
+      // red wire leaps to 0.9 m in 0.15 s and settles at 0.3 m
+      if (w.red) this.put(this.thorns, x, y, z, rot, w.t < 0.15 ? 0.1 + 0.8 * (w.t / 0.15) : 0.3 + 0.6 * Math.exp(-(w.t - 0.15) * 5), fade);
+    }
+    for (const f of fences) {
+      const up = Math.max(0.02, Math.min(1, f.t / 0.35, (FENCE_LIFE - f.t) / 0.4));
+      this.put(this.fence, f.cx + 0.5, f.level * H + (H / 2) * up, f.cz + 0.5, turn(f.cx, f.cz), up);
+    }
+    for (const m of [this.trail, this.red, this.thorns, this.fence]) m.instanceMatrix.needsUpdate = true;
+  }
+  dispose() {
+    for (const m of [this.trail, this.red, this.thorns, this.fence]) { (m.material as THREE.Material).dispose(); m.dispose(); }
+    this.trail.geometry.dispose(); this.thorns.geometry.dispose(); this.fence.geometry.dispose(); this.tall.dispose();
+    if (this.own) this.tex.dispose();
+  }
+}

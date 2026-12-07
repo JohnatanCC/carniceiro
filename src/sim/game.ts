@@ -12,6 +12,7 @@ import { Monster } from './monster';
 import { Hands } from './hands';
 import { TwistedPack } from './twisted';
 import type { Arena, Target } from './arena';
+import { Wires, type PesKind, WIRE_SLOW, WIRE_SLOW_TIME, WIRE_GAP, WIRE_NOISE } from './zelador';
 
 export interface Input { mx: number; mz: number; yaw: number; run: boolean; sneak: boolean; interact: boolean; interactPressed: boolean; heal: boolean; skillPressed: boolean; light: boolean; firePressed: boolean; reloadPressed: boolean;
   /** left button held now (the nightmare's lunge) */
@@ -34,6 +35,8 @@ export interface Player extends Body {
 }
 export interface GameOpts {
   skillChecks?: boolean; hands?: boolean; twisted?: boolean;
+  /** which nightmare hunts (the Carniceiro when absent) */
+  pesadelo?: PesKind;
   /** a map made in the editor (the school when absent) */
   layout?: LayoutDef;
 }
@@ -44,6 +47,8 @@ export const SEARCH_TIME = 2.5, LOCK_TIME = 1.5, EXIT_TIME = 3, HEAL_TIME = 4;
 /** Largest corner overlap the player slides around instead of snagging (m). */
 
 export class Game implements Arena {
+  /** which nightmare hunts; the Zelador's wire (none ever with the Carniceiro); seconds the player is still slowed by it */
+  kind: PesKind; wires: Wires; slow = 0; private wireCd = 0;
   map: GameMap; nav: Nav; R: Rng; player: Player; monster: Monster; hands: Hands; twisted: TwistedPack;
   gun: Gun = { loaded: BARRELS, reserve: START_SHELLS - BARRELS, reloading: 0, cooldown: 0 };
   /** called on every shot with the damage function (0 = missed) so enemies can take hits; set by TwistedPack */
@@ -53,11 +58,12 @@ export class Game implements Arena {
   message: { text: string; t: number } | null = null;
   /** the flashlight in the last input (A Mão backs off from it) */
   private light = false;
-  private stepAcc = 0; private glassCd = 0; private skillTimer = 0; private actionPause = 0; private opts: Required<Omit<GameOpts, 'layout'>>;
+  private stepAcc = 0; private glassCd = 0; private skillTimer = 0; private actionPause = 0; private opts: Required<Omit<GameOpts, 'layout' | 'pesadelo'>>;
 
   constructor(seed = 1, opts: GameOpts = {}) {
     this.opts = { skillChecks: opts.skillChecks ?? true, hands: opts.hands ?? true, twisted: opts.twisted ?? true };
     this.map = buildMap(seed, opts.layout); this.nav = new Nav(this.map); this.R = rng(seed * 7919 + 13);
+    this.kind = opts.pesadelo ?? 'carniceiro'; this.wires = new Wires(this.map);
     const s = this.map.spawn;
     this.player = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, hp: MAX_HP, keys: 0, locks: 0, medkit: 0, action: null, vault: null, boost: 0, invuln: 0, moving: false, sneaking: false, running: false, held: 0 };
     this.monster = new Monster(this);
@@ -80,11 +86,21 @@ export class Game implements Arena {
     if (this.status === 'playing') this.updateGun(dt, input);
     if (this.status === 'playing') this.twisted.update(dt);
     if (this.status === 'playing') this.monster.update(dt);
+    if (this.status === 'playing' && this.kind === 'zelador') this.wires.update(dt, (level, cx, cz) => this.wireErupts(level, cx, cz), [this.player, this.monster]);
+  }
+  /** Red wire comes up in a cell: the player standing there is cut (a bar) and slowed. */
+  private wireErupts(level: number, cx: number, cz: number) {
+    const p = this.player;
+    this.emit('wireUp', { x: cx + 0.5, y: level * H, z: cz + 0.5 });
+    if (levelOf(p.y) !== level || Math.abs(p.y - level * H) > 1 || Math.floor(p.x) !== cx || Math.floor(p.z) !== cz) return;
+    const hp = p.hp; this.damagePlayer(1, this.monster);
+    if (this.status === 'playing' && p.hp < hp) this.slow = WIRE_SLOW_TIME;
   }
 
   private updatePlayer(dt: number, input: Input) {
     const p = this.player;
     p.boost = Math.max(0, p.boost - dt); p.invuln = Math.max(0, p.invuln - dt); this.glassCd = Math.max(0, this.glassCd - dt);
+    this.slow = Math.max(0, this.slow - dt); this.wireCd = Math.max(0, this.wireCd - dt);
     p.yaw = input.yaw;
     if (p.held > 0) {
       p.held = Math.max(0, p.held - dt); p.moving = false; p.running = false;
@@ -92,7 +108,7 @@ export class Game implements Arena {
     }
     if (p.vault) { stepBody(this.map, p, input, dt); this.focus = null; this.prompt = null; return; }
     if (p.action && Math.hypot(input.mx, input.mz) > 0.1) this.cancelAction();
-    const walked = stepBody(this.map, p, input, dt, p.boost > 0 ? 1.5 : 1);
+    const walked = stepBody(this.map, p, input, dt, (p.boost > 0 ? 1.5 : 1) * (this.slow > 0 ? WIRE_SLOW : 1));
     if (p.moving) {
       this.stepAcc += walked;
       if (this.stepAcc > (p.running ? 1.05 : 0.8)) {
@@ -104,6 +120,10 @@ export class Game implements Arena {
       const lvl = levelOf(p.y);
       if (!input.sneak && this.glassCd <= 0 && this.map.glass[lvl][idx(Math.floor(p.x), Math.floor(p.z))] && !this.map.ramp[idx(Math.floor(p.x), Math.floor(p.z))]) {
         this.glassCd = 1.2; this.emit('glass', { x: p.x, y: p.y, z: p.z }); this.noise(p.x, p.z, p.y, 28, 'glass');
+      }
+      // the Zelador's wire: as the glass, and it catches at the legs
+      if (!input.sneak && this.wireCd <= 0 && this.wires.at(lvl, Math.floor(p.x), Math.floor(p.z))) {
+        this.wireCd = WIRE_GAP; this.slow = WIRE_SLOW_TIME; this.emit('wire', { x: p.x, y: p.y, z: p.z }); this.noise(p.x, p.z, p.y, WIRE_NOISE, 'wire');
       }
     }
     this.computeFocus();

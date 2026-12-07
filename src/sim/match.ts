@@ -504,7 +504,7 @@ export class Match implements Arena {
     s.t += SIM_DT;
     switch (s.attack) {
       case 'pronto':
-        if (i.skillPressed && !b.vault) { const pl = this.palletAhead(b); if (pl) { s.breaking = { id: pl.id, t: 0 }; this.emit('palletHit', { id: pl.id, x: b.x, y: b.y, z: b.z }); return; } }
+        if (i.skillPressed && !b.vault) { const pl = this.palletAhead(b); if (pl) { s.breaking = { id: pl.id, t: 0 }; this.emit('palletHit', { id: pl.id, x: b.x, y: b.y, z: b.z, kind: p.id }); return; } }
         if (i.fire && !b.vault) { s.attack = 'segurando'; s.t = 0; }
         break;
       case 'segurando':
