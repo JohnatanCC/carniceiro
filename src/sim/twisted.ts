@@ -27,6 +27,8 @@ export const GIVE_UP = 7;
  * FLEE_REST s she lies down where she is and mends REGEN life a second until whole, then gets up. Come close and she rises early.
  */
 export const LAMINA_HP = 80, LAMINA_DMG = 2, FLEE_AT = 40, SP_FLEE = 5, FLEE_FAR = 9, FLEE_REST = 3, REGEN = 6;
+/** a dreamer who stays within CORNER_R m of her, in sight, for CORNER_TIME s of her flight has her cornered: she turns and fights */
+export const CORNER_R = 3.5, CORNER_TIME = 2.5;
 export type TKind = 'retorcido' | 'lamina';
 /** the order is the wire format: new kinds go at the end */
 export const TKINDS: TKind[] = ['retorcido', 'lamina'];
@@ -142,7 +144,11 @@ export class TwistedPack {
         case 'down': if (e.t >= KO_TIME) { e.hp = maxHp(e.kind); this.set(e, 'rising'); g.emit('twistedRise', { id: e.id, x: e.x, y: e.y, z: e.z }); } break;
         case 'chase': {
           if (this.sees(e)) e.lost = 0; else e.lost += dt;
-          if (e.lost > GIVE_UP) { this.goHome(e); break; }
+          if (e.lost > GIVE_UP) {
+            // a Lâmina Mortal still hurt mends where she stands before she goes back to sleep
+            if (e.kind === 'lamina' && e.hp < maxHp(e.kind)) { e.path = []; this.set(e, 'rest'); g.emit('twistedRest', { id: e.id, x: e.x, y: e.y, z: e.z }); } else this.goHome(e);
+            break;
+          }
           if (d < SLASH_FROM && this.reach(e)) { this.slash(e); break; }
           if (d < LUNGE_FROM && this.sees(e) && this.clearRun(e)) { this.set(e, 'windup'); g.emit('twistedLunge', { id: e.id, x: e.x, y: e.y, z: e.z }); break; }
           e.repath -= dt;
@@ -208,9 +214,11 @@ export class TwistedPack {
           break;
         case 'flee': {
           // far: no dreamer on her floor sees her within FLEE_FAR
-          let seen = false;
-          for (const t of g.targets()) if (this.distTo(e, t) < FLEE_FAR && this.seesT(e, t)) seen = true;
+          let seen = false, pressed = false;
+          for (const t of g.targets()) if (this.distTo(e, t) < FLEE_FAR && this.seesT(e, t)) { seen = true; if (this.distTo(e, t) < CORNER_R) { pressed = true; e.target = t.id; } }
           e.lost = seen ? 0 : e.lost + dt;
+          e.flip = pressed ? e.flip + dt : 0;   // (the dodge's timer, free while she runs)
+          if (e.flip >= CORNER_TIME) { this.startChase(e); break; }
           if (e.lost >= FLEE_REST) { e.path = []; this.set(e, 'rest'); g.emit('twistedRest', { id: e.id, x: e.x, y: e.y, z: e.z }); break; }
           if (!e.path.length && seen && e.t > 0.3) {
             // the end of the run and still in sight: another way out, or (cornered) she turns and fights
@@ -235,16 +243,19 @@ export class TwistedPack {
   private dmg(e: Twisted) { return e.kind === 'lamina' ? LAMINA_DMG : 1; }
   /** She turns tail (already running: she only finds her way again, the shot having stopped her short). */
   private flee(e: Twisted) {
-    if (e.state !== 'flee') { this.set(e, 'flee'); e.lost = 0; this.g.emit('twistedFlee', { id: e.id, x: e.x, y: e.y, z: e.z }); }
+    if (e.state !== 'flee') { this.set(e, 'flee'); e.lost = 0; e.flip = 0; this.g.emit('twistedFlee', { id: e.id, x: e.x, y: e.y, z: e.z }); }
     this.fleePath(e);
   }
-  /** A way to the free spot of her floor farthest from the one she runs from (no path left: nowhere worth running to). */
+  /** A way to the free spot of her floor farthest from the one she runs from: the nearest dreamer who sees her, or else the one she was after (no path left: nowhere worth running to). A way that starts by going past him is no way out. */
   private fleePath(e: Twisted) {
-    const g = this.g, level = Math.round(e.y / H), from = this.tgt(e) ?? e, here = Math.hypot(from.x - e.x, from.z - e.z);
+    const g = this.g, level = Math.round(e.y / H);
+    let from: { x: number; z: number } = this.tgt(e) ?? e, bd = Infinity;
+    for (const t of g.targets()) { const d = this.distTo(e, t); if (d < bd && this.seesT(e, t)) { bd = d; from = t; } }
+    const here = Math.hypot(from.x - e.x, from.z - e.z), past = (path: P3[]) => path.slice(0, 8).some((n) => Math.hypot(n.x - from.x, n.z - from.z) < Math.min(here, 3) - 0.5);
     const spots = g.map.zones.filter((z) => z.level === level && z.free.length).map((z) => { const c = z.free[z.free.length >> 1]; return { x: (c % W) + 0.5, y: level * H, z: Math.floor(c / W) + 0.5 }; })
       .map((s) => ({ s, d: Math.hypot(s.x - from.x, s.z - from.z) })).filter((o) => o.d > here + 3).sort((a, b) => b.d - a.d);
     e.path = [];
-    for (const o of spots.slice(0, 4)) { const path = g.nav.findPath(e, o.s, this.avoid(e)); if (path?.length) { e.path = path; return; } }
+    for (const o of spots.slice(0, 4)) { const path = g.nav.findPath(e, o.s, this.avoid(e)); if (path?.length && !past(path)) { e.path = path; return; } }
   }
   private slash(e: Twisted) { this.set(e, 'ceifar'); e.left = -1; e.path = []; this.g.emit('twistedSlash', { id: e.id, x: e.x, y: e.y, z: e.z }); }
   private startChase(e: Twisted) { e.lost = 0; e.repath = 0; e.path = []; this.set(e, 'chase'); }

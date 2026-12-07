@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Game, noInput, Input } from './game';
 import { H, idx, surface } from './map';
-import { TWISTED_HP, LAMINA_HP, FLEE_REST, REGEN, KO_TIME, type Twisted } from './twisted';
+import { TWISTED_HP, LAMINA_HP, FLEE_REST, REGEN, KO_TIME, CORNER_TIME, GIVE_UP, type Twisted } from './twisted';
 import { TSTATES, twistedList } from './match';
 
 let SEED = 1, WHO = 0;
@@ -236,6 +236,17 @@ describe('Lâmina Mortal', () => {
     const g = mk(), e = lam(g); near(g, e, 3); e.state = 'chase';
     g.twisted.hurt(e, 50); expect(e.state).toBe('flee'); g.twisted.hurt(e, 30); expect(e.state).toBe('down');
     away(g); step(g, KO_TIME + 1); expect(e.state).not.toBe('down'); expect(e.hp).toBe(LAMINA_HP);
+  });
+  it('perseguida de perto sem trégua, ela se vira e luta em vez de fugir para sempre', () => {
+    const g = mk(), e = lam(g); near(g, e, 3); e.state = 'chase';
+    g.twisted.hurt(e, 50); expect(e.state).toBe('flee');
+    for (let t = 0; t < CORNER_TIME + 0.3 && (e.state as string) === 'flee'; t += 0.05) { near(g, e, 2); step(g, 0.05, {}); }
+    expect(e.state).toBe('chase');
+  });
+  it('ferida e sem achar o jogador, desiste e descansa ali mesmo em vez de voltar para dormir sem se curar', () => {
+    const g = mk(), e = lam(g, 1); e.state = 'chase'; e.hp = 30; away(g);
+    step(g, GIVE_UP + 0.5, {}); expect(e.state).toBe('rest');
+    step(g, 3, {}); expect(e.hp).toBeGreaterThan(40);
   });
   it('o Retorcido comum nunca foge', () => {
     const g = mk(), e = g.twisted.list.find((o) => o.kind === 'retorcido')!; near(g, e, 3); e.state = 'chase';
