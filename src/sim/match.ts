@@ -1,7 +1,14 @@
 import { type GameMap, buildMap, surface, levelOf, idx, W, H, FLOOR, B_NONE } from './map';
-import { type Body, type Vault, stepBody, windowAhead, vaultWindow } from './body';
-import { type Input, noInput } from './game';
+import { type Body, type Vault, stepBody, windowAhead, vaultWindow, canStand } from './body';
+import { type Input, type GameEvent, noInput } from './game';
 import type { Side } from './side';
+import { Nav } from './nav';
+import { rng, type Rng } from './rng';
+import { newGun } from './rules';
+import {
+  type SonState, type PesState, type MAction, PES_SPEED, LUNGE_MUL, BOOST_MUL, BOOST_TIME, INVULN_TIME, SON_HP, CHANCES,
+  RESPAWN_TIME, REVIVE_MUL, HEAL_RANGE,
+} from './mrules';
 
 /**
  * A multiplayer match, as the host runs it: every player's body on the same map, moved one fixed step at a time
@@ -23,14 +30,35 @@ export interface MPlayer {
   /** steps made up while the queue was empty: that many late inputs are skipped when they arrive */
   owed: number;
   last: Input;
+  /** a dreamer's life, keys and items; a nightmare's attack */
+  son?: SonState; pes?: PesState;
 }
+/** What changes how a body moves this step. */
+export interface Mods { speedMul: number; frozen: boolean; side: Side }
+const FREE: Mods = { speedMul: 1, frozen: false, side: 'sonhador' };
+export interface Dropped { id: number; x: number; y: number; z: number; n: number }
+export interface MatchOpts { keys?: number; friendlyFire?: boolean }
 export interface SnapPlayer { id: string; side: Side; x: number; y: number; z: number; yaw: number; moving: boolean; running: boolean; sneaking: boolean; vault: Vault | null; ack: number }
 export interface Snap { t: number; players: SnapPlayer[] }
 
-/** One fixed step of one player: walk, then vault the window ahead on a fresh interact press. */
-export function stepPlayer(m: GameMap, b: Body, i: Input): void {
-  stepBody(m, b, i, SIM_DT);
+/**
+ * One fixed step of one player: walk, then vault the window ahead on a fresh interact press. A frozen body only
+ * turns; a nightmare moves at its one fixed speed whatever the run/sneak keys say.
+ */
+export function stepPlayer(m: GameMap, b: Body, i: Input, mods: Mods = FREE): void {
+  if (mods.frozen) { b.yaw = i.yaw; b.moving = false; b.running = false; return; }
+  const inp = mods.side === 'pesadelo' ? { ...i, sneak: false, run: true } : i;
+  stepBody(m, b, inp, SIM_DT, mods.speedMul);
   if (!b.vault && i.interactPressed) { const w = windowAhead(m, b); if (w) vaultWindow(m, b, w, i.run); }
+}
+/** How this player's body moves this step. */
+export function modsOf(p: MPlayer): Mods {
+  if (p.pes) {
+    const busy = p.pes.attack === 'golpe' || p.pes.attack === 'pausa' || p.pes.stun > 0;
+    return { side: 'pesadelo', frozen: busy, speedMul: PES_SPEED * (p.pes.attack === 'investida' ? LUNGE_MUL : 1) };
+  }
+  const s = p.son!;
+  return { side: 'sonhador', frozen: s.life !== 'vivo', speedMul: s.boost > 0 ? BOOST_MUL : 1 };
 }
 
 const held = (i: Input): Input => ({ ...i, interactPressed: false, skillPressed: false, firePressed: false, reloadPressed: false });
@@ -59,16 +87,30 @@ export function spawnPoints(m: GameMap, n: number, near: { x: number; z: number;
 }
 
 export class Match {
-  map: GameMap; players = new Map<string, MPlayer>(); time = 0;
-  constructor(seed: number, members: { id: string; side: Side }[]) {
-    this.map = buildMap(seed);
+  map: GameMap; nav: Nav; R: Rng; players = new Map<string, MPlayer>(); time = 0;
+  /** keys lying on the floor (from final deaths and dreamers who left) */
+  dropped: Dropped[] = [];
+  /** dreamers eliminated for good */
+  kills = 0;
+  /** the doors shut with spikes: every death is final */
+  spikes = false;
+  friendlyFire: boolean;
+  private events: GameEvent[] = [];
+  private nextDrop = 1;
+  constructor(seed: number, members: { id: string; side: Side }[], opts: MatchOpts = {}) {
+    this.map = buildMap(seed, undefined, { keys: opts.keys ?? 3, locks: false, secondExit: true });
+    this.nav = new Nav(this.map); this.R = rng(seed * 31 + 7);
+    this.friendlyFire = opts.friendlyFire ?? true;
     const place = (side: Side, near: { x: number; y: number; z: number }) => {
       const list = members.filter((x) => x.side === side), at = spawnPoints(this.map, list.length, near);
       list.forEach((x, k) => {
         const s = at[k] ?? at[0] ?? near;
         const body: Body = { x: s.x, y: s.y, z: s.z, yaw: this.map.spawn.yaw, vault: null, moving: false, running: false, sneaking: false };
         const none: Input = { ...noInput(), yaw: body.yaw };
-        this.players.set(x.id, { id: x.id, side, body, ack: 0, queue: [], qseq: 0, owed: 0, last: none });
+        const p: MPlayer = { id: x.id, side, body, ack: 0, queue: [], qseq: 0, owed: 0, last: none };
+        if (side === 'sonhador') p.son = { hp: SON_HP, chances: CHANCES, life: 'vivo', respawn: 0, corpse: null, inv: { keys: 0, locks: 0, medkit: 0, gun: newGun() }, boost: 0, invuln: 0, action: null, skill: null, aura: false };
+        else p.pes = { attack: 'pronto', t: 0, stun: 0 };
+        this.players.set(x.id, p);
       });
     };
     place('sonhador', this.map.spawn);
@@ -97,9 +139,86 @@ export class Match {
       const i = { ...(next ?? held(p.last)), ...carry };
       p.ack = p.qseq - p.queue.length;
       p.last = i;
-      stepPlayer(this.map, p.body, i);
+      stepPlayer(this.map, p.body, i, modsOf(p));
     }
+    for (const p of this.players.values()) if (p.son?.life === 'vivo') this.dreamerActs(p, p.last);
+    for (const p of this.players.values()) if (p.son) this.dreamerTimers(p);
     this.time += SIM_DT;
+  }
+  emit(type: string, e: Omit<GameEvent, 'type'> = {}) { this.events.push({ type, ...e }); if (this.events.length > 400) this.events.splice(0, 200); }
+
+  // ---- dreamers ----
+  /** `n` bars off a living dreamer (not while just hit); the last bar kills. */
+  hurt(id: string, n: number, from?: { x: number; z: number }): void {
+    const p = this.players.get(id), s = p?.son;
+    if (!p || !s || s.life !== 'vivo' || s.invuln > 0) return;
+    s.hp = Math.max(0, s.hp - n);
+    if (s.hp === 0) { this.die(p); return; }
+    s.boost = BOOST_TIME; s.invuln = INVULN_TIME;
+    this.emit('hit', { x: from?.x ?? p.body.x, y: p.body.y, z: from?.z ?? p.body.z, kind: id });
+  }
+  private die(p: MPlayer) {
+    const s = p.son!, b = p.body;
+    this.cancel(p);
+    for (const q of this.players.values()) if (q.son?.action && q.son.action.target === p.id) this.cancel(q);
+    b.vault = null; b.moving = false; b.running = false;
+    s.corpse = { x: b.x, y: b.y, z: b.z };
+    if (s.chances > 0 && !this.spikes) { s.life = 'morto'; s.respawn = RESPAWN_TIME; s.chances--; }
+    else { s.life = 'fora'; this.kills++; this.dropKeys(p); }
+    this.emit('death', { x: b.x, y: b.y, z: b.z, kind: p.id });
+  }
+  /** The keys a dreamer carries fall where they are (or lie). */
+  dropKeys(p: MPlayer) {
+    const s = p.son!, at = s.corpse ?? p.body;
+    if (s.inv.keys > 0) this.dropped.push({ id: this.nextDrop++, x: at.x, y: at.y, z: at.z, n: s.inv.keys });
+    s.inv.keys = 0;
+  }
+  private cancel(p: MPlayer) { if (p.son) { p.son.action = null; p.son.skill = null; } }
+  /** What a living dreamer does with the keys held this step. */
+  private dreamerActs(p: MPlayer, i: Input) {
+    const s = p.son!, b = p.body;
+    // holding E on a teammate's body
+    const corpse = i.interact && !b.moving ? this.deadNear(b) : null;
+    if (corpse) { if (s.action?.kind !== 'revive' || s.action.target !== corpse.id) s.action = { kind: 'revive', target: corpse.id, progress: 0 }; }
+    else if (s.action?.kind === 'revive') s.action = null;
+  }
+  private deadNear(b: Body): MPlayer | null {
+    let best: MPlayer | null = null, bd = HEAL_RANGE;
+    for (const q of this.players.values()) {
+      const c = q.son?.life === 'morto' ? q.son.corpse : null;
+      if (!c || Math.abs(c.y - b.y) > 1) continue;
+      const d = Math.hypot(c.x - b.x, c.z - b.z);
+      if (d <= bd) { bd = d; best = q; }
+    }
+    return best;
+  }
+  private dreamerTimers(p: MPlayer) {
+    const s = p.son!;
+    s.boost = Math.max(0, s.boost - SIM_DT); s.invuln = Math.max(0, s.invuln - SIM_DT);
+    if (s.life !== 'morto') return;
+    const helpers = [...this.players.values()].filter((q) => q.son?.life === 'vivo' && q.son.action?.kind === 'revive' && q.son.action.target === p.id);
+    s.respawn -= SIM_DT * (helpers.length ? REVIVE_MUL : 1);
+    for (const q of helpers) (q.son!.action as MAction).progress = 1 - Math.max(0, s.respawn) / RESPAWN_TIME;
+    if (s.respawn > 1e-9) return;
+    const at = helpers.length ? s.corpse! : this.farthestSpawn(p.body);
+    for (const q of helpers) q.son!.action = null;
+    Object.assign(p.body, { x: at.x, y: at.y, z: at.z, vault: null, moving: false, running: false, sneaking: false });
+    s.life = 'vivo'; s.hp = SON_HP; s.respawn = 0; s.corpse = null; s.boost = 0; s.invuln = INVULN_TIME;
+    this.emit('respawn', { x: at.x, y: at.y, z: at.z, kind: p.id });
+  }
+  /** The free floor cell (either floor) farthest from every nightmare, a floor apart counting as 20 m more. */
+  farthestSpawn(b: Body): { x: number; y: number; z: number } {
+    const pes = [...this.players.values()].filter((q) => q.pes).map((q) => q.body);
+    let best = { x: b.x, y: b.y, z: b.z }, bd = -1;
+    for (const l of [0, 1]) for (let cz = 0; cz < W; cz++) for (let cx = 0; cx < W; cx++) {
+      const i = idx(cx, cz);
+      if (this.map.cells[l][i] !== FLOOR || this.map.block[l][i] !== B_NONE || this.map.ramp[i]) continue;
+      const at = { ...b, x: cx + 0.5, y: l * H, z: cz + 0.5 };
+      if (!canStand(this.map, at, at.x, at.z)) continue;
+      const d = pes.length ? Math.min(...pes.map((q) => Math.hypot(q.x - at.x, q.z - at.z) + (levelOf(q.y) === l ? 0 : 20))) : 0;
+      if (d > bd) { bd = d; best = { x: at.x, y: at.y, z: at.z }; }
+    }
+    return best;
   }
   remove(id: string): void { this.players.delete(id); }
   snap(): Snap {

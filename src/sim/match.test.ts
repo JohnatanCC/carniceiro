@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { canStand } from './body';
+import { canStand, SP_RUN } from './body';
+import { SON_HP, CHANCES, RESPAWN_TIME, REVIVE_MUL, PES_SPEED } from './mrules';
 import { noInput, type Input } from './game';
 import { Match, SIM_DT, MAX_QUEUE, spawnPoints } from './match';
 import { lane } from './testLane';
@@ -91,5 +92,76 @@ describe('Match', () => {
     mt.step();
     expect(b.vault).not.toBeNull();
     expect(mt.snap().players.find((p) => p.id === 'h')!.vault).not.toBeNull();
+  });
+});
+
+/** one input per step for `id`, as the network would bring them */
+const drive = (mt: Match, id: string, i: Partial<Input>, steps: number) => {
+  for (let k = 0; k < steps; k++) { const p = mt.players.get(id)!; mt.push(id, p.qseq + 1, [{ ...noInput(), yaw: p.body.yaw, ...i }]); mt.step(); }
+};
+const son = (mt: Match, id: string) => mt.players.get(id)!.son!;
+const kill = (mt: Match, id: string) => { for (let k = 0; k < SON_HP; k++) { son(mt, id).invuln = 0; mt.hurt(id, 1); } };
+
+describe('Match: vida e morte do sonhador', () => {
+  it('four hits kill; with chances left the body stays and the dreamer respawns after 30 s far from the nightmare', () => {
+    const mt = trio(), b = put(mt, 'h', lane(mt.map)), at = { x: b.x, z: b.z };
+    mt.hurt('h', 1);
+    expect(son(mt, 'h').hp).toBe(SON_HP - 1); expect(son(mt, 'h').boost).toBeGreaterThan(0);
+    mt.hurt('h', 1); // still invulnerable
+    expect(son(mt, 'h').hp).toBe(SON_HP - 1);
+    kill(mt, 'h');
+    const s = son(mt, 'h');
+    expect(s.life).toBe('morto'); expect(s.chances).toBe(CHANCES - 1);
+    expect(s.corpse).toMatchObject({ x: at.x, z: at.z });
+    drive(mt, 'h', {}, Math.round((RESPAWN_TIME - 0.5) / SIM_DT));
+    expect(s.life).toBe('morto');
+    drive(mt, 'h', {}, Math.round(1 / SIM_DT));
+    expect(s.life).toBe('vivo'); expect(s.hp).toBe(SON_HP); expect(s.corpse).toBeNull();
+    const pes = mt.players.get('g2')!.body;
+    expect(Math.hypot(b.x - pes.x, b.z - pes.z)).toBeGreaterThan(25);
+    expect(canStand(mt.map, b, b.x, b.z)).toBe(true);
+  });
+  it('a teammate holding E on the body makes the respawn 4x faster and brings them back beside it', () => {
+    const mt = trio(), b = put(mt, 'h', lane(mt.map)), at = { x: b.x, z: b.z };
+    put(mt, 'g1', { x: at.x, z: at.z - 1 });
+    kill(mt, 'h');
+    drive(mt, 'g1', { interact: true }, Math.round((RESPAWN_TIME / REVIVE_MUL + 0.2) / SIM_DT));
+    expect(son(mt, 'h').life).toBe('vivo');
+    expect(Math.hypot(b.x - at.x, b.z - at.z)).toBeLessThan(1);
+    expect(son(mt, 'g1').action).toBeNull();
+  });
+  it('the last death (no chances left) is final and drops the keys carried', () => {
+    const mt = trio(), b = put(mt, 'h', lane(mt.map));
+    son(mt, 'h').chances = 0; son(mt, 'h').inv.keys = 2;
+    kill(mt, 'h');
+    expect(son(mt, 'h').life).toBe('fora'); expect(son(mt, 'h').inv.keys).toBe(0);
+    expect(mt.dropped).toHaveLength(1);
+    expect(mt.dropped[0]).toMatchObject({ n: 2, x: b.x, z: b.z });
+    expect(mt.kills).toBe(1);
+    drive(mt, 'h', {}, Math.round((RESPAWN_TIME + 1) / SIM_DT));
+    expect(son(mt, 'h').life).toBe('fora');
+  });
+  it('dying cancels the actions of the dead and of whoever was healing them', () => {
+    const mt = trio(), b = put(mt, 'h', lane(mt.map));
+    son(mt, 'g1').action = { kind: 'heal', target: 'h', progress: 0.5 };
+    son(mt, 'h').action = { kind: 'search', target: 3, progress: 0.5 };
+    b.vault = { fx: b.x, fz: b.z, tx: b.x, tz: b.z - 1, t: 0, dur: 1 };
+    kill(mt, 'h');
+    expect(son(mt, 'h').action).toBeNull(); expect(son(mt, 'g1').action).toBeNull(); expect(b.vault).toBeNull();
+  });
+  it('a dead dreamer does not move and cannot be hit', () => {
+    const mt = trio(), b = put(mt, 'h', lane(mt.map));
+    kill(mt, 'h');
+    const z0 = b.z, left = son(mt, 'h').respawn;
+    drive(mt, 'h', { mz: 1 }, 30);
+    expect(b.z).toBe(z0);
+    mt.hurt('h', 1);
+    expect(son(mt, 'h').life).toBe('morto'); expect(son(mt, 'h').chances).toBe(CHANCES - 1);
+    expect(son(mt, 'h').respawn).toBeCloseTo(left - 30 * SIM_DT, 5);
+  });
+  it('the nightmare runs 15% faster than a running dreamer, sneaking or not', () => {
+    const mt = trio(), b = put(mt, 'g2', lane(mt.map)), z0 = b.z;
+    drive(mt, 'g2', { mz: 1, sneak: true }, 60);
+    expect(z0 - b.z).toBeCloseTo(SP_RUN * PES_SPEED, 1);
   });
 });
