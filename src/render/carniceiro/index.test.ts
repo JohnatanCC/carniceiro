@@ -169,4 +169,32 @@ describe('MonsterView: fluidez', () => {
     };
     expect(side(1)).toBeGreaterThan(0.03); expect(side(-1)).toBeLessThan(-0.03);
   });
+  it('na morte as mãos da morte sobem e golpeiam; fora dela ficam dentro da gosma', () => {
+    const v = view(), m = mk('recover'); cam.position.set(5.5, 1.6, 9.5); cam.updateMatrixWorld();
+    for (let i = 0; i < 30; i++) v.update(1 / 60, m, cam);
+    expect(P(v, 'morte_mao_1').y).toBeLessThan(0.75); expect(v.deathT).toBe(0); expect(v.golpesAgora).toEqual([]);
+    let golpes = 0;
+    for (let i = 0; i < 144; i++) { v.update(1 / 60, m, cam, true); golpes += v.golpesAgora.length; }
+    expect(v.deathT).toBeCloseTo(2.4, 5); expect(golpes).toBe(0);
+    for (let j = 1; j <= 6; j++) { expect(v.rig.bone(`morte_${j}`)!.scale.x, `mão ${j}`).toBeCloseTo(1, 2); expect(P(v, `morte_mao_${j}`).y - v.inner.position.y, `mão ${j}`).toBeGreaterThan(1); }
+    for (let i = 0; i < 200; i++) { v.update(1 / 60, m, cam, true); golpes += v.golpesAgora.length; }
+    expect(golpes).toBeGreaterThanOrEqual(18);     // todos os golpes da cena, cada um num quadro só
+    cam.position.set(0, 0, 0); cam.updateMatrixWorld();
+  });
+  it('na morte ele fica onde apareceu, mesmo com a câmera caindo', () => {
+    const v = view(), m = mk('recover'); cam.position.set(5.5, 1.6, 9.5); cam.rotation.set(0, 0, 0); cam.updateMatrixWorld();
+    for (let i = 0; i < 60; i++) v.update(1 / 60, m, cam, true);
+    const at = v.inner.position.clone(); expect(at.y).toBeCloseTo(m.y, 5); expect(Math.hypot(at.x - 5.5, at.z - 9.5)).toBeLessThan(1.3);
+    cam.position.set(5.5, 0.25, 9.9); cam.rotation.set(1, 0, 0); cam.updateMatrixWorld();
+    for (let i = 0; i < 60; i++) v.update(1 / 60, m, cam, true);
+    expect(v.inner.position.distanceTo(at)).toBeLessThan(1e-6);
+    cam.position.set(0, 0, 0); cam.rotation.set(0, 0, 0); cam.updateMatrixWorld();
+  });
+  it('dying com dt 0 não avança; sair da morte zera a cena', () => {
+    const v = view(), m = mk('recover');
+    for (let i = 0; i < 30; i++) v.update(1 / 60, m, cam, true);
+    const t = v.deathT; v.update(0, m, cam, true); v.update(0, m, cam, true);
+    expect(v.deathT).toBe(t); expect(v.golpesAgora).toEqual([]);
+    v.update(1 / 60, m, cam, false); expect(v.deathT).toBe(0);
+  });
 });

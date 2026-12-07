@@ -12,6 +12,7 @@ import { Rig } from './rig';
 import { Rastro, RASTRO_LEN } from './rastro';
 import { Cauda } from './cauda';
 import { Smoke } from './smoke';
+import { MORTE_ALCANCE, MORTE_PULAR, golpesEntre } from './morte';
 
 export { SMOKE_COUNT } from './smoke';
 export type { MonsterLike } from './choreo';
@@ -22,6 +23,8 @@ const OOZE = 0.3;
 const CRAWL_LEN = 2.2, CRAWL_IDLE = 0.15;
 /** where the bodies sit above the floor in the rest pose (the top of the goo column), in metres */
 const SEAT = 1.19;
+/** how far from the dreamer he stands in the death scene, in metres */
+const DEATH_DIST = 0.95;
 
 /** the model is read once; its two textures (colour, glow) are shared by every view */
 let MODEL: BBModel | null = null, TEX: { map: THREE.Texture; glow: THREE.Texture } | null = null;
@@ -43,6 +46,12 @@ function textures(m: BBModel) {
 
 const _cam = new THREE.Vector3(), _fwd = new THREE.Vector3(), _c = new THREE.Vector3();
 const ease = (k: number) => k * k * (3 - 2 * k);
+/** the kill (morte.ts): he screams in the dreamer's face, then looms over them, arms wide, while the hands stab */
+function deathPose(t: number): Pose {
+  const scream: Pose = { ...poseFor('chase', true), lean: 0.28, reach: 0.5, spread: 0.3, rise: -0.25, jaw: 1, snaps: 0, tremor: 1, coil: 1, wave: 0, maos: 'agarrar' };   // no neck snaps: the faces stay on the dreamer
+  const loom: Pose = { ...scream, lean: 0.85, reach: 0.35, spread: 0.55, rise: 0.1, jaw: 0.75, snaps: 0.4, convulse: 0.35, maos: 'aberto' };
+  return blendPose(scream, loom, ease(Math.max(0, Math.min(1, (t - MORTE_PULAR) / 0.5))));
+}
 
 /**
  * The Carniceiro: three teachers' bodies (a Blockbench model moved by its bones) on a column of black goo that
@@ -58,7 +67,11 @@ export class MonsterView {
   private pose: Pose; private from: Pose; private blendK = 1; private blendDur = 0;
   private lastState: MState | null = null; private lastChasing = false;
   private time = 0; private drop = 1; private ooze = 0; private oozeDir = new THREE.Vector3();
-  private deathT = 0; private struggle = 0; private squeeze: Spring = { x: 1, v: 0 };
+  private struggle = 0; private squeeze: Spring = { x: 1, v: 0 };
+  /** the death scene: seconds into it, the hands whose strike landed this frame, and where he stands (fixed once it starts) */
+  private death = 0; golpesAgora: number[] = []; private anchor: { x: number; z: number; ux: number; uz: number; from: number; floor: number } | null = null;
+  /** showcase only: keeps the six death hands raised and striking outside the death scene */
+  maosMorte = false;
   /** smoothed facing, ground speed and forward surge; crawl cycle position; last position (NaN = none) */
   private yaw: Spring = { x: 0, v: 0 }; private speed: Spring = { x: 0, v: 0 }; private surge: Spring = { x: 0, v: 0 };
   private cycle = 0; private lx = NaN; private lz = NaN; private lastSpeed = 0; private accel = 0;
@@ -89,7 +102,10 @@ export class MonsterView {
     }
   }
 
-  /** `dying`: the death close-up in front of `cam`, whatever the AI state. */
+  /** seconds into the death scene (0 outside it) */
+  get deathT() { return this.death; }
+
+  /** `dying`: the kill scene (morte.ts) played at the dreamer's camera, whatever the AI state. */
   update(dt: number, m: MonsterLike, cam: THREE.Camera, dying = false) {
     this.time += dt; this.struggle = Math.max(0, this.struggle - dt);
     const g = this.group, inner = this.inner;
@@ -101,7 +117,11 @@ export class MonsterView {
     this.blendK = this.blendDur > 0 ? Math.min(1, this.blendK + dt / this.blendDur) : 1;
     const target = poseFor(m.state, m.chasing);
     let pose = blendPose(this.from, target, ease(this.blendK)); // eased: no kink at the start or end of a change
-    if (dying) { this.deathT += dt; pose = { ...poseFor('chase', true), lean: 0.45, reach: 0.7, spread: 0.3, jaw: 1, snaps: 3, coil: 1, wave: 0, maos: 'agarrar' }; }
+    if (dying) {
+      const t0 = this.death; this.golpesAgora = [];
+      if (dt > 0) { this.death += dt; this.golpesAgora = golpesEntre(t0, this.death); }
+      pose = deathPose(this.death);
+    } else { this.death = 0; this.golpesAgora = []; this.anchor = null; }
     this.pose = pose;
     pose = { ...pose }; // what is drawn: lean and surge go on this copy, never into the blend
 
@@ -112,13 +132,20 @@ export class MonsterView {
     // placement
     let hang = 0, floorY = m.y;
     if (dying) {
-      cam.getWorldPosition(_cam); g.worldToLocal(_cam); cam.getWorldDirection(_fwd); _fwd.y = 0;
-      if (_fwd.lengthSq() < 1e-6) _fwd.set(0, 0, -1);
-      _fwd.normalize();
-      const d = Math.max(0.9, 2.2 - this.deathT * 5);
-      floorY = _cam.y - 2.0;
-      inner.position.set(_cam.x + _fwd.x * d, floorY, _cam.z + _fwd.z * d);
-      inner.rotation.set(0, Math.atan2(_cam.x - inner.position.x, _cam.z - inner.position.z), 0);
+      if (!this.anchor) {
+        // where the dreamer stood when it began: the camera falls during the scene, he must not follow it down.
+        // If he really is within reach he lunges in from where he is; otherwise he appears in front of the view.
+        cam.getWorldPosition(_cam); g.worldToLocal(_cam);
+        _fwd.set(m.x - _cam.x, 0, m.z - _cam.z); let from = _fwd.length(), floor = m.y;
+        if (from < 0.05 || from > MORTE_ALCANCE + 0.5 || Math.abs(m.y - (_cam.y - 1.62)) > 1.5) { cam.getWorldDirection(_fwd); _fwd.y = 0; from = 2.2; floor = _cam.y - 1.62; }
+        if (_fwd.lengthSq() < 1e-6) _fwd.set(0, 0, -1);
+        _fwd.normalize();
+        this.anchor = { x: _cam.x, z: _cam.z, ux: _fwd.x, uz: _fwd.z, from, floor };
+      }
+      const a = this.anchor, d = DEATH_DIST + (a.from - DEATH_DIST) * Math.max(0, 1 - this.death * 6);
+      floorY = a.floor;
+      inner.position.set(a.x + a.ux * d, floorY, a.z + a.uz * d);
+      inner.rotation.set(0, Math.atan2(-a.ux, -a.uz), 0);
       this.drop = 1; inner.scale.set(1, 1, 1); this.lx = NaN; this.squeeze = { x: 1, v: 0 }; this.rig.roll = 0;
     } else {
       this.drop = m.state === 'ceiling' ? 0 : Math.min(1, this.drop + dt / (m.state === 'dropping' ? 0.6 : 0.01));
@@ -149,6 +176,7 @@ export class MonsterView {
     g.updateMatrixWorld(true);
 
     cam.getWorldPosition(_c); this.bb.mesh.worldToLocal(_c);
+    this.rig.morteT = dying ? this.death : this.maosMorte ? 2.4 + (this.time % 3) : null;
     this.rig.update(dt, pose, {
       camLocal: _c, down: [0, hang > 0.5 ? 1 : -1, 0], cycle: this.cycle, time: this.time,
       accel: inLocker || dying ? [0, 0, 0] : [this.yaw.v * this.speed.x * 0.5, 0, -this.accel],

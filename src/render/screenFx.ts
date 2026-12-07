@@ -3,7 +3,13 @@
  * on a hit, a heartbeat that pulses the blood when hurt and speeds up with fear, a vignette that closes in and a
  * slight warp as the Carniceiro gets near, colour drained by wounds and death.
  */
-export interface FxSignals { hp: number; maxHp: number; tension: number; dead: boolean; held: boolean }
+export interface FxSignals {
+  hp: number; maxHp: number; tension: number; dead: boolean; held: boolean;
+  /** seconds into the Carniceiro's kill scene, when that is how the player died */
+  kill?: number;
+}
+/** the kill scene cuts to black here (s), over this long */
+const KILL_CUT = 5.4, KILL_FADE = 0.2;
 export interface FxValues {
   /** red at the edges, 0..1 */ blood: number;
   /** colour fringing (uv offset at the edge) */ aberration: number;
@@ -43,6 +49,12 @@ export class ScreenFx {
     v.desat = Math.max(this.hs * 0.35, d * 0.85);
     v.warp = (ts > 0.6 ? ((ts - 0.6) / 0.4) * 0.004 : 0) + (s.held ? 0.004 : 0);
     v.dark = d * 0.45;
+    if (s.dead && s.kill !== undefined) {
+      // the kill keeps its colour (the blood has to read): the edges close in, each stab flashes red, then black
+      const close = Math.max(0, Math.min(1, s.kill / KILL_CUT));
+      v.blood = Math.min(1, this.damage * 0.85 + close * 0.3); v.vignette = Math.min(1, 0.25 + close * 0.6);
+      v.desat = close * 0.25; v.warp = 0.003; v.dark = Math.max(0, Math.min(1, (s.kill - KILL_CUT) / KILL_FADE));
+    }
     return v;
   }
 }

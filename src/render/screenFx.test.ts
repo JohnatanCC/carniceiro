@@ -60,4 +60,11 @@ describe('ScreenFx', () => {
       last = o;
     }
   });
+  it('na cinemática de morte a cor fica, as bordas fecham aos poucos e o preto só vem no fim (5,4 s)', () => {
+    const fx = new ScreenFx(), s = { hp: 0, maxHp: 4, tension: 0, dead: true, held: false }; let v = fx.update(1 / 60, { ...s, kill: 0 }); const v0 = v.vignette;
+    for (let t = 0; t < 5.3; t += 1 / 60) { v = fx.update(1 / 60, { ...s, kill: t }); expect(v.dark).toBeLessThan(0.2); expect(v.desat).toBeLessThan(0.5); }
+    expect(v.vignette).toBeGreaterThan(v0 + 0.3);
+    for (let t = 5.3; t < 5.8; t += 1 / 60) v = fx.update(1 / 60, { ...s, kill: t });
+    expect(v.dark).toBeGreaterThan(0.97);
+  });
 });

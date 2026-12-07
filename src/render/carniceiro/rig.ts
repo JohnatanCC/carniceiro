@@ -4,6 +4,7 @@ import { springTo, smoothNoise, type Spring } from '../anim';
 import { CORPOS, MAOS_MORTE, PREFIXOS, type Corpo } from './ossos';
 import { novoPendulo, stepPendulo, type Pendulo } from './pendulo';
 import type { MaosModo, Pose } from './choreo';
+import { maoEm } from './morte';
 
 /**
  * Drives the bones of the Carniceiro's model: everything is an offset on top of the rest pose saved in the
@@ -29,6 +30,8 @@ export class Rig {
   readonly jawOpen: Record<Corpo, number> = { topo: 0, esq: 0, dir: 0 };
   /** radians the top body banks into a turn (set by the view) */
   roll = 0;
+  /** seconds into the death scene (morte.ts), which raises the six hands out of the goo; null keeps them hidden */
+  morteT: number | null = null;
   private lean = sp(); private spread = sp(); private reach = sp(); private rise = sp(); private rollS = sp();
   private heads = {} as Record<Corpo, Head>;
   private arms: Arm[] = []; private strands: Strand[] = [];
@@ -43,7 +46,7 @@ export class Rig {
       this.arms.push({ corpo: c, k, side: c === 'esq' ? 1 : c === 'dir' ? -1 : k % 2 ? 1 : -1, ombro: B(`ombro_${c}_${k}`)!, cot: B(`cotovelo_${c}_${k}`), mao: B(`mao_${c}_${k}`), dedos: pick(PREFIXOS.dedo), polegares: pick(PREFIXOS.polegar), sx: sp(), sz: sp(), sy: sp(), ex: sp(), hx: sp(), curl: sp(), seed: this.arms.length * 7.3 + 1 });
     }
     for (const [n, b] of bb.bones) if ((n.startsWith(PREFIXOS.mecha) || n.startsWith(PREFIXOS.tira)) && !n.endsWith('_ponta')) this.strands.push({ root: b, tip: B(n + '_ponta'), p: novoPendulo(), stiff: n.startsWith(PREFIXOS.tira) ? 0.7 : 1 });
-    this.hideDeathHands();
+    this.deathHands(0);
   }
   bone(name: string): THREE.Bone | undefined { return this.bb.bones.get(name); }
   /** World position of a named bone (the origin when the model lacks it). */
@@ -56,7 +59,23 @@ export class Rig {
   /** where the bodies sit above the floor right now, in metres on top of the rest height */
   get riseNow() { return this.rise.x; }
 
-  private hideDeathHands() { for (let j = 1; j <= MAOS_MORTE; j++) this.bb.bones.get(`morte_${j}`)?.scale.setScalar(1e-4); }
+  /**
+   * The hands of the death scene: shrunk to nothing inside the goo until morteT raises them; they come up unfolding,
+   * sway cocked back, and each strike whips the whole arm forward and down onto the dreamer.
+   */
+  private deathHands(time: number) {
+    for (let j = 1; j <= MAOS_MORTE; j++) {
+      const root = this.bb.bones.get(`morte_${j}`); if (!root) continue;
+      const rest = this.bb.rest.get(root.name)!, { subida, golpe } = this.morteT === null ? { subida: 0, golpe: 0 } : maoEm(j - 1, this.morteT);
+      root.position.set(rest.p.x, rest.p.y - (1 - subida) * 0.7, rest.p.z);
+      root.scale.setScalar(Math.max(1e-4, Math.min(1, subida * 1.6)));
+      if (subida <= 0) continue;
+      const sway = Math.sin(time * 3.1 + j * 1.7), fold = 1 - subida;
+      this.turn(root, 0.14 + 0.07 * sway - golpe * 1.5 - fold * 0.5, 0, 0.06 * Math.cos(time * 2.3 + j));
+      this.turn(this.bb.bones.get(`morte_cotovelo_${j}`), 0.3 + 0.1 * sway - golpe * 0.55 - fold * 1.3, 0, 0);
+      this.turn(this.bb.bones.get(`morte_mao_${j}`), -golpe * 0.4, 0, 0);
+    }
+  }
   /** bone = rest pose turned by (x, y, z) in its own frame */
   private turn(b: THREE.Bone | undefined, x: number, y: number, z: number, order: THREE.EulerOrder = 'ZYX') {
     if (!b) return; const rest = this.bb.rest.get(b.name)!;
@@ -90,7 +109,7 @@ export class Rig {
     for (const c of CORPOS) this.updateHead(dt, c, pose, o.camLocal, time);
     for (const a of this.arms) this.updateArm(dt, a, g ? 'agarrar' : pose.maos, time, cycle, g ? 6 : 1);
     for (const s of this.strands) this.updateStrand(dt, s, o.down, o.accel);
-    this.hideDeathHands();
+    this.deathHands(time);
   }
 
   private updateHead(dt: number, c: Corpo, pose: Pose, cam: THREE.Vector3 | null, time: number) {
