@@ -3,7 +3,8 @@ import { canStand, SP_RUN } from './body';
 import { HIDE_TIME, EXPOSE_TIME, LOCK_TIME, TELEPORT_TIME, POWER_CD, STEALTH_TIME, LOCKER_EXIT, LOCK_DELAY, KILL_TIME, OPEN_TIME, SON_HP, CHANCES, RESPAWN_TIME, REVIVE_MUL, PES_SPEED, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HOLD_LUNGE, LUNGE_MAX, LUNGE_MUL, PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, ALERT_TIME, SHOT_STUN, SCRATCH_GAP, SCRATCH_LIFE, KEY_DEPOSIT, EXIT_WINDOW } from './mrules';
 import { newSkill, BARRELS, START_SHELLS } from './rules';
 import { rng } from './rng';
-import { W, idx, FLOOR, B_NONE } from './map';
+import { W, idx, FLOOR, B_NONE, surface } from './map';
+import { TWISTED_HP } from './twisted';
 import { noInput, SEARCH_TIME, type Input } from './game';
 import { Match, SIM_DT, MAX_QUEUE, SKILL_TIMEOUT, spawnPoints, modsOf, scratchList, applyWorld } from './match';
 import { lane } from './testLane';
@@ -736,5 +737,67 @@ describe('Match 2.2: revisão final', () => {
     const nb = put(mt, 'g2', f); nb.yaw = Math.atan2(L.dx, L.dz); mt.drainEvents();
     drive(mt, 'g2', { interactPressed: true }, 1);
     expect(mt.drainEvents().find((e) => e.type === 'lockerOpen')).toMatchObject({ x: L.cx + 0.5, z: L.cz + 0.5 });
+  });
+});
+
+const wild = () => new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }], { skillChecks: false, enemies: true });
+/** Puts dreamer id d metres from (x,y,z) on open floor in sight, facing it. */
+const nearAt = (mt: Match, id: string, at: { x: number; y: number; z: number }, d: number) => {
+  const b = mt.players.get(id)!.body;
+  for (let k = 0; k < 16; k++) {
+    const ang = (k / 16) * Math.PI * 2, x = at.x + Math.sin(ang) * d, z = at.z + Math.cos(ang) * d;
+    let ok = true; for (let s = 0; s <= 10; s++) { const f = s / 10; if (surface(mt.map, at.x + (x - at.x) * f, at.z + (z - at.z) * f, at.y) === null) ok = false; }
+    if (ok && mt.nav.los({ x, y: at.y, z }, at)) { Object.assign(b, { x, y: at.y, z, yaw: Math.atan2(x - at.x, z - at.z) }); return b; }
+  }
+  throw new Error('sem lugar livre');
+};
+const oneTwisted = (mt: Match) => { const tw = mt.twisted!.list, e = tw[0]; for (const o of tw) if (o !== e) { o.state = 'down'; o.t = -1e9; } return e; };
+const oneHand = (mt: Match) => { const hs = mt.hands!.list, h = hs[0]; for (const o of hs) if (o !== h) { o.state = 'gone'; o.t = -1e9; } return h; };
+
+describe('Match 2.3: os inimigos da escola', () => {
+  it('off unless asked: no hands, no twisted', () => {
+    const mt = quiet();
+    expect(mt.hands).toBeNull(); expect(mt.twisted).toBeNull();
+    expect(wild().twisted!.list.length).toBe(8); expect(wild().hands!.list.length).toBe(6);
+  });
+  it('only living dreamers out in the open are targets', () => {
+    const mt = wild();
+    expect(mt.targets().map((t) => t.id)).toEqual(['h', 'g1']);
+    son(mt, 'h').hide = { mode: 'dentro', locker: 0, t: 0, hidden: 0 }; son(mt, 'g1').caught = true;
+    expect(mt.targets()).toEqual([]);
+  });
+  it('a hand grabs a dreamer walking past: held still, the nightmares see an alert', () => {
+    const mt = wild(); oneTwisted(mt).state = 'down';
+    const h = oneHand(mt), at = { x: h.spot.x, y: h.spot.level * 3, z: h.spot.z };
+    const b = nearAt(mt, 'h', at, 0.5);
+    drive(mt, 'h', { mx: 1 }, 1);
+    expect(son(mt, 'h').held).toBeGreaterThan(0.9);
+    expect(mt.alerts.length).toBeGreaterThan(0);
+    expect(modsOf(mt.players.get('h')!).frozen).toBe(true);
+    const x = b.x, z = b.z;
+    drive(mt, 'h', { mz: 1 }, 30);
+    expect([b.x, b.z]).toEqual([x, z]);
+    drive(mt, 'h', {}, 60);
+    expect(son(mt, 'h').held).toBe(0);
+  });
+  it("a twisted's lunge takes one bar", () => {
+    const mt = wild(); oneHand(mt).state = 'gone';
+    const e = oneTwisted(mt); nearAt(mt, 'h', e, 2);
+    drive(mt, 'h', {}, 180);
+    expect(son(mt, 'h').hp).toBe(SON_HP - 1);
+  });
+  it('a dreamer leaving while held lets the hand go', () => {
+    const mt = wild(); oneTwisted(mt).state = 'down';
+    const h = oneHand(mt); nearAt(mt, 'h', { x: h.spot.x, y: h.spot.level * 3, z: h.spot.z }, 0.5);
+    drive(mt, 'h', { mx: 1 }, 1);
+    expect(h.state).toBe('grab');
+    mt.remove('h'); drive(mt, 'g2', {}, 2);
+    expect(h.state).toBe('retract');
+  });
+  it('a shot hurts a twisted', () => {
+    const mt = wild(); oneHand(mt).state = 'gone';
+    const e = oneTwisted(mt), b = nearAt(mt, 'h', e, 3); b.yaw = Math.atan2(b.x - e.x, b.z - e.z);
+    drive(mt, 'h', { firePressed: true }, 1);
+    expect(e.hp).toBeLessThan(TWISTED_HP);
   });
 });

@@ -47,6 +47,8 @@ export interface SonState {
   hide: Hide | null;
   /** held by a nightmare in the capture, waiting for the last blow */
   caught: boolean;
+  /** seconds left held by A Mão */
+  held: number;
 }
 export interface Hide { mode: 'entrando' | 'dentro' | 'saindo'; locker: number; t: number; hidden: number }
 export interface Power {

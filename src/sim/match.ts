@@ -6,7 +6,7 @@ import { Nav } from './nav';
 import { rng, type Rng } from './rng';
 import {
   newGun, newSkill, dropPallet as dropPalletRule, breakPallet, pushOffPallet, underPallet, palletVaultTarget, searchContainer,
-  takeMedkit, stepGun, fireGun, shotDamageAt, mapCandidates, palletCandidates, pickFocus, type Cand,
+  takeMedkit, stepGun, fireGun, shotDamageAt, SHOT_NOISE, mapCandidates, palletCandidates, pickFocus, type Cand,
 } from './rules';
 import type { Pallet } from './map';
 import {
@@ -18,6 +18,9 @@ import {
 } from './mrules';
 import { RADIUS, SP_RUN, VAULT_FAST, startVault } from './body';
 import { SEARCH_TIME } from './game';
+import { Hands } from './hands';
+import { TwistedPack } from './twisted';
+import type { Arena, Target } from './arena';
 /** a skill check the client never answered is a fail this long after it started (warning + one turn + slack) */
 export const SKILL_TIMEOUT = 2.3;
 
@@ -50,7 +53,11 @@ export interface MPlayer {
 export interface Mods { speedMul: number; frozen: boolean; side: Side; /** a lunge: straight ahead whatever the keys */ forward?: boolean }
 const FREE: Mods = { speedMul: 1, frozen: false, side: 'sonhador' };
 export interface Dropped { id: number; x: number; y: number; z: number; n: number }
-export interface MatchOpts { keys?: number; friendlyFire?: boolean; /** off in tests that hold E for a set time */ skillChecks?: boolean }
+export interface MatchOpts {
+  keys?: number; friendlyFire?: boolean;
+  /** the school's enemies (A Mão, the Retorcidos); off unless asked (the room turns them on) */
+  enemies?: boolean;
+  /** off in tests that hold E for a set time */ skillChecks?: boolean }
 /** the two doors count together: keys put in, keys needed, open (with seconds left) or shut with spikes */
 export interface Doors { keys: number; need: number; open: boolean; timer: number | null; spikes: boolean }
 export interface Result { dreamers: { id: string; outcome: 'fugiu' | 'caiu' | 'saiu' }[]; nightmareWins: boolean; kills: number }
@@ -134,7 +141,7 @@ export function modsOf(p: MPlayer): Mods {
     return { side: 'pesadelo', frozen: busy, speedMul: PES_SPEED * (lunge ? LUNGE_MUL : 1), forward: lunge };
   }
   const s = p.son!;
-  return { side: 'sonhador', frozen: s.life !== 'vivo' || !!s.hide || s.caught, speedMul: s.boost > 0 ? BOOST_MUL : 1 };
+  return { side: 'sonhador', frozen: s.life !== 'vivo' || !!s.hide || s.caught || s.held > 0, speedMul: s.boost > 0 ? BOOST_MUL : 1 };
 }
 
 const held = (i: Input): Input => ({ ...i, interactPressed: false, skillPressed: false, firePressed: false, reloadPressed: false });
@@ -162,7 +169,7 @@ export function spawnPoints(m: GameMap, n: number, near: { x: number; z: number;
   return out;
 }
 
-export class Match {
+export class Match implements Arena {
   map: GameMap; nav: Nav; R: Rng; players = new Map<string, MPlayer>(); time = 0;
   /** keys lying on the floor (from final deaths and dreamers who left) */
   dropped: Dropped[] = [];
@@ -180,6 +187,9 @@ export class Match {
   scratches: Scratch[] = [];
   skillChecks: boolean;
   private skillSeq = 0;
+  /** the school's enemies (null: off) */
+  hands: Hands | null = null; twisted: TwistedPack | null = null;
+  onShot: Arena['onShot'] = null;
   constructor(seed: number, members: { id: string; side: Side }[], opts: MatchOpts = {}) {
     this.map = buildMap(seed, undefined, { keys: opts.keys ?? 3, locks: true, secondExit: true });
     this.nav = new Nav(this.map); this.R = rng(seed * 31 + 7);
@@ -192,12 +202,13 @@ export class Match {
         const body: Body = { x: s.x, y: s.y, z: s.z, yaw: this.map.spawn.yaw, vault: null, moving: false, running: false, sneaking: false };
         const none: Input = { ...noInput(), yaw: body.yaw };
         const p: MPlayer = { id: x.id, side, body, ack: 0, queue: [], qseq: 0, owed: 0, last: none, aux: { focus: null, walk: 0, glassCd: 0, pause: 0, skillTimer: 0 } };
-        if (side === 'sonhador') p.son = { hp: SON_HP, chances: CHANCES, life: 'vivo', respawn: 0, corpse: null, inv: { keys: 0, locks: 0, medkit: 0, gun: newGun() }, boost: 0, invuln: 0, action: null, skill: null, aura: false, hide: null, caught: false };
+        if (side === 'sonhador') p.son = { hp: SON_HP, chances: CHANCES, life: 'vivo', respawn: 0, corpse: null, inv: { keys: 0, locks: 0, medkit: 0, gun: newGun() }, boost: 0, invuln: 0, action: null, skill: null, aura: false, hide: null, caught: false, held: 0 };
         else p.pes = { attack: 'pronto', t: 0, stun: 0, pause: 0, breaking: null, power: { mode: 'livre', locker: -1, t: 0, cooldown: 0, stealth: 0, victim: null } };
         this.players.set(x.id, p);
       });
     };
     place('sonhador', this.map.spawn);
+    if (opts.enemies) { this.hands = new Hands(this, rng(seed * 104729 + 71)); this.twisted = new TwistedPack(this, rng(seed * 15485863 + 29)); }
     place('pesadelo', this.map.monsterSpawn);
   }
   /** Inputs from a player; `seq` numbers the last of them. Ones already queued or applied are skipped. */
@@ -233,6 +244,8 @@ export class Match {
     }
     for (const p of this.players.values()) if (p.son?.life === 'vivo') this.dreamerActs(p, p.last);
     for (const p of this.players.values()) if (p.son) this.dreamerTimers(p);
+    this.hands?.update(SIM_DT);
+    this.twisted?.update(SIM_DT);
     for (const a of this.alerts) a.t += SIM_DT;
     for (const c of this.scratches) c.t += SIM_DT;
     this.alerts = this.alerts.filter((a) => a.t < ALERT_TIME);
@@ -278,7 +291,25 @@ export class Match {
   }
   /** The events since the last call (sounds, messages), oldest first. */
   drainEvents(): GameEvent[] { const e = this.events; this.events = []; return e; }
-  alert(x: number, y: number, z: number) { this.alerts.push({ x, y, z, t: 0 }); this.emit('alert', { x, y, z }); }
+  alert(x: number, y: number, z: number) { this.alerts.push({ x, y, z, t: 0 }); this.emit('alert', { x, y, z }); this.twisted?.hear({ x, y, z, radius: 30, kind: 'alert' }); }
+
+  // ---- the arena the school's enemies see: the dreamers out in the open ----
+  targets(): Target[] {
+    const out: Target[] = [];
+    for (const p of this.players.values()) {
+      const s = p.son, b = p.body;
+      if (!s || s.life !== 'vivo' || s.hide || s.caught) continue;
+      out.push({ id: p.id, x: b.x, y: b.y, z: b.z, yaw: b.yaw, moving: b.moving, running: b.running, sneaking: b.sneaking, vault: b.vault, held: s.held, light: p.last.light, gun: s.inv.gun });
+    }
+    return out;
+  }
+  noise(x: number, z: number, y: number, radius: number) { if (radius >= 20) this.alert(x, y, z); }
+  hold(id: string, secs: number) {
+    const p = this.players.get(id); if (!p?.son) return;
+    this.cancel(p); p.son.held = secs; Object.assign(p.body, { moving: false, running: false });
+  }
+  damage(id: string, n: number, from?: { x: number; z: number }) { this.hurt(id, n, from); }
+  playing() { return !this.result; }
   emit(type: string, e: Omit<GameEvent, 'type'> = {}) { this.events.push({ type, ...e }); if (this.events.length > 400) this.events.splice(0, 200); }
 
   // ---- nightmares ----
@@ -463,7 +494,7 @@ export class Match {
     const s = p.son!, b = p.body;
     this.cancel(p);
     for (const q of this.players.values()) if (q.son?.action && q.son.action.target === p.id) this.cancel(q);
-    b.vault = null; b.moving = false; b.running = false; s.hide = null; s.caught = false;
+    b.vault = null; b.moving = false; b.running = false; s.hide = null; s.caught = false; s.held = 0;
     s.corpse = { x: b.x, y: b.y, z: b.z };
     if (s.chances > 0 && !this.doors.spikes) { s.life = 'morto'; s.respawn = RESPAWN_TIME; s.chances--; }
     else { s.life = 'fora'; this.kills++; this.dropKeys(p); }
@@ -534,6 +565,7 @@ export class Match {
     a.pause = Math.max(0, a.pause - SIM_DT);
     if (s.hide) { a.focus = null; this.hiding(p, i); return; }
     if (s.caught) { a.focus = null; return; }
+    if (s.held > 0) { a.focus = null; return; }
     this.dreamerGun(p, i);
     if (b.vault) { a.focus = null; return; }
     if (s.action && s.action.kind !== 'revive' && Math.hypot(i.mx, i.mz) > 0.1) this.cancel(p);
@@ -681,6 +713,8 @@ export class Match {
     if (f === 'reload') this.emit('reloadStart', { kind: p.id }); else if (f === 'dry') this.emit('dryFire', { kind: p.id });
     if (f !== 'shot') return;
     this.emit('shot', { x: b.x, y: b.y, z: b.z, kind: p.id });
+    this.twisted?.hear({ x: b.x, y: b.y, z: b.z, radius: SHOT_NOISE, kind: 'shot' });
+    this.onShot?.((x, z, y) => shotDamageAt(this.nav, b, x, z, y));
     for (const q of this.players.values()) {
       if (q === p) continue;
       const dmg = shotDamageAt(this.nav, b, q.body.x, q.body.z, q.body.y);
@@ -695,7 +729,7 @@ export class Match {
   }
   private dreamerTimers(p: MPlayer) {
     const s = p.son!;
-    s.boost = Math.max(0, s.boost - SIM_DT); s.invuln = Math.max(0, s.invuln - SIM_DT);
+    s.boost = Math.max(0, s.boost - SIM_DT); s.invuln = Math.max(0, s.invuln - SIM_DT); s.held = Math.max(0, s.held - SIM_DT);
     if (s.life !== 'morto') return;
     const helpers = [...this.players.values()].filter((q) => q.son?.life === 'vivo' && q.son.action?.kind === 'revive' && q.son.action.target === p.id);
     s.respawn -= SIM_DT * (helpers.length ? REVIVE_MUL : 1);
@@ -735,7 +769,7 @@ export class Match {
     this.cancel(p);
     for (const q of this.players.values()) if (q.son?.action && q.son.action.target === id) this.cancel(q);
     this.dropKeys(p);
-    s.life = 'saiu'; s.corpse = null; s.hide = null; s.caught = false;
+    s.life = 'saiu'; s.corpse = null; s.hide = null; s.caught = false; s.held = 0;
   }
   /** Everything a guest needs for this moment; `events` are the ones since the last snap. */
   snap(events: GameEvent[] = []): Snap {
