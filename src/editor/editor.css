@@ -8,7 +8,9 @@
 .ed-flex { flex: 1; }
 
 /* top bar */
-.ed-top { height: 54px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 12px; background: linear-gradient(#18191c, #111214); border-bottom: 1px solid #2a2b2f; }
+/* in a narrow window the bar scrolls sideways instead of hiding its last groups */
+.ed-top { height: 54px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 12px; background: linear-gradient(#18191c, #111214); border-bottom: 1px solid #2a2b2f; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.ed-top > * { flex-shrink: 0; }
 .ed-title { display: flex; flex-direction: column; gap: 1px; min-width: 230px; }
 .ed-title .cap { font-size: 10px; }
 .ed-name { all: unset; font-size: 15px; letter-spacing: 0.08em; color: #e6dccb; text-shadow: 2px 2px 0 #000; border-bottom: 1px dashed transparent; width: 220px; }
@@ -34,7 +36,7 @@
 .ed-btn.wide { flex: 2; }
 
 /* middle: view + list */
-.ed-mid { flex: 1; display: flex; min-height: 0; }
+.ed-mid { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 .ed-view { flex: 1; position: relative; overflow: hidden; background: #0b0c0d; }
 .ed-view canvas { cursor: crosshair; }
 .ed-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; letter-spacing: 0.3em; color: #6b625a; }
@@ -43,7 +45,8 @@
 .ed-status { bottom: 12px; }
 .ed-toast { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); padding: 9px 18px; background: #1c0f0d; border: 1px solid #9e1c16; color: #f3ece0; font-size: 13px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.6); pointer-events: none; }
 
-.ed-out { width: 300px; flex: none; display: flex; flex-direction: column; background: #131416; border-left: 1px solid #2a2b2f; min-height: 0; }
+/* the outline never spills over the dock: in a short window it clips and its list scrolls */
+.ed-out { width: 300px; flex: none; display: flex; flex-direction: column; background: #131416; border-left: 1px solid #2a2b2f; min-height: 0; overflow: hidden; }
 .ed-out-head { padding: 10px 12px 8px; border-bottom: 1px solid #222326; }
 .ed-checks { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; max-height: 34%; overflow: auto; flex: none; }
 .ed-check { all: unset; display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; font-size: 12.5px; line-height: 1.35; cursor: pointer; }
@@ -66,7 +69,7 @@
 .ed-empty { padding: 10px 14px; font-size: 12.5px; font-style: italic; color: #8d8676; line-height: 1.45; margin: 0; }
 
 /* bottom dock */
-.ed-dock { height: 300px; flex: none; display: flex; background: #121315; border-top: 1px solid #2f3034; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5); }
+.ed-dock { height: min(300px, 45vh); flex: none; display: flex; background: #121315; border-top: 1px solid #2f3034; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5); }
 .ed-dock-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ed-tabs { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid #2a2b2f; background: #0f1012; flex: none; }
 .ed-tab { all: unset; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 6px 7px; min-width: 76px; color: #a39c8c; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; border-bottom: 2px solid transparent; }

@@ -1,6 +1,6 @@
 /** What the editor offers: the 9 tabs, the drawing tools of Paredes/Pisos, and the items of the other tabs. */
 export type TabId = 'paredes' | 'pisos' | 'estrutura' | 'aberturas' | 'mobilia' | 'interativos' | 'luzes' | 'decoracao' | 'jogo';
-export type ToolId = 'select' | 'erase' | 'pick' | 'wall' | 'room' | 'gap' | 'unwall' | 'paintwall' | 'tile' | 'area' | 'bucket' | 'unfloor' | 'place' | 'decal';
+export type ToolId = 'select' | 'erase' | 'pick' | 'wall' | 'room' | 'gap' | 'unwall' | 'paintwall' | 'tile' | 'area' | 'bucket' | 'unfloor' | 'place' | 'decal' | 'close';
 export type Marker = 'spawn' | 'exit' | 'monster';
 export interface Item { ch: string; name: string; tab: TabId; sub: string; hint: string; marker?: Marker }
 export interface Tool { id: ToolId; name: string; icon: string; hint: string }

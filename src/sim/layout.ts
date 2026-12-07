@@ -10,6 +10,7 @@ export interface ZoneDef {
 }
 /** The school's sizes: grande is the whole map, the others close wings of it (`LayoutDef.closed`). */
 export type SchoolSize = 'pequeno' | 'medio' | 'grande';
+export const SIZE_NAME: Record<SchoolSize, string> = { pequeno: 'pequeno', medio: 'médio', grande: 'grande' };
 /** A closed rectangle of cells on one floor (both ends included). */
 export interface Area { level: number; x0: number; z0: number; x1: number; z1: number }
 export interface LayoutDef {
@@ -76,7 +77,7 @@ export function sizeLayout(def: LayoutDef, size: SchoolSize): LayoutDef {
     return out;
   })) as [string[], string[]];
   const closedAt = (level: number, x: number, z: number) => shut[level][idx(Math.floor(x), Math.floor(z))] === 1;
-  const fail = (what: string) => { throw new Error(`layout: ${what} fica fechado no tamanho ${size}`); };
+  const fail = (what: string) => { throw new Error(`layout: ${what} fica fechado no tamanho ${SIZE_NAME[size]}`); };
   if (closedAt(0, def.spawn.x, def.spawn.z)) fail('o início');
   if (closedAt(0, def.exit.x, def.exit.z)) fail('a saída');
   if (def.exit2 && closedAt(0, def.exit2.x, def.exit2.z)) fail('a segunda saída');
