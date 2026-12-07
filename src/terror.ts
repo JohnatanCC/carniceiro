@@ -24,3 +24,10 @@ export function isChase(pes: SnapPlayer, me: { x: number; y: number; z: number }
   if (!pes.running && pes.pes?.attack !== 'investida') return false;
   return Math.hypot(pes.x - me.x, pes.z - me.z) <= CHASE_RANGE;
 }
+
+/** A nightmare the dreamers cannot hear: in its power (teleporting, in a locker, getting out, killing) or in the quiet after it. */
+export function pesHidden(pes: SnapPlayer['pes'] | undefined): boolean {
+  const w = pes?.power;
+  if (!w) return false;
+  return w.mode === 'teleporte' || w.mode === 'armario' || w.mode === 'saindo' || w.mode === 'matando' || w.stealth > 0;
+}

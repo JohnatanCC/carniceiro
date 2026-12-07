@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { teamRows, keysText, exitText, resultText, followSkill } from './matchHud';
+import { teamRows, keysText, exitText, resultText, followSkill, powerHud, hideText } from './matchHud';
 import type { SnapPlayer, Doors, Result } from './sim/match';
 
 const son = (id: string, life: string, extra: Partial<NonNullable<SnapPlayer['son']>> = {}): SnapPlayer => ({
@@ -72,5 +72,29 @@ describe('followSkill', () => {
   });
   it('the check gone: no needle', () => {
     expect(followSkill(followSkill(null, sk, 0.1, false).local, null, 0.016, false).local).toBeNull();
+  });
+});
+
+describe('the power on the HUD', () => {
+  const P = (mode: 'livre' | 'armario' | 'teleporte' | 'saindo', cooldown = 0) => ({ attack: 'pronto' as const, stun: 0, breaking: false, power: { mode, locker: 3, t: 0, cooldown, stealth: 0 } });
+  it('ready: the full bar, the locker view, and the click while aiming', () => {
+    expect(powerHud(P('livre'), false)).toEqual({ bar: 1, hints: ['[BOTÃO DIREITO] armários'] });
+    expect(powerHud(P('livre'), true).hints).toEqual(['[BOTÃO DIREITO] armários', '[CLIQUE] teleportar']);
+  });
+  it('recharging: the bar fills, no hints', () => { expect(powerHud(P('livre', 9), true)).toEqual({ bar: 0.25, hints: [] }); });
+  it('in a locker: another locker or out with Space', () => {
+    expect(powerHud(P('armario'), false).hints).toEqual(['[BOTÃO DIREITO] armários', '[ESPAÇO] sair do armário']);
+    expect(powerHud(P('armario'), true).hints).toContain('[CLIQUE] teleportar');
+  });
+  it('while teleporting or getting out: nothing to do', () => { expect(powerHud(P('teleporte'), true).hints).toEqual([]); expect(powerHud(P('saindo'), true).hints).toEqual([]); });
+  it('no nightmare: an empty bar', () => { expect(powerHud(undefined, false)).toEqual({ bar: 0, hints: [] }); });
+});
+describe('hideText', () => {
+  it('hidden, exposed, or not in a locker', () => {
+    expect(hideText({ hide: { mode: 'dentro', locker: 1, exposed: false } })).toBe('Escondido · [E] sair');
+    expect(hideText({ hide: { mode: 'entrando', locker: 1, exposed: false } })).toBe('Escondido · [E] sair');
+    expect(hideText({ hide: { mode: 'dentro', locker: 1, exposed: true } })).toBe('EXPOSTO · [E] sair');
+    expect(hideText({ hide: { mode: 'saindo', locker: 1, exposed: false } })).toBeNull();
+    expect(hideText({ hide: null })).toBeNull();
   });
 });

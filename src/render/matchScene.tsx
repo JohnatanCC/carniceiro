@@ -21,7 +21,7 @@ import { MatchMarks } from './matchMarks';
 import { pesAnim, spectateTarget, aimLocker, lockerMarks } from './matchLook';
 import { MenuList } from '../menuList';
 import { Nav } from '../sim/nav';
-import { terrorBand, isChase } from '../terror';
+import { terrorBand, isChase, pesHidden } from '../terror';
 import { SonhadorHud, PesadeloHud, ResultScreen, followSkill, type LocalSkill } from '../matchHud';
 
 const FOG = 0x101417;
@@ -40,7 +40,7 @@ function matchGameLike(session: Session): GameLike {
   return { map: session.map!, monster: { x: -99, y: -99, z: -99, state: 'patrol', fog: false, lockerId: -1 }, player: { action: null } } as unknown as GameLike;
 }
 
-function Match({ session, controls, audio, pick, skill }: Props & { pick: React.MutableRefObject<number>; skill: React.MutableRefObject<LocalSkill | null> }) {
+function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: React.MutableRefObject<number>; skill: React.MutableRefObject<LocalSkill | null>; aim: React.MutableRefObject<number> }) {
   const { scene, camera, gl } = useThree();
   const rig = useRef<Rig | null>(null);
 
@@ -93,6 +93,7 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
     const mySide = session.members.find((x) => x.id === session.myId)?.side ?? 'sonhador';
     const pw = r.power, viewing = playing && mySide === 'pesadelo' && input.heal && !!pw && (pw.mode === 'livre' || pw.mode === 'armario');
     if (viewing) { camera.getWorldDirection(_dir); input.aim = aimLocker(camera.position, _dir, session.map!.lockers); }
+    aim.current = viewing ? input.aim : -1;
     if (playing) session.localInput(input);
     const v = session.view(), me = v.me, mine = v.meState, myId = session.myId;
     // a skill check the host started: this screen turns the needle and sends the answer with a next input
@@ -198,7 +199,7 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
     let band: number | null = null;
     if (playing && mine?.son?.life === 'vivo') {
       let near = Infinity, chase = false, any = false;
-      for (const p of v.players) if (p.pes) {
+      for (const p of v.players) if (p.pes && !pesHidden(p.pes)) {
         const o = v.others.get(p.id) ?? p, d = Math.hypot(o.x - me.x, o.z - me.z) + Math.abs(o.y - me.y) * 3;
         const seen = d <= 12 && r.nav.los({ x: me.x, y: me.y + 1.5, z: me.z }, { x: o.x, y: o.y + 1.5, z: o.z });
         any = true; near = Math.min(near, d);
@@ -252,7 +253,7 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
 /** The match on screen: first person on this player's (predicted) body, the others where the host says they are. */
 export function MatchScene({ session, controls, audio, onLeave }: Props & { onLeave: () => void }) {
   const [locked, setLocked] = useState(controls.locked);
-  const pick = useRef(0), skill = useRef<LocalSkill | null>(null);
+  const pick = useRef(0), skill = useRef<LocalSkill | null>(null), aim = useRef(-1);
   useEffect(() => { const id = setInterval(() => setLocked(controls.locked), 150); return () => clearInterval(id); }, [controls]);
   // the tab losing focus with a key down must not leave this player walking for everyone
   useEffect(() => {
@@ -272,10 +273,10 @@ export function MatchScene({ session, controls, audio, onLeave }: Props & { onLe
     <>
       <Canvas camera={{ fov: 72, near: 0.08, far: 70 }} dpr={[1, 1.5]} gl={{ antialias: true, powerPreference: 'high-performance' }}
         onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.15; }}>
-        <Match session={session} controls={controls} audio={audio} pick={pick} skill={skill} />
+        <Match session={session} controls={controls} audio={audio} pick={pick} skill={skill} aim={aim} />
       </Canvas>
       {session.phase === 'resultado' ? <ResultScreen session={session} />
-        : locked ? (me?.side === 'pesadelo' ? <PesadeloHud session={session} /> : <SonhadorHud session={session} skill={skill} />)
+        : locked ? (me?.side === 'pesadelo' ? <PesadeloHud session={session} aim={aim} /> : <SonhadorHud session={session} skill={skill} />)
         : (
         <div className="ps2-screen dim">
           <header className="ps2-title small"><h1>PARTIDA</h1><p>{me?.side === 'pesadelo' ? 'Você é um pesadelo.' : 'Você é um sonhador.'} Os outros continuam andando.</p></header>
