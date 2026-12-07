@@ -20,6 +20,7 @@ import { TwistedView } from './twisted';
 import { ShotgunView } from './shotgun';
 import { ZeladorView, zelAnimAI, type ZeladorLike } from './zelador';
 import { WiresView, WireVeil } from './wires';
+import { musicaNome, musicaEscolhida } from '../zelMusica';
 import { ZMORTE_SECS, ZM_DIST, ZM_ROSTO, ZM_PEITO, zmAnim, zmErgue, zmArames, zmEscuro, zmEventos, zmOlhar } from './zeladorMorte';
 import { terrorBand } from '../terror';
 import { FIM_SIMPLES, MORTE_SECS, foiOCarniceiro, podePular } from './carniceiro/morte';
@@ -36,7 +37,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
     const tex = makeTextures(), world = buildWorld(game.map, tex), dyn = new Dynamic(game, world.light, tex), mv = new MonsterView(tex, game.map), fog = new FogView(game.map, world.light, tex), hands = new HandsView(game, tex.smoke), tw = new TwistedView(game.twisted.list), gun = new ShotgunView();
     const zv = game.kind === 'zelador' ? new ZeladorView() : null, wires = new WiresView(), veil = new WireVeil();
     camera.add(veil.group);
-    mv.group.visible = !zv; if (zv) { scene.add(zv.group); audio.warm(); } scene.add(wires.group);
+    mv.group.visible = !zv; if (zv) { scene.add(zv.group); audio.warm(musicaNome(musicaEscolhida())); } scene.add(wires.group);
     gl.localClippingEnabled = true;
     scene.background = new THREE.Color(FOG); scene.fog = new THREE.FogExp2(FOG, 0.095);
     const spot = new THREE.SpotLight(0xfff0d8, 34, 24, 0.5, 0.85, 1.6); spot.position.set(0.22, -0.18, 0.05); spot.target.position.set(0.02, -0.06, -1);
@@ -177,7 +178,7 @@ function Scene({ game, controls, audio, paused, onEnd }: Props) {
       const live = game.status === 'playing', at: [number, number, number] = [r.zm.x, m.y + 1.9, r.zm.z];
       if (live || zk) { audio.loop('resp', 'zelResp', at, 1); audio.moveLoop('resp', at); } else audio.stopLoop('resp');   // through his kill he is still breathing in the dreamer's face
       if (live && m.wire?.down && m.path.length && m.state !== 'wait') { audio.loop('arr', 'zelArrasto', [m.x, m.y + 0.1, m.z], 0.7); audio.moveLoop('arr', [m.x, m.y + 0.1, m.z]); } else audio.stopLoop('arr', 0.25);
-      audio.terror(live ? terrorBand(d, m.chasing) : null, 'zelTerror');
+      audio.terror(live ? terrorBand(d, m.chasing) : null, musicaNome(musicaEscolhida()));
     } else r.mv.update(killing ? fdt : dt, m, camera, killing);
     r.wires.update(game.wires.wires, game.wires.fences.flatMap((f) => f.cells.map(([cx, cz]) => ({ level: f.level, cx, cz, t: f.t }))));
     r.dyn.update(dt, camera);

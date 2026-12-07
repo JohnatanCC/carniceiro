@@ -17,6 +17,7 @@ import { History, toLayout, validate, type EditMap } from './editor/model';
 import { listMaps, saveMap, playMapId, setPlayMap, type Saved } from './editor/storage';
 import type { Session } from './editor/Editor';
 import { PES_KINDS, PES_NAMES, type PesKind } from './sim/zelador';
+import { VERSOES, NOMES as MUSICA_NOMES, musicaEscolhida, escolherMusica, type Versao } from './zelMusica';
 
 const Editor = lazy(() => import('./editor/Editor'));
 type Screen = 'menu' | 'playing' | 'paused' | 'dead' | 'escaped' | 'editorHome' | 'editor' | 'multi' | 'room';
@@ -72,6 +73,9 @@ export default function App() {
   const playMap = saves.find((s) => s.id === playId) ?? null;
   // which nightmare hunts in NOVO JOGO (kept between visits; ?pesadelo=zelador picks it for one)
   const [pes, setPes] = useState<PesKind>(() => { const v = params.get('pesadelo') ?? (() => { try { return localStorage.getItem('carniceiro.pesadelo'); } catch { return null; } })(); return PES_KINDS.includes(v as PesKind) ? (v as PesKind) : 'carniceiro'; });
+  // which of the Zelador's two musics plays (kept between visits; ?musica=b picks one for a visit)
+  const [musica, setMusica] = useState<Versao>(musicaEscolhida);
+  const cycleMusica = () => { const next = VERSOES[(VERSOES.indexOf(musica) + 1) % VERSOES.length]; setMusica(next); escolherMusica(next); };
   const cyclePes = () => { const next = PES_KINDS[(PES_KINDS.indexOf(pes) + 1) % PES_KINDS.length]; setPes(next); try { localStorage.setItem('carniceiro.pesadelo', next); } catch { /* sem armazenamento: vale só agora */ } };
 
   // multiplayer: the room (and later the match) this browser is in; its clock runs from a worker
@@ -158,6 +162,7 @@ export default function App() {
               <MenuList items={[
                 { label: 'NOVO JOGO', act: newGame },
                 { label: `PESADELO: ${PES_NAMES[pes].toUpperCase()}`, act: cyclePes },
+                ...(pes === 'zelador' ? [{ label: `MÚSICA: ${musica.toUpperCase()} · ${MUSICA_NOMES[musica].toUpperCase()}`, act: cycleMusica }] : []),
                 ...(saves.length ? [{ label: `MAPA: ${playMap ? playMap.name.toUpperCase() : 'ESCOLA'}`, act: cycleMap }] : []),
                 { label: 'MULTIPLAYER', act: () => { setNote(null); setScreen('multi'); } },
                 { label: 'EDITOR DE MAPA', act: () => { setNote(null); setSaves(listMaps()); setScreen('editorHome'); } },

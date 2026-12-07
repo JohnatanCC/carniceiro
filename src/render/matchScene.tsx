@@ -1,3 +1,4 @@
+import { musicaNome, musicaEscolhida } from '../zelMusica';
 import { useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -88,7 +89,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     };
     controls.yaw = session.view().me.yaw; controls.pitch = 0;
     void audio.init(); audio.resume();
-    if (session.roster.some((x) => x.side === 'pesadelo' && x.kind === 'zelador')) audio.warm();
+    if (session.roster.some((x) => x.side === 'pesadelo' && x.kind === 'zelador')) audio.warm(musicaNome(musicaEscolhida()));
     rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, wires, gun, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0, shade, fade: 0, power: null, foes: { tex, tl: [], hl: [], tw: null, hv: null, viewer: { x: 0, y: 0, z: 0 } } };
     Object.assign(window, { __net: session, __controls: controls }); // for checking by hand in the console, like __dbg
     return () => {
@@ -278,7 +279,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
       }
       if (any) band = terrorBand(near, chase);
     }
-    audio.terror(band, band !== null && kindOf(who) === 'zelador' ? 'zelTerror' : undefined);
+    audio.terror(band, band !== null && kindOf(who) === 'zelador' ? musicaNome(musicaEscolhida()) : undefined);
     (window as unknown as Record<string, unknown>).__terror = band;
 
     // the camera: first person while alive; a fallen or escaped dreamer watches another (a click changes who)
