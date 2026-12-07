@@ -5,7 +5,7 @@ import { RADIUS } from './body';
  * O Zelador, the second nightmare: slower than the Carniceiro, he drags a great blade. Holding the power button puts
  * the blade on the floor: he walks slower still, turns heavily, and every floor cell he crosses is left strung with
  * wire (the trail). A dreamer who touches the trail standing up makes a noise and is slowed for a moment.
- * With the blade down, the attack button spends a charge on a burst: red wire runs straight ahead one cell (1 m) every
+ * With the blade down, the attack button spends a charge on a burst: red wire, BURST_W m wide, runs straight ahead one cell (1 m) every
  * BURST_STEP s, up to BURST_RANGE m or the first thing in the way, cutting whoever stands where it comes up, and where
  * it ends a fence of wire rises from floor to ceiling, FENCE_W m wide across its path, for FENCE_LIFE s.
  */
@@ -17,7 +17,7 @@ export const PES_NAMES: Record<PesKind, string> = { carniceiro: 'O Carniceiro', 
 /** his speed as a multiple of a dreamer's run, free and with the blade down; how much of the mouse's turn is left then */
 export const ZEL_SPEED = 1.08, ZEL_DRAG = 0.92, DRAG_SENS = 0.45;
 export const WIRE_LIFE = 45, WIRE_MAX = 60, WIRE_SLOW = 0.5, WIRE_SLOW_TIME = 0.6, WIRE_GAP = 1, WIRE_NOISE = 28;
-export const BURST_RANGE = 14, BURST_STEP = 0.2, BURST_CHARGES = 2, BURST_GAP = 4, BURST_RECHARGE = 8, FENCE_W = 5, FENCE_LIFE = 8;
+export const BURST_RANGE = 20, BURST_STEP = 0.12, BURST_W = 4, BURST_CHARGES = 2, BURST_GAP = 4, BURST_RECHARGE = 8, FENCE_W = 5, FENCE_LIFE = 8;
 /** seconds a burst's wire stays red (and outside the trail's limit) before it is trail like any other */
 export const RED_TIME = 8;
 
@@ -26,7 +26,7 @@ export interface WireState { down: boolean; charges: number; gap: number; rechar
 export const newWireState = (): WireState => ({ down: false, charges: BURST_CHARGES, gap: 0, recharge: 0 });
 
 export interface Wire { level: number; cx: number; cz: number; t: number; /** from a burst */ red: boolean }
-export interface Burst { owner: string; level: number; x: number; z: number; dx: number; dz: number; /** metres run */ n: number; t: number; /** the last cell strung */ cx: number; cz: number }
+export interface Burst { owner: string; level: number; x: number; z: number; dx: number; dz: number; /** metres run */ n: number; t: number; /** the last cell strung on its line */ cx: number; cz: number; /** every cell it has strung (each comes up once) */ done: Set<number> }
 export interface Fence { level: number; cells: [number, number][]; t: number }
 
 /** The wire on the floors of a match: the trail, the bursts on their way and the fences standing. */
@@ -60,13 +60,13 @@ export class Wires {
   }
   /** A burst from (x, z) along (dx, dz), a unit vector. */
   start(owner: string, level: number, x: number, z: number, dx: number, dz: number) {
-    this.bursts.push({ owner, level, x, z, dx, dz, n: 0, t: 0, cx: Math.floor(x), cz: Math.floor(z) });
+    this.bursts.push({ owner, level, x, z, dx, dz, n: 0, t: 0, cx: Math.floor(x), cz: Math.floor(z), done: new Set([idx(Math.floor(x), Math.floor(z))]) });
   }
   /**
    * `dt` later: wire grows old and goes, bursts run on (`erupt` is called for each new cell they string), and each
    * burst that ends leaves its fence, which never closes on a body (`bodies`: everyone standing in the school).
    */
-  update(dt: number, erupt: (level: number, cx: number, cz: number, owner: string) => void, bodies: { x: number; y: number; z: number }[]) {
+  update(dt: number, erupt: (level: number, cx: number, cz: number, owner: string, /** the cell on the burst's line (the ones beside it come up with it) */ centre: boolean) => void, bodies: { x: number; y: number; z: number }[]) {
     for (const w of this.wires) w.t += dt;
     this.wires = this.wires.filter((w) => w.t < WIRE_LIFE);
     let faded = false;
@@ -89,7 +89,15 @@ export class Wires {
         const k = b.n + 1, cx = Math.floor(b.x + b.dx * k), cz = Math.floor(b.z + b.dz * k);
         if (cx !== b.cx || cz !== b.cz) {
           if (!this.lay(b.level, cx, cz, true)) { b.n = Infinity; break; }
-          b.cx = cx; b.cz = cz; erupt(b.level, cx, cz, b.owner);
+          b.cx = cx; b.cz = cz;
+          if (!b.done.has(idx(cx, cz))) { b.done.add(idx(cx, cz)); erupt(b.level, cx, cz, b.owner, true); }
+          // the strip is BURST_W wide: the line's cell and those beside it (one more to one side: the width is even),
+          // each side as far as the floor is open, so it never comes up behind a wall
+          for (const side of [-1, 1]) for (let j = 1; j <= (side < 0 ? Math.ceil((BURST_W - 1) / 2) : Math.floor((BURST_W - 1) / 2)); j++) {
+            const sx = Math.floor(b.x + b.dx * k - b.dz * side * j), sz = Math.floor(b.z + b.dz * k + b.dx * side * j);
+            if ((sx !== cx || sz !== cz) && !this.lay(b.level, sx, sz, true)) break;
+            if (!b.done.has(idx(sx, sz))) { b.done.add(idx(sx, sz)); erupt(b.level, sx, sz, b.owner, false); }
+          }
         }
         b.n = k;
       }

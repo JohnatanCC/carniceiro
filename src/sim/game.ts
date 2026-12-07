@@ -86,12 +86,12 @@ export class Game implements Arena {
     if (this.status === 'playing') this.updateGun(dt, input);
     if (this.status === 'playing') this.twisted.update(dt);
     if (this.status === 'playing') this.monster.update(dt);
-    if (this.status === 'playing' && this.kind === 'zelador') this.wires.update(dt, (level, cx, cz) => this.wireErupts(level, cx, cz), [this.player, this.monster]);
+    if (this.status === 'playing' && this.kind === 'zelador') this.wires.update(dt, (level, cx, cz, _owner, centre) => this.wireErupts(level, cx, cz, centre), [this.player, this.monster]);
   }
   /** Red wire comes up in a cell: the player standing there is cut (a bar) and slowed. */
-  private wireErupts(level: number, cx: number, cz: number) {
+  private wireErupts(level: number, cx: number, cz: number, centre: boolean) {
     const p = this.player;
-    this.emit('wireUp', { x: cx + 0.5, y: level * H, z: cz + 0.5 });
+    if (centre) this.emit('wireUp', { x: cx + 0.5, y: level * H, z: cz + 0.5 });   // one sound per metre, not per cell
     if (levelOf(p.y) !== level || Math.abs(p.y - level * H) > 1 || Math.floor(p.x) !== cx || Math.floor(p.z) !== cz) return;
     const hp = p.hp; this.damagePlayer(1, this.monster);
     if (this.status === 'playing' && p.hp < hp) this.slow = WIRE_SLOW_TIME;

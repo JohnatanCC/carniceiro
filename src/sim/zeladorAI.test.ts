@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Game, noInput } from './game';
 import { levelOf } from './map';
 import { ESCOLA_VELHA } from './escolaVelha';
-import { BURST_CHARGES, BURST_GAP, WIRE_SLOW_TIME } from './zelador';
+import { BURST_CHARGES, BURST_GAP, BURST_STEP, WIRE_SLOW_TIME } from './zelador';
 import { SP_RUN } from './body';
 
 const mk = (seed = 1) => new Game(seed, { skillChecks: false, hands: false, twisted: false, layout: ESCOLA_VELHA, pesadelo: 'zelador' });
@@ -55,7 +55,7 @@ describe('O Zelador no modo offline', () => {
     let fired = -1, t = 0;
     tick(g, 3, {}, () => { t += 0.05; if (fired < 0 && g.events.some((e) => e.type === 'wireBurst')) fired = t; });
     expect(fired).toBeGreaterThan(0); expect(g.monster.wire!.charges).toBe(BURST_CHARGES - 1); expect(g.monster.wire!.gap).toBeGreaterThan(0);
-    tick(g, d * 0.2 + 0.5);
+    tick(g, d * BURST_STEP + 0.5);
     expect(types(g).has('wireUp')).toBe(true); expect(g.player.hp).toBeLessThan(4);
     expect(g.wires.wires.some((w) => w.red)).toBe(true);
   });

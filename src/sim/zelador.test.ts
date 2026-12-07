@@ -2,10 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { canStand, SP_RUN } from './body';
 import { noInput, type Input } from './game';
 import { Match, SIM_DT, modsOf, applyWorld } from './match';
-import { buildMap, idx, B_NONE, B_WIRE } from './map';
+import { buildMap, idx, B_NONE, B_WIRE, FLOOR } from './map';
 import { lane } from './testLane';
 import { PES_SPEED, SON_HP, HOLD_LUNGE } from './mrules';
-import { ZEL_SPEED, ZEL_DRAG, WIRE_LIFE, WIRE_MAX, WIRE_SLOW, WIRE_SLOW_TIME, WIRE_GAP, BURST_STEP, BURST_CHARGES, BURST_GAP, BURST_RECHARGE, FENCE_W, FENCE_LIFE, RED_TIME, Wires, wireBetween, wireList, fenceList } from './zelador';
+import { ZEL_SPEED, ZEL_DRAG, WIRE_LIFE, WIRE_MAX, WIRE_SLOW, WIRE_SLOW_TIME, WIRE_GAP, BURST_STEP, BURST_RANGE, BURST_W, BURST_CHARGES, BURST_GAP, BURST_RECHARGE, FENCE_W, FENCE_LIFE, RED_TIME, Wires, wireBetween, wireList, fenceList } from './zelador';
 
 const duo = () => new Match(7, [{ id: 's', side: 'sonhador' }, { id: 'z', side: 'pesadelo', kind: 'zelador' }]);
 /** runs `secs` with each player holding the given input (presses only on the first step) */
@@ -119,7 +119,7 @@ describe('O Zelador: a rajada', () => {
   });
   it('no fim do trajeto nasce a parede: até 5 quadrados atravessados, bloqueia a passagem e some em 8 s', () => {
     const { mt, cx } = setup();
-    run(mt, SIM_DT, { z: FIRE }); run(mt, 14 * BURST_STEP + 0.1, { z: DOWN });
+    run(mt, SIM_DT, { z: FIRE }); run(mt, BURST_RANGE * BURST_STEP + 0.1, { z: DOWN });
     expect(mt.wires.bursts.length).toBe(0); expect(mt.wires.fences.length).toBe(1);
     const f = mt.wires.fences[0], body = { x: 0, y: 0, z: 0, yaw: 0, vault: null, moving: false, running: false, sneaking: false };
     expect(f.cells.length).toBeGreaterThanOrEqual(1); expect(f.cells.length).toBeLessThanOrEqual(FENCE_W);
@@ -183,6 +183,27 @@ describe('O Zelador: a rajada', () => {
     fresh.lay(0, open[0][0], open[0][1]);            // the first cell, strung again: now the newest
     fresh.lay(0, open[WIRE_MAX][0], open[WIRE_MAX][1]); // one over the limit
     expect(fresh.at(0, open[0][0], open[0][1])).toBeDefined(); expect(fresh.at(0, open[1][0], open[1][1])).toBeUndefined();
+  });
+  it('a rajada vai a 20 m, a 0,12 s por metro, e tem 4 m de largura', () => { expect(BURST_RANGE).toBe(20); expect(BURST_STEP).toBeCloseTo(0.12); expect(BURST_W).toBe(4); });
+  it('o arame brota em toda a largura: 2 m para cada lado da linha, sem atravessar parede', () => {
+    const map = buildMap(7), at = lane(map), w = new Wires(map), cx = Math.floor(at.x), cz = Math.floor(at.z) - 1, up: string[] = [];
+    const open = (x: number) => map.cells[0][idx(x, cz)] === FLOOR && map.block[0][idx(x, cz)] === B_NONE && !map.ramp[idx(x, cz)];
+    w.start('z', 0, at.x, at.z, 0, -1); w.update(BURST_STEP + 0.001, (_l, x, z) => up.push(`${x},${z}`), []);
+    // the line runs down the middle of column cx: the strip covers cx-2..cx+1, each side as far as the floor is open
+    const want = [cx]; for (const x of [cx - 1, cx - 2]) { if (!open(x)) break; want.push(x); } if (open(cx + 1)) want.push(cx + 1);
+    expect(up.sort()).toEqual(want.map((x) => `${x},${cz}`).sort());
+    for (const x of want) expect(w.at(0, x, cz)?.red).toBe(true);
+    expect(w.at(0, cx - 3, cz)).toBeUndefined(); expect(w.at(0, cx + 2, cz)).toBeUndefined();
+    // each cell comes up once, however long the burst runs
+    w.update(BURST_STEP * 3, (_l, x, z) => up.push(`${x},${z}`), []);
+    expect(new Set(up).size).toBe(up.length);
+  });
+  it('quem está ao lado da linha, dentro da largura, também é cortado', () => {
+    const { mt, s, at, cz } = setup(), side = [-1, 1].find((d) => canStand(mt.map, s.body, at.x + d, cz - 2 + 0.5));
+    if (side === undefined) return;   // this lane is one cell wide: nothing beside it to stand on
+    Object.assign(s.body, { x: at.x + side, z: cz - 2 + 0.5 });
+    run(mt, SIM_DT, { z: FIRE }); run(mt, BURST_STEP * 2 + 0.05, { z: DOWN });
+    expect(s.son!.hp).toBe(SON_HP - 1);
   });
   it('soltar o botão direito ainda segurando o clique da rajada não emenda num golpe', () => {
     const { mt, z } = setup();
