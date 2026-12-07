@@ -5,19 +5,19 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { makeTextures } from './render/textures';
 import { TwistedView } from './render/twisted';
 import { ShotgunView } from './render/shotgun';
-import type { Twisted, TState } from './sim/twisted';
+import type { Twisted, TState, TKind } from './sim/twisted';
 
 /** Showcase page (?vitrine=retorcido): one Retorcido, an orbit camera, a button per state, and the shotgun. */
 const STATES: [TState, string][] = [['asleep', 'Dormindo'], ['waking', 'Acordando'], ['chase', 'Perseguindo'], ['recoil', 'Levou tiro'], ['dodge', 'Desviando'],
-  ['windup', 'Preparando o bote'], ['lunge', 'Bote'], ['ceifar', 'Ceifada (repete)'], ['recover', 'Recuperando'], ['down', 'Nocauteado'], ['home', 'Voltando']];
+  ['windup', 'Preparando o bote'], ['lunge', 'Bote'], ['ceifar', 'Ceifada (repete)'], ['recover', 'Recuperando'], ['down', 'Nocauteado'], ['home', 'Voltando'], ['flee', 'Fugindo (Lâmina)'], ['rest', 'Descansando (Lâmina)']];
 /** walking speed per state (m/s), as in the game; dodging strafes round the centre facing it */
-const SPEED: Partial<Record<TState, number>> = { chase: 3.6, dodge: 2.4, home: 1.6, recoil: 2.6 };
+const SPEED: Partial<Record<TState, number>> = { chase: 3.6, dodge: 2.4, home: 1.6, recoil: 2.6, flee: 5 };
 
 
-function Showcase({ state, light, walk }: { state: TState; light: boolean; walk: boolean }) {
+function Showcase({ state, light, walk, kind }: { state: TState; light: boolean; walk: boolean; kind: TKind }) {
   const { scene, camera, gl } = useThree();
   const tex = useMemo(() => makeTextures(), []);
-  const e = useMemo<Twisted>(() => ({ id: 0, x: 0, y: 0, z: 0, yaw: 0.6, hp: 40, state: 'asleep', t: 0, home: { x: 0, y: 0, z: 0 }, homeYaw: 0, path: [], repath: 0, lost: 0, dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0, target: null }), []);
+  const e = useMemo<Twisted>(() => ({ id: 0, kind, x: 0, y: 0, z: 0, yaw: 0.6, hp: 40, state: 'asleep', t: 0, home: { x: 0, y: 0, z: 0 }, homeYaw: 0, path: [], repath: 0, lost: 0, dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0, target: null }), [kind]);
   const tv = useMemo(() => new TwistedView([e]), [e]);
   const gun = useMemo(() => new ShotgunView(), []);
   const spot = useRef<THREE.SpotLight>(null!);
@@ -57,15 +57,17 @@ export default function VitrineRetorcido() {
   const [state, setState] = useState<TState>('chase');
   const [light, setLight] = useState(true);
   const [walk, setWalk] = useState(true);
+  const [kind, setKind] = useState<TKind>('retorcido');
   const btn = (on: boolean): React.CSSProperties => ({ display: 'block', width: '100%', margin: '2px 0', padding: '4px 8px', textAlign: 'left', cursor: 'pointer', background: on ? '#6b2a22' : '#1c1d20', color: '#ddd', border: '1px solid #333', fontSize: 12 });
   return (
     <div className="app">
       <Canvas camera={{ fov: 72, near: 0.08, far: 70 }} dpr={[1, 1.5]} gl={{ antialias: true }}
         onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.15; }}>
-        <Showcase state={state} light={light} walk={walk} />
+        <Showcase state={state} light={light} walk={walk} kind={kind} />
       </Canvas>
       <div style={{ position: 'absolute', left: 10, top: 10, width: 180, fontFamily: 'system-ui, sans-serif', color: '#ccc', fontSize: 12, background: 'rgba(0,0,0,0.6)', padding: 8 }}>
         <b>Vitrine do Retorcido</b>
+        <button style={{ ...btn(kind === 'lamina'), marginTop: 6 }} onClick={() => setKind(kind === 'lamina' ? 'retorcido' : 'lamina')}>Lâmina Mortal</button>
         <div style={{ marginTop: 6, color: '#999' }}>Estado</div>
         {STATES.map(([s, label]) => <button key={s} style={btn(state === s)} onClick={() => setState(s)}>{label}</button>)}
         <button style={{ ...btn(walk), marginTop: 8 }} onClick={() => setWalk(!walk)}>Andar (esteira)</button>

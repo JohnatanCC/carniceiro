@@ -21,11 +21,21 @@ export const WINDUP = 0.4, LUNGE_LEN = 4, LUNGE_FROM = 2.8, HIT_R = 1, RECOVER_H
 export const SLASH_FROM = 1.8, SLASH_R = 1.6, SLASH_AIM = 0.15, SLASH_WIND = 0.35, SLASH_TIME = 0.6, SLASH_COS = 0.5, RECOVER_SLASH_HIT = 1.5, RECOVER_SLASH_MISS = 0.9;
 /** seconds without seeing the player before a chaser gives up and goes back to his spot */
 export const GIVE_UP = 7;
+/**
+ * A Lâmina Mortal: a Retorcido with blades where the hands should be. Twice the life, and every hit of hers takes 2 bars.
+ * Hurt down to FLEE_AT or less she runs from the dreamers at SP_FLEE; once none has seen her within FLEE_FAR m for
+ * FLEE_REST s she lies down where she is and mends REGEN life a second until whole, then gets up. Come close and she rises early.
+ */
+export const LAMINA_HP = 80, LAMINA_DMG = 2, FLEE_AT = 40, SP_FLEE = 5, FLEE_FAR = 9, FLEE_REST = 3, REGEN = 6;
+export type TKind = 'retorcido' | 'lamina';
+/** the order is the wire format: new kinds go at the end */
+export const TKINDS: TKind[] = ['retorcido', 'lamina'];
+export const maxHp = (kind: TKind) => (kind === 'lamina' ? LAMINA_HP : TWISTED_HP);
 const BODY = 0.3;
 
-export type TState = 'asleep' | 'waking' | 'chase' | 'recoil' | 'dodge' | 'windup' | 'lunge' | 'recover' | 'down' | 'rising' | 'home' | 'ceifar';
+export type TState = 'asleep' | 'waking' | 'chase' | 'recoil' | 'dodge' | 'windup' | 'lunge' | 'recover' | 'down' | 'rising' | 'home' | 'ceifar' | 'flee' | 'rest';
 export interface Twisted {
-  id: number; x: number; y: number; z: number; yaw: number; hp: number; state: TState; t: number;
+  id: number; kind: TKind; x: number; y: number; z: number; yaw: number; hp: number; state: TState; t: number;
   home: P3; homeYaw: number; path: P3[]; repath: number; lost: number;
   /** dodge: how long, which way round, seconds until the next side switch */
   dodgeFor: number; side: number; flip: number;
@@ -36,9 +46,9 @@ export interface Twisted {
   target: string | null;
 }
 
-/** 4 of the rooms on each floor, picked by the seed; a free cell well away from the doors and the start. */
-export function twistedSpots(map: GameMap, R: Rng): { x: number; y: number; z: number; yaw: number }[] {
-  const out: { x: number; y: number; z: number; yaw: number }[] = [];
+/** 4 of the rooms on each floor, picked by the seed; a free cell well away from the doors and the start. The last one of each floor (when it has more than one) is a Lâmina Mortal. */
+export function twistedSpots(map: GameMap, R: Rng): { x: number; y: number; z: number; yaw: number; kind: TKind }[] {
+  const out: { x: number; y: number; z: number; yaw: number; kind: TKind }[] = [];
   for (const level of [0, 1]) {
     const rooms = R.shuffle(map.zones.filter((z) => z.kind === 'room' && z.level === level));
     let n = 0;
@@ -53,9 +63,10 @@ export function twistedSpots(map: GameMap, R: Rng): { x: number; y: number; z: n
       });
       if (!cells.length) continue;
       const c = R.pick(cells);
-      out.push({ x: (c % W) + 0.5, y: level * H, z: Math.floor(c / W) + 0.5, yaw: R.range(0, Math.PI * 2) });
+      out.push({ x: (c % W) + 0.5, y: level * H, z: Math.floor(c / W) + 0.5, yaw: R.range(0, Math.PI * 2), kind: 'retorcido' });
       n++;
     }
+    if (n > 1) out[out.length - 1].kind = 'lamina';
   }
   return out;
 }
@@ -64,7 +75,7 @@ export class TwistedPack {
   list: Twisted[];
   constructor(private g: Arena, private R: Rng) {
     this.list = twistedSpots(g.map, R).map((s, id) => ({
-      id, x: s.x, y: s.y, z: s.z, yaw: s.yaw, hp: TWISTED_HP, state: 'asleep', t: 0,
+      id, kind: s.kind, x: s.x, y: s.y, z: s.z, yaw: s.yaw, hp: maxHp(s.kind), state: 'asleep', t: 0,
       home: { x: s.x, y: s.y, z: s.z }, homeYaw: s.yaw, path: [], repath: 0, lost: 0,
       dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0, target: null,
     }));
@@ -107,6 +118,7 @@ export class TwistedPack {
     e.hp -= dmg; e.path = [];
     if (e.hp <= 0) { e.hp = 0; this.set(e, 'down'); g.emit('twistedDown', { id: e.id, x: e.x, y: e.y, z: e.z }); return; }
     g.emit('twistedHurt', { id: e.id, x: e.x, y: e.y, z: e.z });
+    if (e.kind === 'lamina' && e.hp <= FLEE_AT) { this.flee(e); return; }
     this.set(e, 'recoil');
   }
   private wake(e: Twisted) { this.set(e, 'waking'); this.g.emit('twistedWake', { id: e.id, x: e.x, y: e.y, z: e.z }); }
@@ -127,7 +139,7 @@ export class TwistedPack {
       switch (e.state) {
         case 'waking': this.face(e, dt); if (e.t >= WAKE_TIME) this.startChase(e); break;
         case 'rising': if (e.t >= RISE_TIME) { if (this.sees(e)) this.startChase(e); else this.goHome(e); } break;
-        case 'down': if (e.t >= KO_TIME) { e.hp = TWISTED_HP; this.set(e, 'rising'); g.emit('twistedRise', { id: e.id, x: e.x, y: e.y, z: e.z }); } break;
+        case 'down': if (e.t >= KO_TIME) { e.hp = maxHp(e.kind); this.set(e, 'rising'); g.emit('twistedRise', { id: e.id, x: e.x, y: e.y, z: e.z }); } break;
         case 'chase': {
           if (this.sees(e)) e.lost = 0; else e.lost += dt;
           if (e.lost > GIVE_UP) { this.goHome(e); break; }
@@ -177,7 +189,7 @@ export class TwistedPack {
         case 'lunge': {
           const mv = Math.min(e.left, SP_LUNGE * dt);
           const ok = this.step(e, e.lx, e.lz, mv, false); e.left -= mv;
-          if (p && this.sameLevel(e) && this.dist(e) < HIT_R) { g.damage(p.id, 1, e); g.emit('twistedHit', { id: e.id, x: e.x, y: e.y, z: e.z }); this.set(e, 'recover'); e.left = RECOVER_HIT; break; }
+          if (p && this.sameLevel(e) && this.dist(e) < HIT_R) { g.damage(p.id, this.dmg(e), e); g.emit('twistedHit', { id: e.id, x: e.x, y: e.y, z: e.z }); this.set(e, 'recover'); e.left = RECOVER_HIT; break; }
           if (!ok || e.left <= 0) { this.set(e, 'recover'); e.left = RECOVER_MISS; }
           break;
         }
@@ -186,7 +198,7 @@ export class TwistedPack {
           if (e.left < 0 && e.t >= SLASH_WIND) {
             const ahead = p ? (Math.sin(e.yaw) * (p.x - e.x) + Math.cos(e.yaw) * (p.z - e.z)) / (d || 1) : -1;
             const hit = !!p && this.reach(e) && d < SLASH_R && ahead > SLASH_COS;
-            if (hit) { g.damage(p!.id, 1, e); g.emit('twistedHit', { id: e.id, x: e.x, y: e.y, z: e.z }); }
+            if (hit) { g.damage(p!.id, this.dmg(e), e); g.emit('twistedHit', { id: e.id, x: e.x, y: e.y, z: e.z }); }
             e.left = hit ? RECOVER_SLASH_HIT : RECOVER_SLASH_MISS;
           }
           if (e.t >= SLASH_TIME) { const rest = Math.max(e.left, RECOVER_SLASH_MISS); this.set(e, 'recover'); e.left = rest; }
@@ -194,12 +206,46 @@ export class TwistedPack {
         case 'recover':
           if (e.t >= e.left) this.startChase(e);
           break;
+        case 'flee': {
+          // far: no dreamer on her floor sees her within FLEE_FAR
+          let seen = false;
+          for (const t of g.targets()) if (this.distTo(e, t) < FLEE_FAR && this.seesT(e, t)) seen = true;
+          e.lost = seen ? 0 : e.lost + dt;
+          if (e.lost >= FLEE_REST) { e.path = []; this.set(e, 'rest'); g.emit('twistedRest', { id: e.id, x: e.x, y: e.y, z: e.z }); break; }
+          if (!e.path.length && seen && e.t > 0.3) {
+            // the end of the run and still in sight: another way out, or (cornered) she turns and fights
+            this.fleePath(e);
+            if (!e.path.length) { this.startChase(e); break; }
+          }
+          this.moveAlong(e, dt, SP_FLEE);
+          break;
+        }
+        case 'rest':
+          for (const t of g.targets()) if (this.same(e, t) && this.distTo(e, t) < (t.sneaking ? WAKE_SNEAK : WAKE_R) && g.nav.los(e, t)) { this.wake(e); e.target = t.id; break; }
+          if (e.state !== 'rest') break;
+          e.hp = Math.min(maxHp(e.kind), e.hp + REGEN * dt);
+          if (e.hp >= maxHp(e.kind)) { this.set(e, 'waking'); g.emit('twistedRise', { id: e.id, x: e.x, y: e.y, z: e.z }); }
+          break;
       }
     }
   }
 
   /** The blade can get at the target: in sight, on his own floor (not up a flight of stairs) and with nothing low between them (a desk, a window sill, a downed barricade), as for the lunge. */
   private reach(e: Twisted) { const p = this.tgt(e); return !!p && this.sees(e) && Math.abs(p.y - e.y) < 0.6 && this.g.nav.walkLine(e, p); }
+  private dmg(e: Twisted) { return e.kind === 'lamina' ? LAMINA_DMG : 1; }
+  /** She turns tail (already running: she only finds her way again, the shot having stopped her short). */
+  private flee(e: Twisted) {
+    if (e.state !== 'flee') { this.set(e, 'flee'); e.lost = 0; this.g.emit('twistedFlee', { id: e.id, x: e.x, y: e.y, z: e.z }); }
+    this.fleePath(e);
+  }
+  /** A way to the free spot of her floor farthest from the one she runs from (no path left: nowhere worth running to). */
+  private fleePath(e: Twisted) {
+    const g = this.g, level = Math.round(e.y / H), from = this.tgt(e) ?? e, here = Math.hypot(from.x - e.x, from.z - e.z);
+    const spots = g.map.zones.filter((z) => z.level === level && z.free.length).map((z) => { const c = z.free[z.free.length >> 1]; return { x: (c % W) + 0.5, y: level * H, z: Math.floor(c / W) + 0.5 }; })
+      .map((s) => ({ s, d: Math.hypot(s.x - from.x, s.z - from.z) })).filter((o) => o.d > here + 3).sort((a, b) => b.d - a.d);
+    e.path = [];
+    for (const o of spots.slice(0, 4)) { const path = g.nav.findPath(e, o.s, this.avoid(e)); if (path?.length) { e.path = path; return; } }
+  }
   private slash(e: Twisted) { this.set(e, 'ceifar'); e.left = -1; e.path = []; this.g.emit('twistedSlash', { id: e.id, x: e.x, y: e.y, z: e.z }); }
   private startChase(e: Twisted) { e.lost = 0; e.repath = 0; e.path = []; this.set(e, 'chase'); }
   private goHome(e: Twisted) {

@@ -83,6 +83,8 @@ O Retorcido também é um modelo do Blockbench: `src/assets/modelos/retorcido.bb
 
 `npm run modelo:retorcido` gera o modelo inicial de novo e também se recusa a sobrescrever sem `--force`.
 
+**Lâmina Mortal.** É uma variação do Retorcido com uma lâmina no lugar de cada mão: `src/assets/modelos/lamina-mortal.bbmodel` (`npm run modelo:lamina` gera o inicial). Segue as mesmas regras e os mesmos grupos; não tem `dedo_*`, as lâminas ficam dentro de `mao_esq` / `mao_dir` e os grupos `garra_esq` / `garra_dir` (opcionais) marcam as pontas. Na vitrine do Retorcido, o botão "Lâmina Mortal" troca o modelo, e há os estados "Fugindo" e "Descansando". No jogo há uma por andar: tem o dobro da vida (80), cada golpe tira 2 barras, e com metade da vida ou menos ela foge do jogador; depois de 3 s sem ser vista de perto, deita e recupera 6 de vida por segundo até encher (chegar perto a levanta antes).
+
 ## O que ainda é provisório
 
 - Texturas e móveis são feitos por código. O Carniceiro e o Retorcido já são modelos do Blockbench (gerados por script como ponto de partida, para ajustar à mão); A Mão ainda é feita por código.

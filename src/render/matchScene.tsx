@@ -193,6 +193,8 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         case 'twistedSlash': audio.play('ceifada', pos(e, 1.4), 0.9, rnd(0.97, 1.03)); break;   // its ring is timed to the cut: keep the rate near 1
         case 'twistedHurt': audio.play('retDor', pos(e, 1.4), 1.0, rnd(0.9, 1.1)); break;
         case 'twistedDown': audio.play('retCai', pos(e, 0.5), 1.0, rnd(0.92, 1.05)); break;
+        case 'twistedFlee': audio.play('retBote', pos(e, 1.2), 0.85, rnd(1.25, 1.4)); break;   // the Lâmina Mortal turns tail: the lunge's rasp, shrill
+        case 'twistedRest': audio.play('retCai', pos(e, 0.4), 0.5, rnd(1.1, 1.2)); break;      // and lies down to mend, far off
         case 'tstep': audio.play('retPasso', pos(e, 0.1), 0.45, rnd(0.9, 1.15)); break;
         case 'teleportOut': audio.play('growl', mineE(e) ? null : pos(e, 1.8), 1.0); break;
         case 'lockerShake': audio.play('locker_shake', pos(e), 0.9); break;

@@ -20,7 +20,7 @@ import {
 import { RADIUS, SP_RUN, VAULT_FAST, startVault } from './body';
 import { SEARCH_TIME } from './game';
 import { Hands } from './hands';
-import { TwistedPack, TWISTED_HP, type Twisted, type TState } from './twisted';
+import { TwistedPack, TKINDS, maxHp, type Twisted, type TState } from './twisted';
 import type { Hand, HandState } from './hands';
 import type { Arena, Target } from './arena';
 /** a skill check the client never answered is a fail this long after it started (warning + one turn + slack) */
@@ -104,7 +104,7 @@ export interface WorldState {
   dropped: Dropped[]; doors: Doors; alerts: Alert[];
   /** the scratch marks packed flat, x, y, z, yaw, t each (rounded): they are most of a snap; read them with scratchList */
   scratches: number[];
-  /** the Retorcidos packed flat, x, y, z, yaw, state, t each; read them with twistedList */
+  /** the Retorcidos packed flat, x, y, z, yaw, state, t, kind each; read them with twistedList */
   twisted: number[];
   /** the hands packed flat, x, z, level, wall (1) or floor (0), nx, nz, state, t each; read them with handList */
   hands: number[];
@@ -119,14 +119,14 @@ export function scratchList(w: Pick<WorldState, 'scratches'>): Scratch[] {
   return out;
 }
 /** the order is the wire format: new states go at the end */
-export const TSTATES: TState[] = ['asleep', 'waking', 'chase', 'recoil', 'dodge', 'windup', 'lunge', 'recover', 'down', 'rising', 'home', 'ceifar'];
+export const TSTATES: TState[] = ['asleep', 'waking', 'chase', 'recoil', 'dodge', 'windup', 'lunge', 'recover', 'down', 'rising', 'home', 'ceifar', 'flee', 'rest'];
 const HSTATES: HandState[] = ['hidden', 'emerging', 'grab', 'retract', 'gone'];
 /** The Retorcidos of a world state, as the view draws them. */
 export function twistedList(w: Pick<WorldState, 'twisted'>): Twisted[] {
   const s = w.twisted ?? [], out: Twisted[] = [];
-  for (let i = 0; i + 5 < s.length; i += 6) {
-    const [x, y, z, yaw, st, t] = s.slice(i, i + 6), state = TSTATES[st] ?? 'asleep';
-    out.push({ id: i / 6, x, y, z, yaw, hp: state === 'down' ? 0 : TWISTED_HP, state, t, home: { x, y, z }, homeYaw: yaw, path: [], repath: 0, lost: 0, dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0, target: null });
+  for (let i = 0; i + 6 < s.length; i += 7) {
+    const [x, y, z, yaw, st, t, kd] = s.slice(i, i + 7), state = TSTATES[st] ?? 'asleep', kind = TKINDS[kd] ?? 'retorcido';
+    out.push({ id: i / 7, kind, x, y, z, yaw, hp: state === 'down' ? 0 : maxHp(kind), state, t, home: { x, y, z }, homeYaw: yaw, path: [], repath: 0, lost: 0, dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0, target: null });
   }
   return out;
 }
@@ -829,7 +829,7 @@ export class Match implements Arena {
       lockers: m.lockers.map((l) => (l.locked ? '1' : l.lockUsed ? '2' : '0')).join(''),
       dropped: this.dropped.map((d) => ({ ...d })), doors: { ...this.doors },
       alerts: this.alerts.map((a) => ({ ...a })), scratches: this.scratches.flatMap((c) => [r2(c.x), r1(c.y), r2(c.z), r2(c.yaw), r1(c.t)]),
-      twisted: (this.twisted?.list ?? []).flatMap((e) => [r2(e.x), r1(e.y), r2(e.z), r2(e.yaw), TSTATES.indexOf(e.state), r2(e.t)]),
+      twisted: (this.twisted?.list ?? []).flatMap((e) => [r2(e.x), r1(e.y), r2(e.z), r2(e.yaw), TSTATES.indexOf(e.state), r2(e.t), TKINDS.indexOf(e.kind)]),
       hands: (this.hands?.list ?? []).flatMap((h) => [r2(h.spot.x), r2(h.spot.z), h.spot.level, h.spot.mount === 'wall' ? 1 : 0, h.spot.nx, h.spot.nz, HSTATES.indexOf(h.state), r2(h.t)]),
       result: this.result,
     };

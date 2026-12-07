@@ -1,7 +1,8 @@
 /**
  * The bone contract between the Retorcido's Blockbench model and the game: the game finds bones by these names and
  * turns them every frame. The model may have more bones and cubes; fingers (`dedo_esq_1`…) are found by prefix and
- * are optional. `lamina` carries the scythe blade and `lamina_ponta` marks its tip.
+ * are optional. `lamina` carries the scythe blade and `lamina_ponta` marks its tip. The Lâmina Mortal's model
+ * (lamina-mortal.bbmodel) follows the same contract: it has no fingers, and `garra_esq` / `garra_dir` (optional) mark the tips of the blades it has for hands.
  */
 export const LADOS = ['esq', 'dir'] as const;
 export type Lado = (typeof LADOS)[number];

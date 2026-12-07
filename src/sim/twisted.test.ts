@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Game, noInput, Input } from './game';
 import { H, idx, surface } from './map';
-import { TWISTED_HP, KO_TIME, type Twisted } from './twisted';
-import { TSTATES } from './match';
+import { TWISTED_HP, LAMINA_HP, FLEE_REST, REGEN, KO_TIME, type Twisted } from './twisted';
+import { TSTATES, twistedList } from './match';
 
 let SEED = 1, WHO = 0;
 const mk = () => { const g = new Game(SEED, { skillChecks: false, hands: false }); g.monster.update = () => {}; g.monster.hear = () => {}; return g; };
@@ -30,7 +30,7 @@ describe('Retorcido: onde dorme', () => {
       const z = g.map.zones[rooms[k]]; expect(z.kind).toBe('room');
       for (const d of z.doors) expect(Math.hypot(d.cx + 0.5 - e.x, d.cz + 0.5 - e.z)).toBeGreaterThanOrEqual(2);
       expect(Math.hypot(e.x - g.map.spawn.x, e.z - g.map.spawn.z) >= 8 || e.y > 1).toBe(true);
-      expect(e.state).toBe('asleep'); expect(e.hp).toBe(TWISTED_HP);
+      expect(e.state).toBe('asleep'); expect(e.hp).toBe(e.kind === 'lamina' ? LAMINA_HP : TWISTED_HP);
     }
   });
   it('salas sorteadas mudam com a semente', () => {
@@ -173,5 +173,77 @@ describe('Retorcido: ceifada', () => {
   it('na rede o estado novo entra no fim da lista (os índices antigos não mudam)', () => {
     expect(TSTATES.slice(0, 11)).toEqual(['asleep', 'waking', 'chase', 'recoil', 'dodge', 'windup', 'lunge', 'recover', 'down', 'rising', 'home']);
     expect(TSTATES[11]).toBe('ceifar');
+  });
+});
+
+describe('Lâmina Mortal', () => {
+  const lam = (g: Game, level = -1) => g.twisted.list.find((e) => e.kind === 'lamina' && (level < 0 || Math.round(e.y / H) === level))!;
+  const away = (g: Game) => { g.player.x = g.map.spawn.x; g.player.z = g.map.spawn.z; g.player.y = 0; };
+  it('entre os 8, uma por andar; o dobro da vida do Retorcido', () => {
+    const l = mk().twisted.list;
+    expect(l.length).toBe(8);
+    for (const lv of [0, 1]) expect(l.filter((e) => e.kind === 'lamina' && Math.round(e.y / H) === lv).length).toBe(1);
+    for (const e of l) expect(e.hp).toBe(e.kind === 'lamina' ? LAMINA_HP : TWISTED_HP);
+    expect(LAMINA_HP).toBe(TWISTED_HP * 2);
+  });
+  it('o bote tira 2 barras', () => {
+    const g = mk(), e = lam(g); near(g, e, 5); e.state = 'chase';
+    step(g, 4, {});
+    expect(g.player.hp).toBe(2);
+  });
+  it('a ceifada tira 2 barras', () => {
+    const g = mk(), e = lam(g); near(g, e, 1.2); e.state = 'chase'; e.yaw = Math.atan2(g.player.x - e.x, g.player.z - e.z);
+    step(g, 0.6, {});
+    expect(g.events.some((v) => v.type === 'twistedSlash')).toBe(true); expect(g.player.hp).toBe(2);
+  });
+  it('acima da metade da vida, luta como o Retorcido: recua e desvia', () => {
+    const g = mk(), e = lam(g); near(g, e, 3); e.state = 'chase';
+    g.twisted.hurt(e, 24); expect(e.state).toBe('recoil');
+  });
+  it('com metade da vida ou menos, sai correndo para longe do jogador', () => {
+    const g = mk(), e = lam(g); near(g, e, 3); e.state = 'chase';
+    g.twisted.hurt(e, 24); g.twisted.hurt(e, 24);
+    expect(e.hp).toBe(LAMINA_HP - 48); expect(e.state).toBe('flee'); expect(g.events.some((v) => v.type === 'twistedFlee')).toBe(true);
+    const d0 = dist(g, e); step(g, 2, {});
+    expect(e.state).toBe('flee'); expect(dist(g, e)).toBeGreaterThan(d0 + 4);
+    expect(g.player.hp).toBe(4);
+  });
+  it('fugindo, outro tiro não a faz parar', () => {
+    const g = mk(), e = lam(g); near(g, e, 3); e.state = 'chase';
+    g.twisted.hurt(e, 48); step(g, 0.5, {}); g.twisted.hurt(e, 8);
+    expect(e.state).toBe('flee'); const d0 = dist(g, e); step(g, 1, {}); expect(dist(g, e)).toBeGreaterThan(d0 + 1.5);
+  });
+  it('depois de um tempo longe do jogador, deita no chão e regenera até a vida cheia; então se levanta', () => {
+    const g = mk(), e = lam(g, 1); near(g, e, 3); e.state = 'chase';
+    g.twisted.hurt(e, 50); away(g);
+    step(g, FLEE_REST - 0.5, {}); expect(e.state).toBe('flee');
+    step(g, 1, {}); expect(e.state).toBe('rest'); expect(g.events.some((v) => v.type === 'twistedRest')).toBe(true);
+    const h0 = e.hp, x = e.x, z = e.z; step(g, 2, {});
+    expect(e.hp).toBeGreaterThan(h0 + 5); expect(e.hp).toBeLessThan(LAMINA_HP); expect(e.x).toBe(x); expect(e.z).toBe(z);
+    step(g, (LAMINA_HP - 30) / REGEN, {});
+    expect(e.hp).toBe(LAMINA_HP); expect(e.state).not.toBe('rest'); expect(e.state).not.toBe('flee');
+  });
+  it('descansando, levanta se o jogador chega perto', () => {
+    const g = mk(), e = lam(g); e.state = 'rest'; e.hp = 50; near(g, e, 2.5);
+    step(g, 0.1, {}); expect(e.state).toBe('waking');
+    step(g, 1.2, {}); expect(['chase', 'windup', 'lunge', 'ceifar']).toContain(e.state);
+  });
+  it('levou tiro descansando, ainda fraca: foge de novo', () => {
+    const g = mk(), e = lam(g); e.state = 'rest'; e.hp = 38; near(g, e, 6);
+    g.twisted.hurt(e, 8); expect(e.state).toBe('flee');
+  });
+  it('sem vida, cai como o Retorcido e levanta 2 min depois com a vida cheia', () => {
+    const g = mk(), e = lam(g); near(g, e, 3); e.state = 'chase';
+    g.twisted.hurt(e, 50); expect(e.state).toBe('flee'); g.twisted.hurt(e, 30); expect(e.state).toBe('down');
+    away(g); step(g, KO_TIME + 1); expect(e.state).not.toBe('down'); expect(e.hp).toBe(LAMINA_HP);
+  });
+  it('o Retorcido comum nunca foge', () => {
+    const g = mk(), e = g.twisted.list.find((o) => o.kind === 'retorcido')!; near(g, e, 3); e.state = 'chase';
+    g.twisted.hurt(e, 30); expect(e.state).toBe('recoil');
+  });
+  it('na rede: os estados novos vão no fim da lista e o tipo viaja junto', () => {
+    expect(TSTATES.slice(-2)).toEqual(['flee', 'rest']); expect(TSTATES.indexOf('ceifar')).toBe(11);
+    const l = twistedList({ twisted: [1, 0, 2, 0.5, TSTATES.indexOf('rest'), 0.2, 1, 3, 0, 4, 0, 0, 0, 0] });
+    expect(l.map((e) => e.kind)).toEqual(['lamina', 'retorcido']); expect(l[0].state).toBe('rest');
   });
 });

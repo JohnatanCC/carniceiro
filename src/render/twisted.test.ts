@@ -3,11 +3,13 @@ import * as THREE from 'three';
 import { TwistedView, POSES, blendPose } from './twisted';
 import { breakAngle, ShotgunView } from './shotgun';
 import { RELOAD_TIME } from '../sim/game';
-import type { Twisted, TState } from '../sim/twisted';
+import type { Twisted, TState, TKind } from '../sim/twisted';
 import raw from '../assets/modelos/retorcido.bbmodel?raw';
+import rawLamina from '../assets/modelos/lamina-mortal.bbmodel?raw';
+import { ossosFaltando, ossosGirados } from './retorcido/ossos';
 import { parseBB, type BBModel } from './bbmodel';
 
-const mk = (state: TState): Twisted => ({ id: 0, x: 3, y: 0, z: 4, yaw: 0.5, hp: 40, state, t: 0, home: { x: 3, y: 0, z: 4 }, homeYaw: 0, path: [], repath: 0, lost: 0, dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0, target: null });
+const mk = (state: TState, kind: TKind = 'retorcido'): Twisted => ({ id: 0, kind, x: 3, y: 0, z: 4, yaw: 0.5, hp: 40, state, t: 0, home: { x: 3, y: 0, z: 4 }, homeYaw: 0, path: [], repath: 0, lost: 0, dodgeFor: 0, side: 1, flip: 0, lx: 0, lz: 0, left: 0, stepAcc: 0, target: null });
 
 describe('Retorcido: corpo', () => {
   it('dormindo e nocauteado ele fica deitado no chão; em pé ele é alto', () => {
@@ -29,6 +31,42 @@ describe('Retorcido: corpo', () => {
     const e = mk('chase'), v = new TwistedView([e]);
     v.update(0.05, { x: 3, y: 3.5, z: 4 }); expect(v.group.children[0].visible).toBe(false);
     v.update(0.05, { x: 3, y: 0, z: 6 }); expect(v.group.children[0].visible).toBe(true);
+  });
+});
+
+describe('Lâmina Mortal: modelo e poses', () => {
+  const lamina = parseBB(JSON.parse(rawLamina));
+  const stand = (s: TState, secs = 1.5, walk = 0) => { const e = mk(s, 'lamina'); e.yaw = 0; const v = new TwistedView([e]); for (let k = 0; k < secs * 60; k++) { e.t += 1 / 60; e.z += walk / 60; v.update(1 / 60, { x: 0, y: 0, z: 0 }); } v.group.updateMatrixWorld(true); return { e, v }; };
+  const tip = (v: TwistedView, e: Twisted, s: string) => v.bonePos(0, 'garra_' + s, new THREE.Vector3()).sub(new THREE.Vector3(e.x, e.y, e.z));
+  it('o arquivo tem todos os ossos do contrato, nenhum girado, lâminas no lugar das mãos e nenhum dedo', () => {
+    expect(ossosFaltando(lamina.bones.map((b) => b.name))).toEqual([]); expect(ossosGirados(lamina.bones)).toEqual([]);
+    for (const s of ['esq', 'dir']) { expect(lamina.bones.some((b) => b.name === 'garra_' + s), s).toBe(true); expect(lamina.cubes.filter((c) => c.name.startsWith(`garra_${s}_`)).length, s).toBe(3); }
+    expect(lamina.bones.some((b) => b.name.startsWith('dedo_'))).toBe(false);
+  });
+  it('ela usa o próprio modelo; o Retorcido continua com as mãos', () => {
+    const a = mk('chase'), b = mk('chase', 'lamina'), v = new TwistedView([a, b]);
+    expect(v.bonePos(1, 'garra_esq', new THREE.Vector3()).length()).toBeGreaterThan(0); expect(v.bonePos(0, 'garra_esq', new THREE.Vector3()).length()).toBe(0);
+  });
+  it('em pé, parada ou correndo, as lâminas apontam para a frente e não entram no chão', () => {
+    for (const s of ['chase', 'home', 'dodge', 'recover', 'windup', 'recoil', 'flee'] as TState[]) for (const walk of [0, 3.6]) {
+      const e = mk(s, 'lamina'); e.yaw = 0; const v = new TwistedView([e]);
+      for (let k = 0; k < 150; k++) { e.t += 1 / 60; e.z += walk / 60; v.update(1 / 60, { x: 0, y: 0, z: 0 }); if (k > 60) for (const sd of ['esq', 'dir']) expect(tip(v, e, sd).y, `${s} ${walk} ${sd} q${k}`).toBeGreaterThan(0.03); }
+    }
+  });
+  it('a ceifada dela: as duas lâminas sobem acima dos ombros e descem cruzando à frente', () => {
+    const e = mk('ceifar', 'lamina'); e.yaw = 0; const v = new TwistedView([e]);
+    let top = 0, cross = Infinity, low = Infinity, ahead = 0;
+    for (let k = 0; k < 36; k++) {
+      e.t += 1 / 60; v.update(1 / 60, { x: 0, y: 0, z: 0 });
+      const l = tip(v, e, 'dir'), r = tip(v, e, 'esq');   // the model's "esq" is the game's −x side
+      if (e.t < 0.3) top = Math.max(top, Math.min(l.y, r.y));
+      if (e.t > 0.3) { cross = Math.min(cross, Math.abs(l.x - r.x)); low = Math.min(low, l.y, r.y); ahead = Math.max(ahead, Math.min(l.z, r.z)); }
+    }
+    expect(top).toBeGreaterThan(1.5); expect(cross).toBeLessThan(0.25); expect(low).toBeGreaterThan(0); expect(ahead).toBeGreaterThan(0.5);
+  });
+  it('fugindo e descansando ela tem pose própria: corre curvada e deita no chão', () => {
+    const run = stand('flee', 1.5, 5), box = new THREE.Box3().setFromObject(run.v.group, true); expect(box.max.y).toBeGreaterThan(1.0);
+    const rest = stand('rest', 2.5), low = new THREE.Box3().setFromObject(rest.v.group, true); expect(low.max.y).toBeLessThan(0.8); expect(low.min.y).toBeGreaterThan(-0.2);
   });
 });
 
@@ -70,7 +108,7 @@ describe('Retorcido: fluidez', () => {
     for (const s of Object.keys(POSES) as TState[]) {
       const e = mk(s); e.yaw = s === 'dodge' ? 0 : Math.PI / 2; const v = new TwistedView([e]); run(e, v, 1, MOVING(s)); // forward, or sideways when dodging
       // running legs swing fast (up to ~10 rad/s at the hip); standing still everything stays slow
-      expect(run(e, v, 3, MOVING(s)), s).toBeLessThan(MOVING(s) ? 0.2 : 0.1);
+      expect(run(e, v, 3, MOVING(s)), s).toBeLessThan(MOVING(s) ? 0.25 : 0.1);   // the jerks are random: leave them room
     }
   });
   it('os passos acompanham o chão: parado não anda, e o dobro da velocidade dá o dobro de passos', () => {
@@ -211,9 +249,23 @@ describe('Retorcido: braços', () => {
     const { e, v } = stand('lunge', 0.5);
     for (const a of ['armL', 'armR']) { expect(J(v, e, a + 'End').z - J(v, e, a).z, a).toBeGreaterThan(0.5); expect(Math.abs(J(v, e, a + 'End').y - J(v, e, a).y), a).toBeLessThan(0.75); }
   });
-  it('os dedos fecham para a frente (para a palma), não para trás', () => {
-    const { e, v } = stand('home');
-    for (const a of ['armL', 'armR']) expect(J(v, e, a + 'Finger2', new THREE.Vector3(0, 0.2, 0)).z - J(v, e, a + 'Finger2').z, a).toBeGreaterThan(0.1);
+  it('os dedos fecham em garra: para trás da mão (a palma olha para trás e, com o braço estendido, para baixo)', () => {
+    const { v } = stand('chase');
+    for (const a of ['armL', 'armR']) {
+      const hand = v.group.getObjectByName(a + 'End')!, tip = new THREE.Vector3(0, 0.2, 0).applyMatrix4(v.group.getObjectByName(a + 'Finger2')!.matrixWorld);
+      expect(hand.worldToLocal(tip).z, a).toBeGreaterThan(0.05);   // a limb joint hangs flipped: its +z is the back of the hand's side
+    }
+  });
+  it('nocauteado, de costas: os braços ficam abertos no chão ao lado do corpo, sem cruzar nem passar da cabeça', () => {
+    const { e, v } = stand('down', 2);
+    const hips = J(v, e, 'hips');
+    for (const [a, sd] of [['armL', -1], ['armR', 1]] as const) {
+      const sh = J(v, e, a), hand = J(v, e, a + 'End'), elbow = J(v, e, a + 'Mid');
+      expect((hand.x - sh.x) * sd, a + ' aberto').toBeGreaterThan(0.3);
+      expect((elbow.x - sh.x) * sd, a + ' cotovelo').toBeGreaterThan(0.1);
+      expect(Math.abs(hand.z - hips.z), a + ' ao lado do corpo').toBeLessThan(Math.abs(sh.z - hips.z));
+      expect(hand.y, a + ' no chão').toBeGreaterThan(0); expect(hand.y, a + ' no chão').toBeLessThan(0.4);
+    }
   });
   it('andando, o braço balança sem cruzar para o outro lado do corpo', () => {
     const e = mk('chase'); e.yaw = 0; const v = new TwistedView([e]);

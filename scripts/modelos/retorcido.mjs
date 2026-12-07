@@ -3,11 +3,15 @@
 // standing straight in a neutral rest pose, with one embedded texture. Once the model has been adjusted by hand in
 // Blockbench THE FILE IS THE TRUTH: this script refuses to write over it without --force.
 //   node scripts/modelos/retorcido.mjs [--force]
+// With --lamina it writes lamina-mortal.bbmodel instead: the Lâmina Mortal, the same body in a darker, bloodier skin
+// with a long blade in place of each hand (no fingers; `garra_esq` / `garra_dir` mark the blades' tips).
+//   node scripts/modelos/retorcido.mjs --lamina [--force]
 import fs from 'fs'; import zlib from 'zlib'; import crypto from 'crypto';
 
-const OUT = new URL('../../src/assets/modelos/retorcido.bbmodel', import.meta.url);
+const LAMINA = process.argv.includes('--lamina'), NAME = LAMINA ? 'lamina-mortal' : 'retorcido';
+const OUT = new URL(`../../src/assets/modelos/${NAME}.bbmodel`, import.meta.url);
 if (fs.existsSync(OUT) && !process.argv.includes('--force')) {
-  console.error('src/assets/modelos/retorcido.bbmodel já existe; use --force para gerar por cima (apaga os ajustes feitos no Blockbench).');
+  console.error(`src/assets/modelos/${NAME}.bbmodel já existe; use --force para gerar por cima (apaga os ajustes feitos no Blockbench).`);
   process.exit(1);
 }
 
@@ -24,7 +28,7 @@ const tile = (name, fn) => {
 };
 const walks = (n, len, down) => { const set = new Set(); for (let k = 0; k < n; k++) { let x = rnd() * T, y = rnd() * T * (down ? 0.4 : 1); for (let s = 0; s < len; s++) { set.add((x | 0) + ',' + (y | 0)); x += down ? (rnd() - 0.5) * 0.8 : rnd() - 0.5 + 0.4; y += down ? 1 : (rnd() - 0.5) * 1.6; } } return set; };
 const blot = (cx, cy, r) => (x, y) => Math.hypot(x - cx, y - cy) + Math.sin(x * 1.7 + y) * 1.5 < r;
-const SKIN = [134, 124, 116], DARK = [84, 76, 74], VEIN = [92, 84, 108], BLOOD = [104, 14, 14], FLESH = [150, 44, 40], STEEL = [150, 154, 160], RUST = [104, 62, 40], STRAP = [30, 26, 24];
+const SKIN = LAMINA ? [98, 96, 104] : [134, 124, 116], DARK = LAMINA ? [56, 52, 58] : [84, 76, 74], VEIN = LAMINA ? [112, 40, 48] : [92, 84, 108], BLOOD = [104, 14, 14], FLESH = [150, 44, 40], STEEL = [150, 154, 160], RUST = [104, 62, 40], STRAP = LAMINA ? [58, 14, 14] : [30, 26, 24];
 
 tile('skin', () => grain(rnd() < 0.05 ? DARK : SKIN, 14));
 { const w = walks(7, 26); tile('skinVein', (x, y) => grain(w.has(x + ',' + y) ? VEIN : SKIN, 14)); }
@@ -131,8 +135,23 @@ for (const [s, m] of [['esq', 1], ['dir', -1]]) {
   box(ante, `cotovelo_${s}`, [ax, ey - 0.5, 0.15], 1.25, 1.0, 1.3, 'bone');
   box(ante, `antebraco_${s}`, [ax, hy, 0], 1.2, 8.5, 1.1, s === 'dir' ? 'skinBlood' : 'skinVein');
   const mao = sub(ante, `mao_${s}`, [ax, hy, 0]);
+  if (LAMINA) {
+    // no hand: the wrist ends in torn flesh and a blade grows out of it, thin in x, tilted forward of the forearm,
+    // its honed edge to the front and a thick rusted back behind
+    const TILT = 20, at = [ax, hy, 0], rot = [TILT, 0, 0];
+    box(mao, `toco_mao_${s}`, [ax, hy - 1.0, 0], 1.45, 1.3, 1.3, 'flesh', { down: 'blood' });
+    [[3.4, 1.9, 0, 'steelRust'], [3.0, 1.5, -0.2, 'steel'], [2.6, 0.95, -0.47, 'steelBlood']].reduce((top, [h, d, cz, t], k) => {
+      box(mao, `garra_${s}_${k + 1}`, [ax, top - h, cz], 0.3, h + 0.15, d, t, { north: 'edge' }, rot, at);
+      if (k < 2) box(mao, `garra_dorso_${s}_${k + 1}`, [ax, top - h, cz + d / 2 - 0.2], 0.58, h + 0.15, 0.42, 'back', {}, rot, at);
+      box(mao, `garra_fio_${s}_${k + 1}`, [ax, top - h, cz - d / 2 - 0.1], 0.14, h + 0.15, 0.26, 'edge', {}, rot, at);
+      return top - h;
+    }, hy - 0.5);
+    const a = TILT * Math.PI / 180, ty = -9.5, tz = -0.6;
+    sub(mao, `garra_${s}`, [ax, hy + ty * Math.cos(a) - tz * Math.sin(a), ty * Math.sin(a) + tz * Math.cos(a)]);
+  } else {
   box(mao, `palma_${s}`, [ax, hy - 1.3, 0], 1.5, 1.4, 0.7, 'skinDark');
   [-0.56, -0.19, 0.19, 0.56].forEach((fx, k) => { const d = sub(mao, `dedo_${s}_${k + 1}`, [ax + fx, hy - 1.3, 0]); box(d, `dedo_${s}_${k + 1}`, [ax + fx, hy - 4.4, 0], 0.32, 3.1, 0.34, 'skin', { down: 'nail' }); });
+  }
 
   const lx = m * 1.6;
   const perna = sub(quadril, `perna_${s}`, [lx, HIP, 0]);
@@ -148,10 +167,10 @@ const count = (n) => 1 + n.children.reduce((a, c) => a + (typeof c === 'string' 
 const tex = (name, i, data) => ({ path: '', name, folder: '', namespace: '', id: String(i), width: TW, height: TW, uv_width: TW, uv_height: TW, particle: false, layers_enabled: false, sync_to_project: '', render_mode: 'default', render_sides: 'auto', frame_time: 1, frame_order_type: 'loop', frame_order: '', frame_interpolate: false, visible: true, internal: true, saved: false, uuid: id(), source: 'data:image/png;base64,' + png(data).toString('base64') });
 const model = {
   meta: { format_version: '4.10', model_format: 'free', box_uv: false },
-  name: 'retorcido', model_identifier: '', visible_box: [1, 1, 0], variable_placeholders: '', variable_placeholder_buttons: [], timeline_setups: [], unhandled_root_fields: {},
+  name: NAME, model_identifier: '', visible_box: [1, 1, 0], variable_placeholders: '', variable_placeholder_buttons: [], timeline_setups: [], unhandled_root_fields: {},
   resolution: { width: TW, height: TW }, elements, outliner: [quadril],
-  textures: [tex('retorcido.png', 0, px)],
+  textures: [tex(`${NAME}.png`, 0, px)],
 };
 fs.mkdirSync(new URL('./', OUT), { recursive: true });
 fs.writeFileSync(OUT, JSON.stringify(model));
-console.log(`retorcido.bbmodel: ${elements.length} cubos, ${count(quadril)} ossos, ${nTiles} ladrilhos`);
+console.log(`${NAME}.bbmodel: ${elements.length} cubos, ${count(quadril)} ossos, ${nTiles} ladrilhos`);
