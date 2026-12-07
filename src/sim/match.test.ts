@@ -40,6 +40,28 @@ describe('Match', () => {
     expect(z0 - b.z).toBeCloseTo(1.45, 2);
     expect(mt.players.get('h')!.ack).toBe(31);
   });
+  it('steps made up while the queue was empty use up the late inputs that arrive for them', () => {
+    const mt = trio(), b = put(mt, 'h', lane(mt.map)), z0 = b.z;
+    mt.push('h', 1, [fwd()]); mt.step();
+    mt.step(); mt.step(); // starved: repeats forward twice (seq 2 and 3 made up)
+    const z3 = b.z;
+    expect(z0 - z3).toBeCloseTo(3 * 2.9 / 60, 4);
+    mt.push('h', 4, [fwd(), fwd(), noInput()]); mt.step();
+    expect(mt.players.get('h')!.ack).toBe(4);
+    expect(b.z).toBe(z3); // seq 2 and 3 were already played (made up); seq 4 stands still
+  });
+  it('nothing is owed before a player sends anything, and at most half a second is', () => {
+    const mt = trio(), b = put(mt, 'h', lane(mt.map)), z0 = b.z;
+    for (let k = 0; k < 120; k++) mt.step(); // still loading
+    mt.push('h', 1, [fwd()]); mt.step();
+    expect(z0 - b.z).toBeCloseTo(2.9 / 60, 4);
+    for (let k = 0; k < 120; k++) mt.step(); // a long stall: 2 s made up, only 0.5 s owed
+    const z1 = b.z;
+    mt.push('h', 92, Array.from({ length: 91 }, () => noInput()));
+    mt.step();
+    expect(mt.players.get('h')!.queue.length).toBe(91 - 31);
+    expect(b.z).toBe(z1);
+  });
   it('remove takes the player out of the snap', () => {
     const mt = trio();
     mt.remove('g1');

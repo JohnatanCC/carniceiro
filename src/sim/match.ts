@@ -8,6 +8,8 @@ import type { Side } from './side';
  * by the inputs that player sent. This first match is movement only: no AI, no interactions beyond vaulting.
  */
 export const SIM_DT = 1 / 60;
+/** the most made-up steps a player can owe (half a second); a longer stall is played out when the inputs come */
+export const MAX_OWED = 30;
 
 export interface MPlayer {
   id: string; side: Side; body: Body;
@@ -15,6 +17,8 @@ export interface MPlayer {
   ack: number;
   /** inputs waiting, the last of them numbered `qseq` */
   queue: Input[]; qseq: number;
+  /** steps made up while the queue was empty: that many late inputs are skipped when they arrive */
+  owed: number;
   last: Input;
 }
 export interface SnapPlayer { id: string; side: Side; x: number; y: number; z: number; yaw: number; moving: boolean; running: boolean; sneaking: boolean; vault: Vault | null; ack: number }
@@ -61,7 +65,7 @@ export class Match {
         const s = at[k] ?? at[0] ?? near;
         const body: Body = { x: s.x, y: s.y, z: s.z, yaw: this.map.spawn.yaw, vault: null, moving: false, running: false, sneaking: false };
         const none: Input = { mx: 0, mz: 0, yaw: body.yaw, run: false, sneak: false, interact: false, interactPressed: false, heal: false, skillPressed: false, light: false, firePressed: false, reloadPressed: false };
-        this.players.set(x.id, { id: x.id, side, body, ack: 0, queue: [], qseq: 0, last: none });
+        this.players.set(x.id, { id: x.id, side, body, ack: 0, queue: [], qseq: 0, owed: 0, last: none });
       });
     };
     place('sonhador', this.map.spawn);
@@ -74,12 +78,17 @@ export class Match {
     const first = seq - inputs.length + 1;
     for (let k = 0; k < inputs.length; k++) if (first + k > p.qseq) { p.queue.push(inputs[k]); p.qseq = first + k; }
   }
-  /** One SIM_DT: each player takes one queued input, or repeats the last one held (presses do not repeat). */
+  /**
+   * One SIM_DT: each player takes one queued input, or, with none queued, repeats the last one held (presses do
+   * not repeat) and owes it: the late input for that step is skipped, so a player never gets more steps than time.
+   */
   step(): void {
     for (const p of this.players.values()) {
+      while (p.owed > 0 && p.queue.length) { p.queue.shift(); p.owed--; }
       const next = p.queue.shift();
+      if (!next && p.qseq > 0) p.owed = Math.min(p.owed + 1, MAX_OWED);
       const i = next ?? held(p.last);
-      if (next) p.ack = p.qseq - p.queue.length;
+      p.ack = p.qseq - p.queue.length;
       p.last = i;
       stepPlayer(this.map, p.body, i);
     }
