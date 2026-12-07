@@ -186,13 +186,14 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         case 'handEmerge': audio.play('hand_scratch', pos(e, 0.6), 0.9, rnd(0.6, 0.75)); break;
         case 'handGrab': if (mineE(e)) { audio.play('hand_grab', null, 1.2, rnd(0.9, 1.05)); r.cam.shake(0.7); } else audio.play('hand_grab', pos(e, 0.6), 1.0); break;
         case 'handRetract': audio.play('hand_scratch', pos(e, 0.6), 0.8, 1.6); break;
-        case 'twistedWake': audio.play('scream2', pos(e, 0.8), 0.9, rnd(0.6, 0.7)); break;
-        case 'twistedRise': audio.play('growl', pos(e, 0.8), 0.9, 1.3); break;
-        case 'twistedLunge': audio.play('roar2', pos(e, 1.2), 0.9, rnd(1.35, 1.5)); break;
-        case 'twistedSlash': audio.play('ceifada', pos(e, 1.4), 0.9, rnd(0.92, 1.08)); break;
-        case 'twistedHurt': audio.play('roar1', pos(e, 1.2), 1.0, rnd(1.4, 1.6)); break;
-        case 'twistedDown': audio.play('scream3', pos(e, 0.5), 1.0, rnd(0.6, 0.7)); break;
-        case 'tstep': audio.play('mstep', pos(e, 0.2), 0.3, rnd(1.3, 1.5)); break;
+        // the Retorcido has no mouth: bone and blade (sfx.ts), nothing shared with the Carniceiro
+        case 'twistedWake': audio.play('retAcorda', pos(e, 0.6), 1.0, rnd(0.92, 1.06)); break;
+        case 'twistedRise': audio.play('retLevanta', pos(e, 0.6), 0.9, rnd(0.92, 1.06)); break;
+        case 'twistedLunge': audio.play('retBote', pos(e, 1.4), 0.9, rnd(0.95, 1.08)); break;
+        case 'twistedSlash': audio.play('ceifada', pos(e, 1.4), 0.9, rnd(0.97, 1.03)); break;   // its ring is timed to the cut: keep the rate near 1
+        case 'twistedHurt': audio.play('retDor', pos(e, 1.4), 1.0, rnd(0.9, 1.1)); break;
+        case 'twistedDown': audio.play('retCai', pos(e, 0.5), 1.0, rnd(0.92, 1.05)); break;
+        case 'tstep': audio.play('retPasso', pos(e, 0.1), 0.45, rnd(0.9, 1.15)); break;
         case 'teleportOut': audio.play('growl', mineE(e) ? null : pos(e, 1.8), 1.0); break;
         case 'lockerShake': audio.play('locker_shake', pos(e), 0.9); break;
         case 'lockStruggle': audio.play('lock_struggle', pos(e), 1.0); break;

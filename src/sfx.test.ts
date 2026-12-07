@@ -46,6 +46,18 @@ describe('sons sintetizados', () => {
     expect(rms(d, 0, Math.floor(SR * 0.12))).toBeLessThan(best * 0.2);
     expect(rms(d, Math.floor(SR * 0.45), Math.floor(SR * 0.6))).toBeGreaterThan(0.03);
   });
+  it('o Retorcido tem voz própria, de osso e de lâmina: sons secos e metálicos, bem mais claros que a gosma do Carniceiro', () => {
+    const g = brilho(gosma(SR, seeded(1)));
+    for (const n of ['retAcorda', 'retLevanta', 'retBote', 'retDor', 'retCai', 'retPasso']) {
+      expect(SFX[n], n).toBeTypeOf('function'); expect(TAKES[n], n).toBeGreaterThanOrEqual(1);
+      expect(brilho(SFX[n](SR, seeded(2))), n).toBeGreaterThan(g * 4);
+    }
+    expect(TAKES.retPasso).toBeGreaterThanOrEqual(3); expect(SFX.retPasso(SR, seeded(1)).length).toBeLessThan(SR * 0.3);
+  });
+  it('o Retorcido ferido soa como lâmina atingida: um estalo no começo e o metal soando depois', () => {
+    const d = SFX.retDor(SR, seeded(1)); let at = 0; for (let i = 1; i < d.length; i++) if (Math.abs(d[i]) > Math.abs(d[at])) at = i;
+    expect(at / SR).toBeLessThan(0.05); expect(rms(d, Math.floor(SR * 0.25), Math.floor(SR * 0.4))).toBeGreaterThan(0.03);
+  });
   it('o golpe é um ataque seco: o pico vem nos primeiros 40 ms', () => {
     const d = golpe(SR, seeded(1)); let at = 0; for (let i = 1; i < d.length; i++) if (Math.abs(d[i]) > Math.abs(d[at])) at = i;
     expect(at / SR).toBeLessThan(0.04);
