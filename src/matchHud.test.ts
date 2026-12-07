@@ -5,7 +5,7 @@ import type { SnapPlayer, Doors, Result } from './sim/match';
 const son = (id: string, life: string, extra: Partial<NonNullable<SnapPlayer['son']>> = {}): SnapPlayer => ({
   id, side: 'sonhador', x: 0, y: 0, z: 0, yaw: 0, moving: false, running: false, sneaking: false, vault: null, ack: 0,
   speedMul: 1, frozen: false, forward: false, prompt: null,
-  son: { hp: 4, chances: 3, life, respawn: 0, keys: 0, medkit: 0, loaded: 2, reserve: 10, reloading: 0, action: null, skill: null, aura: false, corpse: null, ...extra } as SnapPlayer['son'],
+  son: { hp: 4, chances: 3, life, respawn: 0, keys: 0, medkit: 0, loaded: 2, reserve: 10, reloading: 0, action: null, skill: null, aura: false, corpse: null, hide: null, caught: false, ...extra } as SnapPlayer['son'],
 });
 const members = [
   { id: 'a', name: 'Ana', side: 'sonhador' as const, ready: true },

@@ -10,7 +10,7 @@ import {
 } from './rules';
 import type { Pallet } from './map';
 import {
-  type SonState, type PesState, type MAction, PES_SPEED, LUNGE_MUL, BOOST_MUL, BOOST_TIME, INVULN_TIME, SON_HP, CHANCES,
+  type SonState, type PesState, type MAction, type Hide, type Power, PES_SPEED, LUNGE_MUL, BOOST_MUL, BOOST_TIME, INVULN_TIME, SON_HP, CHANCES,
   RESPAWN_TIME, REVIVE_MUL, HEAL_RANGE, HOLD_LUNGE, LUNGE_MAX, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HIT_RANGE, HIT_CONE,
   PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, SKILL_CHANCE_HEAL, SKILL_CHANCE_SEARCH, ALERT_TIME,
   SHOT_STUN, SHOT_STUN_RANGE, SCRATCH_GAP, SCRATCH_LIFE, KEY_DEPOSIT, EXIT_WINDOW, ESCAPE_RANGE, WIN_KILLS,
@@ -61,12 +61,18 @@ export interface SonSnap {
   hp: number; chances: number; life: SonState['life']; respawn: number; keys: number; medkit: number;
   loaded: number; reserve: number; reloading: number; action: MAction | null; skill: SonState['skill']; aura: boolean;
   corpse: SonState['corpse'];
+  /** in a locker (exposed: hidden long enough to show in the nightmare's locker view) */
+  hide: { mode: Hide['mode']; locker: number; exposed: boolean } | null;
+  caught: boolean;
 }
+/** the nightmare's power as everyone sees it */
+export type PowerSnap = Pick<Power, 'mode' | 'locker' | 't' | 'cooldown' | 'stealth'>;
+const powerSnap = (w: Power): PowerSnap => ({ mode: w.mode, locker: w.locker, t: r2(w.t), cooldown: r2(w.cooldown), stealth: r2(w.stealth) });
 export interface SnapPlayer {
   id: string; side: Side; x: number; y: number; z: number; yaw: number; moving: boolean; running: boolean; sneaking: boolean; vault: Vault | null; ack: number;
   /** how the body moves now (the guest's prediction uses it) */
   speedMul: number; frozen: boolean; forward: boolean;
-  son?: SonSnap; pes?: { attack: PesState['attack']; stun: number; breaking: boolean };
+  son?: SonSnap; pes?: { attack: PesState['attack']; stun: number; breaking: boolean; power: PowerSnap };
   /** the text for what this player looks at */
   prompt: string | null;
 }
@@ -737,8 +743,8 @@ export class Match {
     return {
       id: p.id, side: p.side, x: b.x, y: b.y, z: b.z, yaw: b.yaw, moving: b.moving, running: b.running, sneaking: b.sneaking, vault: b.vault && { ...b.vault }, ack: p.ack,
       speedMul: mods.speedMul, frozen: mods.frozen, forward: !!mods.forward, prompt: this.promptOf(p.id),
-      ...(s && g ? { son: { hp: s.hp, chances: s.chances, life: s.life, respawn: s.respawn, keys: s.inv.keys, medkit: s.inv.medkit, loaded: g.loaded, reserve: g.reserve, reloading: g.reloading, action: s.action && { ...s.action }, skill: s.skill && { ...s.skill }, aura: s.aura, corpse: s.corpse && { ...s.corpse } } } : {}),
-      ...(p.pes ? { pes: { attack: p.pes.attack, stun: p.pes.stun, breaking: !!p.pes.breaking } } : {}),
+      ...(s && g ? { son: { hp: s.hp, chances: s.chances, life: s.life, respawn: s.respawn, keys: s.inv.keys, medkit: s.inv.medkit, loaded: g.loaded, reserve: g.reserve, reloading: g.reloading, action: s.action && { ...s.action }, skill: s.skill && { ...s.skill }, aura: s.aura, corpse: s.corpse && { ...s.corpse }, hide: s.hide && { mode: s.hide.mode, locker: s.hide.locker, exposed: s.hide.hidden >= EXPOSE_TIME }, caught: s.caught } } : {}),
+      ...(p.pes ? { pes: { attack: p.pes.attack, stun: p.pes.stun, breaking: !!p.pes.breaking, power: powerSnap(p.pes.power) } } : {}),
     };
   }
   world(): WorldState {

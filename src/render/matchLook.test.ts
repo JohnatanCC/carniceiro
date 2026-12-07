@@ -6,11 +6,12 @@ import { SCRATCH_LIFE } from '../sim/mrules';
 const son = (id: string, life: string, extra: Partial<NonNullable<SnapPlayer['son']>> = {}): SnapPlayer => ({
   id, side: 'sonhador', x: 1, y: 0, z: 2, yaw: 0, moving: false, running: false, sneaking: false, vault: null, ack: 0,
   speedMul: 1, frozen: false, forward: false, prompt: null,
-  son: { hp: 4, chances: 3, life, respawn: 0, keys: 0, medkit: 0, loaded: 2, reserve: 10, reloading: 0, action: null, skill: null, aura: false, corpse: null, ...extra } as SnapPlayer['son'],
+  son: { hp: 4, chances: 3, life, respawn: 0, keys: 0, medkit: 0, loaded: 2, reserve: 10, reloading: 0, action: null, skill: null, aura: false, corpse: null, hide: null, caught: false, ...extra } as SnapPlayer['son'],
 });
+const FREE = { mode: 'livre' as const, locker: -1, t: 0, cooldown: 0, stealth: 0 };
 const pes = (id: string): SnapPlayer => ({
   id, side: 'pesadelo', x: 5, y: 0, z: 5, yaw: 0, moving: false, running: false, sneaking: false, vault: null, ack: 0,
-  speedMul: 1, frozen: false, forward: false, prompt: null, pes: { attack: 'pronto', stun: 0, breaking: false },
+  speedMul: 1, frozen: false, forward: false, prompt: null, pes: { attack: 'pronto', stun: 0, breaking: false, power: FREE },
 });
 const world = (w: Partial<WorldState> = {}): WorldState => ({
   searched: '', loot: '', pallets: '', lockers: '', dropped: [], doors: { keys: 0, need: 3, open: false, timer: null, spikes: false }, alerts: [], scratches: [], result: null, ...w,
@@ -54,19 +55,19 @@ describe('aurasFor', () => {
 
 describe('pesAnim', () => {
   it('each attack state has its pose', () => {
-    expect(pesAnim({ attack: 'segurando', stun: 0, breaking: false }, false, false)).toBe('windup');
-    expect(pesAnim({ attack: 'investida', stun: 0, breaking: false }, true, true)).toBe('chase');
-    expect(pesAnim({ attack: 'golpe', stun: 0, breaking: false }, false, false)).toBe('dropping');
-    expect(pesAnim({ attack: 'pausa', stun: 0, breaking: false }, false, false)).toBe('recover');
+    expect(pesAnim({ attack: 'segurando', stun: 0, breaking: false, power: FREE }, false, false)).toBe('windup');
+    expect(pesAnim({ attack: 'investida', stun: 0, breaking: false, power: FREE }, true, true)).toBe('chase');
+    expect(pesAnim({ attack: 'golpe', stun: 0, breaking: false, power: FREE }, false, false)).toBe('dropping');
+    expect(pesAnim({ attack: 'pausa', stun: 0, breaking: false, power: FREE }, false, false)).toBe('recover');
   });
   it('stunned and breaking win over the attack', () => {
-    expect(pesAnim({ attack: 'pronto', stun: 1, breaking: false }, true, false)).toBe('stunned');
-    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: true }, false, false)).toBe('breaking');
+    expect(pesAnim({ attack: 'pronto', stun: 1, breaking: false, power: FREE }, true, false)).toBe('stunned');
+    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: true, power: FREE }, false, false)).toBe('breaking');
   });
   it('ready: walking, running or standing', () => {
-    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: false }, true, false)).toBe('patrol');
-    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: false }, true, true)).toBe('chase');
-    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: false }, false, false)).toBe('wait');
+    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: false, power: FREE }, true, false)).toBe('patrol');
+    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: false, power: FREE }, true, true)).toBe('chase');
+    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: false, power: FREE }, false, false)).toBe('wait');
     expect(pesAnim(undefined, false, false)).toBe('wait');
   });
 });

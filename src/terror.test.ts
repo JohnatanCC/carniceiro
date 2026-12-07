@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { terrorBand, isChase, TERROR_BANDS } from './terror';
 import type { SnapPlayer } from './sim/match';
 
+const FREE = { mode: 'livre' as const, locker: -1, t: 0, cooldown: 0, stealth: 0 };
+
 describe('terrorBand', () => {
   it('silent beyond 32 m', () => { expect(terrorBand(32.01, false)).toBeNull(); });
   it('the edges 32 / 16 / 8 m', () => {
@@ -22,7 +24,7 @@ describe('terrorBand', () => {
 describe('isChase', () => {
   const pes = (x: number, z: number, running: boolean, attack: 'pronto' | 'investida' = 'pronto'): SnapPlayer => ({
     id: 'p', side: 'pesadelo', x, y: 0, z, yaw: 0, moving: true, running, sneaking: false, vault: null, ack: 0,
-    speedMul: 1, frozen: false, forward: attack === 'investida', prompt: null, pes: { attack, stun: 0, breaking: false },
+    speedMul: 1, frozen: false, forward: attack === 'investida', prompt: null, pes: { attack, stun: 0, breaking: false, power: FREE },
   });
   const me = { x: 0, y: 0, z: 0 };
   it('running, near and in sight', () => { expect(isChase(pes(0, 10, true), me, true)).toBe(true); });

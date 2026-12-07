@@ -686,3 +686,27 @@ describe('Match 2.2: o poder do pesadelo', () => {
     expect(pes(mt)!.stun).toBe(0);
   });
 });
+
+describe('Match 2.2: na rede', () => {
+  const sp = (mt: Match, id: string) => mt.snap().players.find((p) => p.id === id)!;
+  it('a hiding dreamer: the snap says how, where and whether exposed, and frozen', () => {
+    const mt = quiet(), L = atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1);
+    expect(sp(mt, 'h').son!.hide).toEqual({ mode: 'entrando', locker: L.id, exposed: false });
+    expect(sp(mt, 'h').frozen).toBe(true);
+    drive(mt, 'h', {}, S(HIDE_TIME + EXPOSE_TIME));
+    expect(sp(mt, 'h').son!.hide).toEqual({ mode: 'dentro', locker: L.id, exposed: true });
+    expect(sp(mt, 'h').son!.caught).toBe(false);
+  });
+  it("the nightmare's power in the snap, and the victim held", () => {
+    const mt = quiet(), L = atLocker(mt, 'h');
+    expect(sp(mt, 'g2').pes!.power).toEqual({ mode: 'livre', locker: -1, t: 0, cooldown: 0, stealth: 0 });
+    drive(mt, 'h', { interactPressed: true }, 1);
+    drive(mt, 'g2', { aim: L.id, firePressed: true }, 1);
+    expect(sp(mt, 'g2').pes!.power).toMatchObject({ mode: 'teleporte', locker: L.id });
+    expect(sp(mt, 'g2').frozen).toBe(true);
+    drive(mt, 'g2', {}, S(TELEPORT_TIME));
+    expect(sp(mt, 'g2').pes!.power.mode).toBe('matando');
+    expect(sp(mt, 'h').son!.caught).toBe(true); expect(sp(mt, 'h').son!.hide).toBeNull(); expect(sp(mt, 'h').frozen).toBe(true);
+  });
+});
