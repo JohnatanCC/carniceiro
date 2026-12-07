@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { variantAt } from './visual';
 import { buildMap } from './map';
 import { parseLayout } from './layout';
+import { ESCOLA } from './layoutData';
 import { blankMap, toLayout, migrate, type EditMap } from '../editor/model';
 
 describe('variantAt', () => {
@@ -16,8 +17,10 @@ describe('variantAt', () => {
 });
 
 describe('visual data of a map', () => {
-  it('the built-in school has seed 1, a little wear and no hand-placed decals', () => {
-    expect(buildMap(1).visual).toEqual({ seed: 1, wear: 'pouco', decals: [] });
+  it('the built-in school has seed 1, a little wear and the decals placed on it in the editor', () => {
+    const v = buildMap(1).visual;
+    expect(v.seed).toBe(1); expect(v.wear).toBe('pouco');
+    expect(v.decals.length).toBeGreaterThan(0); expect(v.decals).toEqual(ESCOLA.decals);
   });
   it('travels from the editor to the game', () => {
     const m: EditMap = { ...blankMap('t', 32, 1), visualSeed: 77, wear: 'muito', decals: [{ level: 0, x: 3, z: 4, face: 'chao', id: 'mancha_1', rot: 1, flip: true, scale: 1 }] };

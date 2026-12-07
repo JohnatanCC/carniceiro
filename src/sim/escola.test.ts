@@ -75,14 +75,14 @@ describe('a escola nova', () => {
     expect(md / g).toBeGreaterThan(0.6); expect(md / g).toBeLessThan(0.85);
     expect(p).toBeLessThan(md);
   });
-  it('escadas: noroeste no grande e no médio; sudeste e torre só no grande; no pequeno nada sobe', () => {
+  it('escadas: noroeste e sudoeste no grande e no médio; sudeste e torre só no grande; no pequeno nada sobe', () => {
     const up = (s: SchoolSize, mark: string) => { const [l, x, z] = ESCOLA.marks[mark]; return at(maps[s].m, maps[s].r, l, x, z); };
     expect(up('grande', 'escadaNO_topo')).toBe(true); expect(up('grande', 'escadaSE_topo')).toBe(true);
     expect(up('grande', 'torre_topo')).toBe(true); expect(up('grande', 'corr_leste2')).toBe(true);
     expect(up('medio', 'escadaNO_topo')).toBe(true); expect(up('medio', 'corr_sul2')).toBe(true);
     expect(up('medio', 'escadaSE_topo')).toBe(false); expect(up('medio', 'corr_leste2')).toBe(false);
     expect(maps.pequeno.r.subarray(N, 2 * N).some((v) => v === 1)).toBe(false);
-    expect(maps.grande.m.ramps.length).toBe(3); expect(maps.medio.m.ramps.length).toBe(1); expect(maps.pequeno.m.ramps.length).toBe(0);
+    expect(maps.grande.m.ramps.length).toBe(4); expect(maps.medio.m.ramps.length).toBe(2); expect(maps.pequeno.m.ramps.length).toBe(0);
   });
   it.each(SIZES)('%s: as 5 chaves caem em gavetas alcançáveis', (s) => {
     for (const seed of [1, 2, 3, 4]) {
@@ -113,12 +113,10 @@ describe('a escola nova', () => {
       expect(m.containers.filter((c) => c.loot === 'key').length).toBe(3);
     }
   });
-  it('toda sala tem uma porta de ao menos 2 m', () => {
+  it('toda sala tem porta', () => {
+    // (estreitas de 1 m valem: o usuário desenhou algumas assim, como a da Sala 5)
     const { m } = maps.grande;
-    for (const z of m.zones.filter((q) => q.kind === 'room')) {
-      const wide = z.doors.some((d) => z.doors.some((e) => Math.abs(d.cx - e.cx) + Math.abs(d.cz - e.cz) === 1));
-      expect(wide, z.name).toBe(true);
-    }
+    for (const z of m.zones.filter((q) => q.kind === 'room')) expect(z.doors.length, z.name).toBeGreaterThan(0);
   });
   it('o jogo de 1 jogador e a partida sobem nos três tamanhos', () => {
     expect(() => new Game(3)).not.toThrow();
