@@ -265,51 +265,8 @@ export const zelArrasto: Sfx = (sr, rnd = Math.random) => {
   }
   return level(d, 1.2);
 };
-/**
- * His terror music, one loop per distance (terror.ts): far, a low drone that beats against itself; nearer, a heart under
- * it and a wrong note; very near, the heart fast and a cluster of strings shaking; the chase, drums and a bass that runs.
- * Everything pitched or timed is a whole number of cycles in the loop, and the noise is shut at its ends, so it loops clean.
- */
-function zelTerror(bandNo: number): Sfx {
-  return (sr, rnd = Math.random) => {
-    const beat = [2, 1, 0.6, 0.4][bandNo], beats = [4, 8, 14, 20][bandNo], L = beat * beats, d = new Float32Array(Math.floor(sr * L));
-    const q = (hz: number) => Math.round(hz * L) / L;   // the nearest pitch that closes the loop
-    const D = 36.71, drone = [q(D), q(D * 2.003), q(D * 3.01)], wrong = q(D * 2 * 1.0595), lp = low(sr, 500 + 500 * bandNo), air = band(sr), hat = band(sr);
-    const cluster = [q(587.3), q(622.3), q(830.6), q(880)], bass = [D * 2, D * 2, D * 2 * 1.1892, D * 2 * 1.0595].map(q);
-    for (let i = 0; i < d.length; i++) {
-      const t = i / sr, n = rnd() * 2 - 1, bt = t / beat, k = Math.floor(bt), u = bt - k, tb = u * beat, edge = Math.sin(Math.PI * t / L) ** 0.3;
-      let v = (Math.sin(TAU * drone[0] * t) * 0.5 + Math.sin(TAU * drone[1] * t) * 0.3 + Math.sin(TAU * drone[2] * t) * 0.12) * (0.45 + 0.1 * bandNo) * (1 + 0.25 * Math.sin(TAU * t * 2 / L));
-      v += lp(n) * 0.25 * edge * (0.5 + 0.5 * Math.sin(TAU * t / L) ** 2);                    // the room's air
-      if (bandNo === 0) v += Math.sin(TAU * 55 * Math.exp(-tb * 3) * tb + 0) * Math.exp(-tb * 2.2) * (k % 2 === 0 ? 0.35 : 0);   // a far, slow knock
-      if (bandNo >= 1) {
-        // the heart: two thumps a beat (one in the chase, where the drum takes over)
-        const th = (x: number, amp: number) => (x < 0 ? 0 : Math.sin(TAU * (42 + 70 * Math.exp(-x * 30)) * x) * Math.exp(-x * (9 + 3 * bandNo)) * amp);
-        v += th(tb, 0.9) + (bandNo < 3 ? th(tb - beat * 0.3, 0.55) : 0);
-        v += Math.sin(TAU * wrong * t) * 0.16 * (0.5 + 0.5 * Math.sin(TAU * t / L - 1.5));
-      }
-      if (bandNo >= 2) {
-        // strings in a cluster, each shaking at its own rate
-        let c = 0; for (let j = 0; j < 4; j++) c += Math.sin(TAU * cluster[j] * t + 1.5 * Math.sin(TAU * q(5 + j * 0.7) * t)) * (0.6 + 0.4 * Math.sin(TAU * q(0.25 * (j + 1)) * t));
-        v += c * (bandNo === 2 ? 0.07 : 0.1);
-      }
-      if (bandNo === 3) {
-        // the bass runs in eighths, the off-beat hisses, every fourth beat a blow of metal
-        const e = (u * 2) % 1, note = bass[(k + (u >= 0.5 ? 1 : 0)) % 4], te = e * beat / 2;
-        v += (Math.sin(TAU * note * t) + 0.5 * Math.sin(TAU * note * 2 * t) + 0.3 * Math.sin(TAU * note * 3 * t)) * Math.exp(-te * 9) * 0.5;
-        v += hat(u >= 0.5 ? n : 0, 6000, 0.7) * Math.exp(-(u - 0.5) * beat * 40) * (u >= 0.5 ? 0.35 : 0);
-        if (k % 4 === 3) v += air(tb < 0.01 ? n : 0, 1250, 0.03) * 2.5 * Math.exp(-tb * 5);
-      }
-      d[i] = v;
-    }
-    // the same gain for every band (no per-band normalising): the nearer he is the louder it plays
-    const g = 0.75; let peak = 0;
-    for (let i = 0; i < d.length; i++) { d[i] = Math.tanh(d[i] * g); peak = Math.max(peak, Math.abs(d[i])); }
-    if (peak > 0.9) for (let i = 0; i < d.length; i++) d[i] *= 0.9 / peak;
-    return d;
-  };
-}
 /** Sounds that loop (their end runs into their start), by name; audio.ts keeps one take of each. */
-export const LOOPS: Record<string, Sfx> = { zelResp, zelArrasto, zelTerror0: zelTerror(0), zelTerror1: zelTerror(1), zelTerror2: zelTerror(2), zelTerror3: zelTerror(3) };
+export const LOOPS: Record<string, Sfx> = { zelResp, zelArrasto };
 
 export const SFX: Record<string, Sfx> = { gosma, baque, tesoura, golpe, ceifada, retAcorda, retLevanta, retBote, retDor, retCai, retPasso, arame, arameSobe, arameSeco, zelRajada, zelGolpe };
 /** how many takes of a sound audio.ts keeps, named `gosma0`, `gosma1`…: repeated sounds must not repeat exactly */

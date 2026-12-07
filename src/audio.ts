@@ -1,5 +1,6 @@
 import { TERROR_BANDS } from './terror';
 import { SFX, TAKES, LOOPS } from './sfx';
+import { MUSICAS } from './zelMusica';
 const NAMES = ['ambiente', 'perseguicao', 'terror', 'drip', 'exit_open', 'glass', 'growl', 'heal', 'hit', 'jumpscare', 'key', 'lock_break', 'lock_place', 'lock_struggle',
   'locker_burst', 'locker_shake', 'mstep', 'pallet_break', 'pallet_drop', 'pickup', 'roar1', 'roar2', 'scream1', 'scream2', 'scream3', 'search', 'skill_fail',
   'skill_good', 'skill_warn', 'step', 'vault'];
@@ -16,7 +17,8 @@ export class AudioEngine {
   private amb: { gain: GainNode; filter: BiquadFilterNode } | null = null;
   private chase: Loop | null = null;
   private loops = new Map<string, Loop>();
-  private terrorNow: { key: string; src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  /** the terror section playing; for a nightmare's own music, which music and when its loop began (to cross at the same point) */
+  private terrorNow: { key: string; src: AudioBufferSourceNode; gain: GainNode; own?: string; t0: number; len: number } | null = null;
   private tension = 0;
   ready = false;
 
@@ -52,20 +54,48 @@ export class AudioEngine {
     this.startAmbient();
     if (this.wantLoops) this.warm();
   }
-  /** A built loop (the Zelador's breath, his blade on the floor, his music): made the first time it is asked for. */
+  /**
+   * A built loop (the Zelador's breath, his blade on the floor): made the first time it is asked for. His music
+   * (zelMusica.ts) takes seconds to build, so it is only asked for here and comes later (undefined until then).
+   */
   private built(name: string): AudioBuffer | undefined {
     const ctx = this.ctx, have = this.buf.get(name), make = LOOPS[name];
-    if (have || !ctx || !make) return have;
+    if (have || !ctx) return have;
+    if (MUSICAS[name]) { this.pedir(name); return undefined; }
+    if (!make) return undefined;
     const d = make(ctx.sampleRate), b = ctx.createBuffer(1, d.length, ctx.sampleRate);
     b.getChannelData(0).set(d); this.buf.set(name, b);
     return b;
   }
-  private wantLoops = false;
-  /** A Zelador is in this game: builds his loops now, one at a time between frames, so none is built in the middle of a chase. */
-  warm() {
-    this.wantLoops = true;
+  private worker: Worker | null | undefined;
+  private pedidas = new Set<string>();
+  /** builds a section of his music in a worker (in order of asking), or, with no workers, between frames here */
+  private pedir(nome: string) {
+    const ctx = this.ctx; if (!ctx || this.pedidas.has(nome)) return;
+    this.pedidas.add(nome);
+    if (this.worker === undefined) {
+      try {
+        this.worker = new Worker(new URL('./zelMusicaWorker.ts', import.meta.url), { type: 'module' });
+        this.worker.onmessage = (e: MessageEvent<{ nome: string; l: Float32Array; r: Float32Array }>) => this.guardar(e.data.nome, e.data.l, e.data.r);
+      } catch { this.worker = null; }
+    }
+    if (this.worker) this.worker.postMessage({ nome, sr: ctx.sampleRate });
+    else setTimeout(() => { const [l, r] = MUSICAS[nome](ctx.sampleRate); this.guardar(nome, l, r); }, 60 * this.pedidas.size);
+  }
+  private guardar(nome: string, l: Float32Array, r: Float32Array) {
+    const c = this.ctx; if (!c) return;
+    const b = c.createBuffer(2, l.length, c.sampleRate); b.getChannelData(0).set(l); b.getChannelData(1).set(r); this.buf.set(nome, b);
+  }
+  private wantLoops = false; private wantMusica: string | undefined;
+  /**
+   * A Zelador is in this game: builds his loops now, one at a time between frames, so none is built in the middle of a
+   * chase, and his music `musica` (zelMusica.ts musicaNome), far to near, in the background.
+   */
+  warm(musica?: string) {
+    this.wantLoops = true; if (musica) this.wantMusica = musica;
     if (!this.ready) return;
     Object.keys(LOOPS).forEach((name, k) => setTimeout(() => this.built(name), 60 * (k + 1)));
+    if (this.wantMusica) for (let b = 0; b < 4; b++) this.built(this.wantMusica + b);
   }
   suspend() { void this.ctx?.suspend(); }
   resume() { void this.ctx?.resume(); }
@@ -135,13 +165,17 @@ export class AudioEngine {
   }
   /**
    * The terror radius: a section of the terror track looping (see terror.ts), crossfading in 0.6 s; null fades it out.
-   * `own`: the nightmare has its own music, a built loop per section named `own + band` (the Zelador's 'zelTerror').
+   * `own`: the nightmare has its own music, a built loop per section named `own + band` (the Zelador's: zelMusica.ts musicaNome).
    */
   terror(band: number | null, own?: string) {
-    const ctx = this.ctx, key = band === null ? null : `${own ?? ''}${band}`;
-    if (!ctx || (this.terrorNow?.key ?? null) === key) return;
-    const b = band === null ? undefined : own ? this.built(own + band) : this.buf.get('terror');
+    const ctx = this.ctx; if (!ctx) return;
+    // a section of his own music still being built: the nearest one below it plays meanwhile
+    let b: AudioBuffer | undefined, playing = band;
+    if (band !== null && own) for (let k = band; k >= 0 && !b; k--) { b = this.built(own + k); playing = k; }
+    else if (band !== null) b = this.buf.get('terror');
     if (band !== null && !b) return;
+    const key = band === null ? null : `${own ?? ''}${playing}`;
+    if ((this.terrorNow?.key ?? null) === key) return;
     const now = ctx.currentTime, old = this.terrorNow;
     if (old) { old.gain.gain.cancelScheduledValues(now); old.gain.gain.setValueAtTime(old.gain.gain.value, now); old.gain.gain.linearRampToValueAtTime(0, now + 0.6); old.src.stop(now + 0.7); }
     this.terrorNow = null;
@@ -149,8 +183,10 @@ export class AudioEngine {
     const s = own ? { from: 0, to: b.duration } : TERROR_BANDS[band], src = ctx.createBufferSource();
     src.buffer = b; src.loop = true; src.loopStart = s.from; src.loopEnd = Math.min(s.to, b.duration);
     const gain = ctx.createGain(); gain.gain.value = 0; gain.gain.linearRampToValueAtTime(0.9, now + 0.6);
-    src.connect(gain).connect(this.master); src.start(now, s.from);
-    this.terrorNow = { key, src, gain };
+    // his own sections are layers of one piece, all as long: the next one comes in where the last one was in the bar
+    const at = own && old?.own === own && Math.abs(old.len - b.duration) < 1e-3 ? (((now - old.t0) % b.duration) + b.duration) % b.duration : s.from;
+    src.connect(gain).connect(this.master); src.start(now, at);
+    this.terrorNow = { key, src, gain, own, t0: now - (at - s.from), len: b.duration };
   }
   chaseStart() {
     const ctx = this.ctx, b = this.buf.get('perseguicao');
