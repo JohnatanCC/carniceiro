@@ -1,0 +1,68 @@
+import { describe, it, expect } from 'vitest';
+import { buildMap, FLOOR, idx, W, type GameMap } from './map';
+import { canStand, stepBody, vaultWindow, windowAhead, type Body } from './body';
+import { noInput, type Input } from './game';
+
+const body = (x: number, z: number, yaw = 0): Body => ({ x, y: 0, z, yaw, vault: null, moving: false, running: false, sneaking: false });
+const fwd = (o: Partial<Input> = {}): Input => ({ ...noInput(), mz: 1, ...o });
+const DT = 1 / 60;
+const walk = (m: GameMap, b: Body, secs: number, inp: Input, mul = 1) => { for (let i = 0; i < Math.round(secs / DT); i++) stepBody(m, b, inp, DT, mul); };
+
+/** A spot on the ground floor with 6 m of free floor straight ahead (yaw 0 looks toward -z). */
+function lane(m: GameMap): Body {
+  for (let cz = W - 2; cz > 7; cz--) for (let cx = 1; cx < W - 1; cx++) {
+    if (m.cells[0][idx(cx, cz)] !== FLOOR) continue;
+    const b = body(cx + 0.5, cz + 0.5);
+    let free = true;
+    for (let d = 0; d <= 6 && free; d += 0.1) free = canStand(m, b, b.x, b.z - d);
+    if (free) return b;
+  }
+  throw new Error('no lane');
+}
+
+describe('body movement', () => {
+  const m = buildMap(7);
+  it('walks 2.9 m, runs 4.6 m and sneaks 1.4 m in a second', () => {
+    for (const [inp, dist] of [[fwd(), 2.9], [fwd({ run: true }), 4.6], [fwd({ sneak: true }), 1.4]] as const) {
+      const b = lane(m), z0 = b.z;
+      walk(m, b, 1, inp);
+      expect(z0 - b.z).toBeCloseTo(dist, 2);
+      expect(b.moving).toBe(true);
+    }
+  });
+  it('a speed boost makes it a run at 1.5x', () => {
+    const b = lane(m), z0 = b.z;
+    walk(m, b, 0.5, fwd(), 1.5);
+    expect(z0 - b.z).toBeCloseTo(4.6 * 1.5 * 0.5, 2);
+    expect(b.running).toBe(true);
+  });
+  it('does not pass through a wall', () => {
+    const b = lane(m);
+    walk(m, b, 30, fwd({ run: true }));
+    expect(canStand(m, b, b.x, b.z)).toBe(true);
+    expect(m.cells[0][idx(Math.floor(b.x), Math.floor(b.z))]).toBe(FLOOR);
+  });
+  it('a window vault takes 0.85 s (0.5 running) and lands on the other side', () => {
+    const w = m.windows.find((x) => x.level === 0)!;
+    for (const [fast, dur] of [[false, 0.85], [true, 0.5]] as const) {
+      const b = w.passX ? body(w.cx - 0.5, w.cz + 0.5, -Math.PI / 2) : body(w.cx + 0.5, w.cz - 0.5, Math.PI);
+      expect(windowAhead(m, b)?.id).toBe(w.id);
+      expect(vaultWindow(m, b, w, fast)).toBe(true);
+      walk(m, b, dur - 2 * DT, noInput());
+      expect(b.vault).not.toBeNull();
+      walk(m, b, 3 * DT, noInput());
+      expect(b.vault).toBeNull();
+      if (w.passX) expect(b.x).toBeCloseTo(w.cx + 1.5); else expect(b.z).toBeCloseTo(w.cz + 1.5);
+    }
+  });
+  it('determinism: two maps from the same seed, the same 600 inputs, the same positions', () => {
+    const a = buildMap(7), c = buildMap(7);
+    expect(a.cells).toEqual(c.cells); expect(a.block).toEqual(c.block);
+    const ba = lane(a), bc = lane(c);
+    for (let i = 0; i < 600; i++) {
+      const inp: Input = { ...noInput(), mx: Math.sin(i * 0.37), mz: Math.cos(i * 0.11), yaw: i * 0.013, run: i % 90 < 40, sneak: i % 200 > 170 };
+      stepBody(a, ba, inp, DT); stepBody(c, bc, inp, DT);
+    }
+    expect(ba).toEqual(bc);
+  });
+});

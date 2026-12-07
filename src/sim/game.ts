@@ -1,4 +1,5 @@
-import { GameMap, buildMap, surface, levelOf, idx, H, STEP, FLOOR, B_NONE, B_PALLET, Container, Locker, Pallet, WindowV } from './map';
+import { GameMap, buildMap, surface, levelOf, idx, H, B_NONE, B_PALLET, Container, Locker, Pallet, WindowV } from './map';
+import { type Body, type Vault, RADIUS, stepBody, startVault as bodyVault, vaultWindow as bodyVaultWindow } from './body';
 import { Nav } from './nav';
 import type { LayoutDef } from './layout';
 import { rng, Rng } from './rng';
@@ -12,10 +13,10 @@ export interface GameEvent { type: string; x?: number; y?: number; z?: number; i
 export interface Action { kind: 'search' | 'heal' | 'lock' | 'exit'; progress: number; target: number }
 export interface Skill { phase: 'warn' | 'run'; t: number; angle: number; zone: number; len: number }
 export interface Focus { type: 'container' | 'locker' | 'pallet' | 'window' | 'exit'; id: number; x: number; z: number }
-export interface Vault { fx: number; fz: number; tx: number; tz: number; t: number; dur: number }
-export interface Player {
-  x: number; y: number; z: number; yaw: number; hp: number; keys: number; locks: number; medkit: number;
-  action: Action | null; vault: Vault | null; boost: number; invuln: number; moving: boolean; sneaking: boolean; running: boolean;
+export type { Vault };
+export interface Player extends Body {
+  hp: number; keys: number; locks: number; medkit: number;
+  action: Action | null; boost: number; invuln: number;
   /** seconds left held by A Mão */
   held: number;
 }
@@ -29,11 +30,10 @@ export interface Gun { loaded: number; reserve: number; reloading: number; coold
 export const BARRELS = 2, START_SHELLS = 12, RELOAD_TIME = 1, FIRE_GAP = 0.25, SHOT_NOISE = 35;
 /** cone half-angle (rad) and range (m) of a shot; damage up close and at the far end */
 export const SHOT_CONE = 0.12, SHOT_RANGE = 15, SHOT_NEAR = 4, DMG_NEAR = 24, DMG_FAR = 8;
-export const MAX_HP = 4, KEYS_NEEDED = 3, RADIUS = 0.3;
+export { RADIUS };
+export const MAX_HP = 4, KEYS_NEEDED = 3;
 export const SEARCH_TIME = 2.5, LOCK_TIME = 1.5, EXIT_TIME = 3, HEAL_TIME = 4;
-const SP_SNEAK = 1.4, SP_WALK = 2.9, SP_RUN = 4.6;
 /** Largest corner overlap the player slides around instead of snagging (m). */
-const CORNER_SLIDE = 0.25;
 
 export class Game {
   map: GameMap; nav: Nav; R: Rng; player: Player; monster: Monster; hands: Hands; twisted: TwistedPack;
@@ -71,18 +71,6 @@ export class Game {
     if (this.status === 'playing') this.monster.update(dt);
   }
 
-  /**
-   * The centre has ground at the player's height, and so does each corner of his body, except that on a stair
-   * ramp a corner may hang over the lower floor beside it (else hugging the side of a ramp traps him once he is
-   * higher than one step above that floor).
-   */
-  private canStand(x: number, z: number): boolean {
-    const y = this.player.y, m = this.map;
-    if (surface(m, x, z, y) === null) return false;
-    const onRamp = m.ramp[idx(Math.floor(x), Math.floor(z))] !== 0;
-    const corner = (cx: number, cz: number) => surface(m, cx, cz, y) !== null || (onRamp && overhangs(m, cx, cz, y));
-    return corner(x - RADIUS, z - RADIUS) && corner(x + RADIUS, z - RADIUS) && corner(x - RADIUS, z + RADIUS) && corner(x + RADIUS, z + RADIUS);
-  }
   private updatePlayer(dt: number, input: Input) {
     const p = this.player;
     p.boost = Math.max(0, p.boost - dt); p.invuln = Math.max(0, p.invuln - dt); this.glassCd = Math.max(0, this.glassCd - dt);
@@ -91,26 +79,11 @@ export class Game {
       p.held = Math.max(0, p.held - dt); p.moving = false; p.running = false;
       this.focus = null; this.prompt = null; return;
     }
-    if (p.vault) {
-      const v = p.vault; v.t += dt; const k = Math.min(1, v.t / v.dur);
-      p.x = v.fx + (v.tx - v.fx) * k; p.z = v.fz + (v.tz - v.fz) * k;
-      if (k >= 1) { p.vault = null; p.moving = false; p.running = false; }
-      this.focus = null; this.prompt = null; return;
-    }
-    const len = Math.hypot(input.mx, input.mz);
-    p.moving = len > 0.1; p.sneaking = input.sneak; p.running = p.moving && !input.sneak && (input.run || p.boost > 0);
+    if (p.vault) { stepBody(this.map, p, input, dt); this.focus = null; this.prompt = null; return; }
+    if (p.action && Math.hypot(input.mx, input.mz) > 0.1) this.cancelAction();
+    const walked = stepBody(this.map, p, input, dt, p.boost > 0 ? 1.5 : 1);
     if (p.moving) {
-      if (p.action) this.cancelAction();
-      let sp = input.sneak ? SP_SNEAK : p.running ? SP_RUN : SP_WALK;
-      if (p.boost > 0) sp *= 1.5;
-      const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
-      const dx = ((fx * input.mz + rx * input.mx) / len) * sp * dt, dz = ((fz * input.mz + rz * input.mx) / len) * sp * dt;
-      const ox = p.x, oz = p.z;
-      const speedDt = sp * dt;
-      if (this.canStand(p.x + dx, p.z)) p.x += dx; else if (Math.abs(dx) > 1e-4) this.slideCorner('x', dx, speedDt);
-      if (this.canStand(p.x, p.z + dz)) p.z += dz; else if (Math.abs(dz) > 1e-4) this.slideCorner('z', dz, speedDt);
-      const s = surface(this.map, p.x, p.z, p.y); if (s !== null) p.y = s;
-      this.stepAcc += Math.hypot(p.x - ox, p.z - oz);
+      this.stepAcc += walked;
       if (this.stepAcc > (p.running ? 1.05 : 0.8)) {
         this.stepAcc = 0;
         const kind = input.sneak ? 'sneak' : p.running ? 'run' : 'walk';
@@ -125,21 +98,6 @@ export class Game {
     this.computeFocus();
     this.interact(dt, input);
     this.updateSkill(dt, input);
-  }
-  /**
-   * The move of d along `axis` hit something. If it is only a corner grazed by at most CORNER_SLIDE,
-   * shift sideways (at most speedDt) toward the free side, then take the move if it now fits.
-   */
-  private slideCorner(axis: 'x' | 'z', d: number, speedDt: number): boolean {
-    const p = this.player, step = Math.min(CORNER_SLIDE, speedDt);
-    const at = (along: number, side: number) => (axis === 'x' ? this.canStand(p.x + along, p.z + side) : this.canStand(p.x + side, p.z + along));
-    for (const sign of [1, -1]) {
-      if (!at(d, sign * CORNER_SLIDE) || !at(0, sign * step)) continue;
-      if (axis === 'x') p.z += sign * step; else p.x += sign * step;
-      if (at(d, 0)) { if (axis === 'x') p.x += d; else p.z += d; }
-      return true;
-    }
-    return false;
   }
   /** A Mão grabbed the player: no walking for `secs`, any action is dropped. */
   holdPlayer(secs: number) { const p = this.player; this.cancelAction(); p.held = secs; p.moving = false; p.running = false; }
@@ -323,10 +281,10 @@ export class Game {
     this.emit('palletDrop', { id: pl.id, x: mid[0] + 0.5, y: pl.level * H, z: mid[1] + 0.5 });
     this.noise(p.x, p.z, p.y, 18, 'pallet');
   }
-  private startVault(tx: number, tz: number, fast: boolean) {
+  private startVault(tx: number, tz: number, fast: boolean) { this.vaulted(bodyVault(this.map, this.player, tx, tz, fast), fast); }
+  private vaulted(ok: boolean, fast: boolean) {
     const p = this.player;
-    if (surface(this.map, tx, tz, p.y) === null) return;
-    p.vault = { fx: p.x, fz: p.z, tx, tz, t: 0, dur: fast ? 0.5 : 0.85 };
+    if (!ok) return;
     this.cancelAction(); this.emit('vault');
     if (fast) this.noise(p.x, p.z, p.y, 10, 'vault');
   }
@@ -335,11 +293,7 @@ export class Game {
     if (pl.alongX) this.startVault(p.x, p.z < c0z + 0.5 ? c0z + 1.5 : c0z - 0.5, fast);
     else this.startVault(p.x < c0x + 0.5 ? c0x + 1.5 : c0x - 0.5, p.z, fast);
   }
-  private vaultWindow(w: WindowV, fast: boolean) {
-    const p = this.player;
-    if (w.passX) this.startVault(p.x < w.cx + 0.5 ? w.cx + 1.5 : w.cx - 0.5, w.cz + 0.5, fast);
-    else this.startVault(w.cx + 0.5, p.z < w.cz + 0.5 ? w.cz + 1.5 : w.cz - 0.5, fast);
-  }
+  private vaultWindow(w: WindowV, fast: boolean) { this.vaulted(bodyVaultWindow(this.map, this.player, w, fast), fast); }
   breakPallet(pl: Pallet) {
     pl.state = 'broken';
     for (const [cx, cz] of pl.cells) if (this.map.block[pl.level][idx(cx, cz)] === B_PALLET) this.map.block[pl.level][idx(cx, cz)] = B_NONE;
@@ -357,10 +311,3 @@ export class Game {
   }
 }
 
-/** (x,z) is clear flat floor lower than y by more than a step: a body standing higher may hang over it. */
-function overhangs(m: GameMap, x: number, z: number, y: number): boolean {
-  const i = idx(Math.floor(x), Math.floor(z));
-  if (m.ramp[i]) return false;
-  for (const l of [0, 1]) if (m.cells[l][i] === FLOOR && m.block[l][i] === B_NONE && l * H < y - STEP) return true;
-  return false;
-}
