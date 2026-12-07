@@ -1,6 +1,7 @@
 import { SON_KINDS, sonDe, type SonKind } from '../sim/sonhadores';
 import { MAX_PESADELOS, MAX_SONHADORES, type Side } from '../sim/side';
 import { PES_KINDS, type PesKind } from '../sim/zelador';
+import type { Dificuldade } from '../sim/dificuldade';
 
 /**
  * The rules of a room, as pure functions over its state: who is in it, on which side, ready or not, the host's
@@ -13,6 +14,8 @@ export interface Settings {
   size: MapSize; keys: Keys; friendlyFire: boolean;
   /** the school's enemies (A Mão, the Retorcidos) in the match */
   enemies: boolean;
+  /** normal or Pesadelo (dificuldade.ts) */
+  dificuldade: Dificuldade;
 }
 export interface RoomState { code: string; host: string; members: Member[]; settings: Settings; countdown: number | null }
 
@@ -22,7 +25,7 @@ const count = (s: RoomState, side: Side) => s.members.filter((m) => m.side === s
 const unready = (s: RoomState): RoomState => ({ ...s, members: s.members.map((m) => ({ ...m, ready: false })), countdown: null });
 
 export function newRoom(code: string, host: string, hostName: string): RoomState {
-  return { code, host, members: [{ id: host, name: hostName, side: 'sonhador', ready: false }], settings: { size: 'dinamico', keys: 'dinamico', friendlyFire: true, enemies: true }, countdown: null };
+  return { code, host, members: [{ id: host, name: hostName, side: 'sonhador', ready: false }], settings: { size: 'dinamico', keys: 'dinamico', friendlyFire: true, enemies: true, dificuldade: 'normal' }, countdown: null };
 }
 export function addMember(s: RoomState, id: string, name: string): RoomState | string {
   if (s.members.length >= MAX_PESADELOS + MAX_SONHADORES) return 'Sala cheia';

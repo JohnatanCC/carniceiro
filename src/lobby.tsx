@@ -6,7 +6,11 @@ import { valid, resolveKeys, resolveSize, MAX_KEYS, type MapSize, type RoomState
 import { LobbyCanvas } from './render/lobbyScene';
 import { PES_NAMES } from './sim/zelador';
 import { SON_NAMES, SON_PERKS, sonDe } from './sim/sonhadores';
+import { DIFICULDADES, DIF_NAMES } from './sim/dificuldade';
 import './lobby.css';
+
+/** what the Pesadelo changes in a match */
+const DIF_NOTE = 'Um golpe do pesadelo derruba o sonhador; a maioria das luzes está apagada; só se ouve a música da perseguição';
 
 const NAME_KEY = 'carniceiro.nome', NAME_MAX = 16, NAME_DEFAULT = 'Sonhador';
 const savedName = () => (localStorage.getItem(NAME_KEY) || NAME_DEFAULT).slice(0, NAME_MAX);
@@ -105,9 +109,10 @@ export function RoomScreen({ session, onLeave }: { session: Session; onLeave: ()
               </div>
               <div className="set"><span>FOGO AMIGO</span><button className={r.settings.friendlyFire ? 'chip on' : 'chip'} onClick={() => session.setSettings({ friendlyFire: !r.settings.friendlyFire })}>{r.settings.friendlyFire ? 'LIGADO' : 'DESLIGADO'}</button></div>
               <div className="set"><span>INIMIGOS DA ESCOLA</span><button className={r.settings.enemies ? 'chip on' : 'chip'} onClick={() => session.setSettings({ enemies: !r.settings.enemies })}>{r.settings.enemies ? 'LIGADO' : 'DESLIGADO'}</button></div>
+              <div className="set"><span>DIFICULDADE</span>{DIFICULDADES.map((d) => <button key={d} className={r.settings.dificuldade === d ? 'chip on' : 'chip'} title={d === 'pesadelo' ? DIF_NOTE : undefined} onClick={() => session.setSettings({ dificuldade: d })}>{DIF_NAMES[d]}</button>)}</div>
             </>
           ) : (
-            <><div className="set"><span>MAPA</span>{s.size}</div><div className="set"><span>CHAVES</span>{s.keys}</div><div className="set"><span>FOGO AMIGO</span>{r.settings.friendlyFire ? 'Ligado' : 'Desligado'}</div><div className="set"><span>INIMIGOS DA ESCOLA</span>{r.settings.enemies ? 'Ligado' : 'Desligado'}</div></>
+            <><div className="set"><span>MAPA</span>{s.size}</div><div className="set"><span>CHAVES</span>{s.keys}</div><div className="set"><span>FOGO AMIGO</span>{r.settings.friendlyFire ? 'Ligado' : 'Desligado'}</div><div className="set"><span>INIMIGOS DA ESCOLA</span>{r.settings.enemies ? 'Ligado' : 'Desligado'}</div><div className="set"><span>DIFICULDADE</span>{DIF_NAMES[r.settings.dificuldade ?? 'normal']}</div></>
           )}
         </div>
         </div>

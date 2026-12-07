@@ -185,6 +185,27 @@ const acrossWall = (m: Match['map']) => {
   throw new Error('no wall');
 };
 
+describe('Match: dificuldade Pesadelo', () => {
+  const dif = (d?: 'normal' | 'pesadelo', kind?: 'zelador') => new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo', ...(kind ? { kind } : {}) }], d ? { dificuldade: d } : {});
+  it('normal é o padrão', () => { expect(trio().dificuldade).toBe('normal'); expect(dif('pesadelo').dificuldade).toBe('pesadelo'); });
+  it('um golpe do Carniceiro derruba o sonhador de uma vez', () => {
+    const mt = dif('pesadelo'); face(mt, 1.2);
+    drive(mt, 'g2', { fire: true }, 2); drive(mt, 'g2', {}, 1);
+    expect(son(mt, 'h').hp).toBe(0); expect(son(mt, 'h').life).toBe('morto');
+  });
+  it('o golpe do Zelador também', () => {
+    const mt = dif('pesadelo', 'zelador'); face(mt, 1.2);
+    drive(mt, 'g2', { fire: true }, 2); drive(mt, 'g2', {}, 1);
+    expect(son(mt, 'h').life).toBe('morto');
+  });
+  it('a maioria das luzes apagada, igual no anfitrião e no convidado (o mesmo mapa)', () => {
+    const n = dif(), p = dif('pesadelo'), q = dif('pesadelo'), on = (m: Match) => m.map.lamps.map((l) => l.power > 0);
+    expect(on(n).every(Boolean)).toBe(true);
+    expect(on(p).filter(Boolean).length / p.map.lamps.length).toBeLessThan(0.4);
+    expect(on(p)).toEqual(on(q));
+  });
+});
+
 describe('Match: o pesadelo', () => {
   it('a click hits a dreamer in front within 1.8 m and takes one bar; then a 2.7 s pause', () => {
     const mt = trio(); face(mt, 1.2);

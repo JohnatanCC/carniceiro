@@ -20,6 +20,7 @@ import {
 import { RADIUS, SP_RUN, startVault } from './body';
 import { type SonKind, sonDe, DENIS_SALTO, EMY_RECARGA, DOUGLAS_EXTRA, DOUGLAS_BUSCA } from './sonhadores';
 import { MEDKIT_CHARGES } from './rules';
+import { type Dificuldade, apagarLuzes } from './dificuldade';
 import { SEARCH_TIME } from './game';
 import { Hands } from './hands';
 import { TwistedPack, TKINDS, maxHp, type Twisted, type TState } from './twisted';
@@ -66,7 +67,9 @@ export interface MatchOpts {
   /** the school's size (the room resolves it from the dreamers); grande by default */
   size?: SchoolSize;
   /** another map instead of the school (tests) */
-  layout?: LayoutDef }
+  layout?: LayoutDef;
+  /** normal when absent; the Pesadelo: a nightmare's blow fells a dreamer outright, and most lights are dead (dificuldade.ts) */
+  dificuldade?: Dificuldade }
 /** the two doors count together: keys put in, keys needed, open (with seconds left) or shut with spikes */
 export interface Doors { keys: number; need: number; open: boolean; timer: number | null; spikes: boolean }
 export interface Result { dreamers: { id: string; outcome: 'fugiu' | 'caiu' | 'saiu' }[]; nightmareWins: boolean; kills: number }
@@ -228,6 +231,7 @@ export class Match implements Arena {
   /** marks a running dreamer leaves behind (the nightmares see them) */
   scratches: Scratch[] = [];
   skillChecks: boolean;
+  dificuldade: Dificuldade;
   private skillSeq = 0;
   /** the school's enemies (null: off) */
   hands: Hands | null = null; twisted: TwistedPack | null = null;
@@ -237,6 +241,7 @@ export class Match implements Arena {
   constructor(seed: number, members: { id: string; side: Side; /** which nightmare (the Carniceiro unless said) */ kind?: PesKind; /** which dreamer (by the seat when not said) */ son?: SonKind }[], opts: MatchOpts = {}) {
     this.size = opts.size ?? 'grande';
     this.map = buildMap(seed, opts.layout, { keys: opts.keys ?? 3, locks: true, secondExit: true, size: this.size });
+    this.dificuldade = opts.dificuldade ?? 'normal'; if (this.dificuldade === 'pesadelo') apagarLuzes(this.map.lamps);
     this.nav = new Nav(this.map); this.R = rng(seed * 31 + 7); this.wires = new Wires(this.map);
     this.doors = { keys: 0, need: opts.keys ?? 3, open: false, timer: null, spikes: false };
     this.friendlyFire = opts.friendlyFire ?? true; this.skillChecks = opts.skillChecks ?? true;
@@ -360,6 +365,8 @@ export class Match implements Arena {
     const p = this.players.get(id); if (!p?.son) return;
     this.cancel(p); p.son.held = secs; Object.assign(p.body, { moving: false, running: false });
   }
+  /** bars a nightmare's blow takes: one, or all of them in the Pesadelo */
+  get golpe() { return this.dificuldade === 'pesadelo' ? SON_HP : 1; }
   damage(id: string, n: number, from?: { x: number; z: number }) { this.hurt(id, n, from); }
   playing() { return !this.result; }
   emit(type: string, e: Omit<GameEvent, 'type'> = {}) { this.events.push({ type, ...e }); if (this.events.length > 400) this.events.splice(0, 200); }
@@ -540,7 +547,7 @@ export class Match implements Arena {
       hit = q; bd = d;
     }
     this.emit('swing', { x: b.x, y: b.y, z: b.z, kind: p.id });
-    if (hit) this.hurt(hit.id, 1, b);
+    if (hit) this.hurt(hit.id, this.golpe, b);
     s.pause = hit ? PAUSE_HIT : PAUSE_MISS;
   }
   private palletAhead(b: Body): Pallet | null {
