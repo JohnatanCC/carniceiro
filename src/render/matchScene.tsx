@@ -189,6 +189,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         case 'twistedWake': audio.play('scream2', pos(e, 0.8), 0.9, rnd(0.6, 0.7)); break;
         case 'twistedRise': audio.play('growl', pos(e, 0.8), 0.9, 1.3); break;
         case 'twistedLunge': audio.play('roar2', pos(e, 1.2), 0.9, rnd(1.35, 1.5)); break;
+        case 'twistedSlash': audio.play('ceifada', pos(e, 1.4), 0.9, rnd(0.92, 1.08)); break;
         case 'twistedHurt': audio.play('roar1', pos(e, 1.2), 1.0, rnd(1.4, 1.6)); break;
         case 'twistedDown': audio.play('scream3', pos(e, 0.5), 1.0, rnd(0.6, 0.7)); break;
         case 'tstep': audio.play('mstep', pos(e, 0.2), 0.3, rnd(1.3, 1.5)); break;

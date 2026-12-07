@@ -64,14 +64,26 @@ O que pode e o que não pode:
 - **Não renomeie nem apague** os grupos que o jogo procura pelo nome. A lista está em `src/render/carniceiro/ossos.ts`: `base`, `tronco_*`, `peito_*`, `pescoco_*`, `cabeca_*`, `queixo_*`, `ombro_*`, `cotovelo_*`, `mao_*` (para `topo`, `esq` e `dir`) e `morte_*` (as seis mãos da cena de morte, que ficam encolhidas fora dela). Se um sumir, o jogo segue sem aquela parte e avisa no console.
 - Grupos que começam com `mecha_`, `tira_`, `dedo_` e `polegar_` são opcionais: cabelo e tiras balançam sozinhos, dedos fecham. Pode criar mais com o mesmo prefixo (uma mecha pode ter um filho terminado em `_ponta`).
 - **São duas texturas do mesmo tamanho**: a 1ª é a cor; a 2ª (`carniceiro_brilho`) é o que brilha no escuro — pinte nela só os olhos e o que deve acender, o resto fica preto.
-- A frente do modelo é o norte do Blockbench; 16 unidades = 1 m; o topo da cabeça deve ficar abaixo de 2,2 m para passar nas portas.
+- A frente do modelo é o norte do Blockbench; 16 unidades = 1 m; mantenha o topo da cabeça abaixo de 2,2 m no arquivo. No jogo ele se ergue uns 45 cm acima disso e se abaixa sozinho para passar sob as portas (2,3 m).
 - Só cubos: malhas (mesh), locators e outros tipos de peça o jogo não lê. Se o arquivo tiver uma, o Carniceiro aparece só como gosma, sem os corpos, e o console do navegador (F12) diz qual peça tirar.
 - O jogo usa sempre a 1ª textura como cor e a 2ª como brilho, em todos os cubos; ignora "inflate", rotação de UV por face e uma 3ª textura. Um cubo novo precisa ter textura nas faces para aparecer.
 
 `npm run modelo:carniceiro` gera o modelo inicial de novo e **se recusa a sobrescrever** o arquivo (só com `--force`): depois de ajustar à mão, não rode com `--force`, ou o ajuste se perde.
 
+### Ajustar o Retorcido no Blockbench
+
+O Retorcido também é um modelo do Blockbench: `src/assets/modelos/retorcido.bbmodel`, em pé e reto na pose de descanso, com uma lâmina de foice no lugar da cabeça. A vitrine dele é `http://localhost:5173/?vitrine=retorcido` (um botão por estado, inclusive "Ceifada"). Valem as mesmas regras do Carniceiro (só cubos, frente = norte, 16 unidades = 1 m, salvar por cima), com estas diferenças:
+
+- Os grupos que o jogo procura estão em `src/render/retorcido/ossos.ts`: `quadril`, `coluna`, `peito`, `pescoco`, `cabeca`, `lamina`, `lamina_ponta` e, para `esq` e `dir`, `braco_*`, `antebraco_*`, `mao_*`, `perna_*`, `canela_*`, `pe_*`. Os `dedo_*` são opcionais.
+- A lâmina inteira está no grupo `lamina`: gire ou redesenhe à vontade. No arquivo ela aponta para a frente; o jogo a levanta e abaixa girando `pescoco` e `cabeca`.
+- Mover o pivô de um grupo muda onde a junta fica no jogo. **Não mude o comprimento das pernas** (coxa de 8 unidades, canela de 7,68): os passos são calculados com essas medidas, e os pés afundariam ou flutuariam.
+- É uma textura só (`retorcido.png`), sem a de brilho.
+- Se o arquivo não puder ser lido, os Retorcidos ficam invisíveis e o console (F12) diz o motivo.
+
+`npm run modelo:retorcido` gera o modelo inicial de novo e também se recusa a sobrescrever sem `--force`.
+
 ## O que ainda é provisório
 
-- Texturas e móveis são feitos por código. O Carniceiro já é um modelo do Blockbench (gerado por script como ponto de partida, para ajustar à mão); os outros monstros ainda são feitos por código.
+- Texturas e móveis são feitos por código. O Carniceiro e o Retorcido já são modelos do Blockbench (gerados por script como ponto de partida, para ajustar à mão); A Mão ainda é feita por código.
 - Todos os sons são sintetizados.
 - A Mão (segundo inimigo) não está nesta versão.

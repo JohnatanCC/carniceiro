@@ -9,7 +9,7 @@ import type { Twisted, TState } from './sim/twisted';
 
 /** Showcase page (?vitrine=retorcido): one Retorcido, an orbit camera, a button per state, and the shotgun. */
 const STATES: [TState, string][] = [['asleep', 'Dormindo'], ['waking', 'Acordando'], ['chase', 'Perseguindo'], ['recoil', 'Levou tiro'], ['dodge', 'Desviando'],
-  ['windup', 'Preparando o bote'], ['lunge', 'Bote'], ['recover', 'Recuperando'], ['down', 'Nocauteado'], ['home', 'Voltando']];
+  ['windup', 'Preparando o bote'], ['lunge', 'Bote'], ['ceifar', 'Ceifada (repete)'], ['recover', 'Recuperando'], ['down', 'Nocauteado'], ['home', 'Voltando']];
 /** walking speed per state (m/s), as in the game; dodging strafes round the centre facing it */
 const SPEED: Partial<Record<TState, number>> = { chase: 3.6, dodge: 2.4, home: 1.6, recoil: 2.6 };
 
@@ -36,6 +36,7 @@ function Showcase({ state, light, walk }: { state: TState; light: boolean; walk:
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.1); t.current += dt;
     if (e.state !== state) { e.state = state; e.t = 0; } else e.t += dt;
+    if (state === 'ceifar' && e.t > 1.6) e.t = 0;   // the reap again, to look at it
     const sp = walk ? SPEED[state] ?? 0 : 0;
     // treadmill: it walks for real (the gait follows the distance) but the view keeps it in the middle; the floor scrolls under it
     const dir = state === 'dodge' ? [1, 0] : state === 'recoil' ? [0, -1] : [0, 1];

@@ -105,6 +105,23 @@ export const golpe: Sfx = (sr, rnd = Math.random) => {
   return finish(d, sr, 1.5, 0.001, 0.04);
 };
 
-export const SFX: Record<string, Sfx> = { gosma, baque, tesoura, golpe };
+/**
+ * The Retorcido's reap, played when he rears back: the blade cutting the air (a hiss that rises for CUT seconds, the
+ * moment the sim makes the cut) and then ringing as it comes through.
+ */
+export const ceifada: Sfx = (sr, rnd = Math.random) => {
+  const d = new Float32Array(Math.floor(sr * 0.72)), air = band(sr), air2 = band(sr), CUT = 0.35, f0 = 2500 + 700 * rnd();
+  const PART = [1, 1.51, 2.27, 3.1], DECAY = [13, 17, 24, 32], AMP = [0.6, 0.5, 0.42, 0.3];
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, n = rnd() * 2 - 1, u = Math.min(1, t / CUT), after = t - CUT;
+    const env = after < 0 ? u * u * u : Math.exp(-after * 16);
+    let v = (air(n, 350 + 2400 * u * u, 0.45) + air2(n, 700 + 2200 * u * u, 0.6) * 0.4) * env * 0.6;
+    if (after >= 0) { const hit = Math.min(1, after / 0.004); for (let k = 0; k < 4; k++) v += Math.sin(TAU * f0 * PART[k] * after) * Math.exp(-after * DECAY[k]) * AMP[k] * hit; }
+    d[i] = v;
+  }
+  return finish(d, sr, 1.2, 0.01, 0.06);
+};
+
+export const SFX: Record<string, Sfx> = { gosma, baque, tesoura, golpe, ceifada };
 /** how many takes of a sound audio.ts keeps, named `gosma0`, `gosma1`…: repeated sounds must not repeat exactly */
-export const TAKES: Record<string, number> = { gosma: 4, baque: 1, tesoura: 2, golpe: 3 };
+export const TAKES: Record<string, number> = { gosma: 4, baque: 1, tesoura: 2, golpe: 3, ceifada: 3 };
