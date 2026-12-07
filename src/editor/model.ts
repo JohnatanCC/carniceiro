@@ -1,5 +1,7 @@
-import { W, idx, type Ramp, type ZoneKind } from '../sim/map';
-import { seedOf, type Wear, type DecalDef } from '../sim/visual';
+import { W, idx, isOpen, type Ramp, type ZoneKind, type GameMap } from '../sim/map';
+import { decalById } from '../render/textureSet';
+import { seedOf, type Wear, type DecalDef, type Face } from '../sim/visual';
+import { fitDecal, spotKeys } from '../sim/decals';
 import { parseLayout, type LayoutDef, type ZoneDef } from '../sim/layout';
 import { ESCOLA } from '../sim/layoutData';
 
@@ -240,6 +242,72 @@ export function setRegionMeta(m: EditMap, r: Region, patch: Partial<Pick<RegionM
   if (patch.kind && !patch.type) next.type = patch.kind === 'room' ? (ROOM_TYPES.some(([t]) => t === anchor.type) ? anchor.type : 'class') : patch.kind;
   const others = m.regions.filter((g) => !(g.level === r.level && r.cells.includes(idx(g.x, g.z))));
   return { ...m, regions: [...others, next] };
+}
+
+// ── wear decals ──
+// a decal fits by the game's own rules (sim/decals.ts), so the editor reads the map as the game will
+const games = new WeakMap<EditMap, GameMap>();
+const gameOf = (m: EditMap) => { let g = games.get(m); if (!g) { g = parseLayout(toLayout(m), []); games.set(m, g); } return g; };
+const spotsOf = (g: GameMap, d: DecalDef) => { const fit = fitDecal(g, d); return fit ? spotKeys(g, d, fit.cells) : [`${d.level}:x:${idx(d.x, d.z)}`]; };
+/** Sticks a decal on the map, in place of any it covers; the map stays as it is when the decal does not fit there. */
+export function placeDecal(m: EditMap, d: DecalDef): EditMap {
+  const g = gameOf(m), fit = fitDecal(g, d);
+  if (!fit) return m;
+  const mine = new Set(spotKeys(g, d, fit.cells));
+  return { ...m, decals: [...m.decals.filter((o) => !spotsOf(g, o).some((k) => mine.has(k))), { ...d }] };
+}
+/** Index of the hand-placed decal over cell (x, z) of a level (on its floor, ceiling or walls), or -1. */
+export function decalAt(m: EditMap, level: number, x: number, z: number, face?: Face): number {
+  const g = gameOf(m), at = idx(x, z);
+  for (let k = m.decals.length - 1; k >= 0; k--) {
+    const d = m.decals[k];
+    if (d.level !== level || (face && d.face !== face)) continue;
+    const cells = fitDecal(g, d)?.cells ?? [idx(d.x, d.z)];
+    if (cells.includes(at)) return k;
+  }
+  return -1;
+}
+export function eraseDecal(m: EditMap, level: number, x: number, z: number, face?: Face): EditMap {
+  const k = decalAt(m, level, x, z, face);
+  return k < 0 ? m : { ...m, decals: m.decals.filter((_, i) => i !== k) };
+}
+export const setWear = (m: EditMap, wear: Wear): EditMap => (m.wear === wear ? m : { ...m, wear });
+/** Floor cell → the face of its wall on that side: a wall north of the floor cell is its 'n' face. */
+const SIDES: { dx: number; dz: number; face: Exclude<Face, 'chao' | 'teto'> }[] = [{ dx: 0, dz: -1, face: 'n' }, { dx: 0, dz: 1, face: 's' }, { dx: 1, dz: 0, face: 'l' }, { dx: -1, dz: 0, face: 'o' }];
+/**
+ * Where a click puts a decal: (fx, fz) is the pointer inside cell (x, z). A wall cell takes it on its face toward the
+ * nearest floor cell; on a floor cell a wall decal goes to the wall nearer than 0.35 m, a floor or ceiling one right there.
+ * A wide decal slides back along the wall (or the floor) until it fits; null when there is nowhere to stick it.
+ */
+export function aimDecal(m: EditMap, level: number, x: number, z: number, fx: number, fz: number, id: string): DecalDef | null {
+  const t = decalById(id), g = gameOf(m);
+  if (!t) return null;
+  const open = (cx: number, cz: number) => isOpen(g, level, cx, cz);
+  const base = { level, id, rot: 0 as const, flip: false, scale: 1 };
+  const tryAll = (list: DecalDef[]) => list.find((d) => fitDecal(g, d)) ?? null;
+  const wc = Math.max(1, Math.ceil(t.w / 32 - 0.01)), hc = Math.max(1, Math.ceil(t.h / 32 - 0.01));
+  if (t.where === 'chao' || t.where === 'teto') {
+    if (!open(x, z)) return null;
+    const out: DecalDef[] = [];
+    for (let oz = 0; oz < hc; oz++) for (let ox = 0; ox < wc; ox++) out.push({ ...base, x: x - ox, z: z - oz, face: t.where });
+    return tryAll(out);
+  }
+  let fx0 = x, fz0 = z, side: (typeof SIDES)[number] | undefined;
+  if (cell(m, level, x, z) === '#') {
+    // the floor cell next to the wall that is nearest to the pointer
+    const px = x + fx, pz = z + fz;
+    const near = SIDES.map((s) => ({ s, cx: x - s.dx, cz: z - s.dz })).filter((c) => open(c.cx, c.cz))
+      .sort((a, b) => Math.hypot(a.cx + 0.5 - px, a.cz + 0.5 - pz) - Math.hypot(b.cx + 0.5 - px, b.cz + 0.5 - pz))[0];
+    if (!near) return null;
+    side = near.s; fx0 = near.cx; fz0 = near.cz;
+  } else {
+    if (!open(x, z)) return null;
+    const edge: Record<string, number> = { n: fz, s: 1 - fz, l: 1 - fx, o: fx };
+    side = SIDES.filter((s) => edge[s.face] < 0.35 && !open(x + s.dx, z + s.dz)).sort((a, b) => edge[a.face] - edge[b.face])[0];
+    if (!side) return null;
+  }
+  const ax = side.dx === 0 ? 1 : 0, az = 1 - ax;
+  return tryAll(Array.from({ length: wc }, (_, k) => ({ ...base, x: fx0 - ax * k, z: fz0 - az * k, face: side!.face })));
 }
 
 // ── to the game ──

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { H, W, idx, CEIL } from '../sim/map';
 import { parseLayout } from '../sim/layout';
 import { makeTextures, type Textures } from '../render/textures';
-import { buildWorld } from '../render/world';
+import { buildWorld, isWallMat } from '../render/world';
 import { Dynamic, type GameLike } from '../render/objects';
 import type { LightFn } from '../render/builder';
 import { toLayout, exitFront, type EditMap, type Cell } from './model';
@@ -13,7 +13,8 @@ import { wallFinish, DEFAULT_WALL } from '../sim/finishes';
 export type WallMode = 'alta' | 'cortada' | 'baixa';
 export const WALL_H: Record<WallMode, number> = { alta: H, cortada: 1.15, baixa: 0.14 };
 export interface Preview { cells: Cell[]; ok: boolean; h: number }
-export interface PointerInfo { button: number; shift: boolean }
+/** (fx, fz): where the pointer is inside its cell, 0–1 (the decal tool picks the wall side from it). */
+export interface PointerInfo { button: number; shift: boolean; fx: number; fz: number }
 export type ViewMode = 'planta' | '3d';
 export interface Measure { at: Cell; text: string }
 export interface ViewProps {
@@ -49,13 +50,13 @@ function Scene(p: ViewProps) {
     const gm = parseLayout(layout, problems);
     const group = new THREE.Group();
     let world;
-    try { world = buildWorld(gm, tex, { light: flat, ceilings: false, exit: !!p.map.exit }); }
-    catch { world = buildWorld(gm, tex, { light: flat, ceilings: false, exit: !!p.map.exit, decor: false, furniture: false }); }
+    try { world = buildWorld(gm, tex, { light: flat, ceilings: false, decals: true, exit: !!p.map.exit }); }
+    catch { world = buildWorld(gm, tex, { light: flat, ceilings: false, decals: true, exit: !!p.map.exit, decor: false, furniture: false }); }
     const fake = { map: gm, monster: { x: -99, y: -99, z: -99, state: 'patrol', fog: false, lockerId: -1 }, player: { action: null } } as unknown as GameLike;
     const dyn = new Dynamic(fake, flat, tex);
     for (let k = 0; k < 3; k++) dyn.update(0.016);
     group.add(world.group, dyn.group);
-    const wallMats = new Set(Object.entries(world.mats).filter(([k]) => k === 'wall' || k.startsWith('wall:')).map(([, m]) => m));
+    const wallMats = new Set(Object.entries(world.mats).filter(([k]) => isWallMat(k)).map(([, m]) => m));
     return { group, gm, wallMats, dispose() { world.dispose(); dyn.dispose(); } };
   }, [p.map, tex]);
   useEffect(() => () => built.dispose(), [built]);
@@ -133,7 +134,7 @@ function Scene(p: ViewProps) {
   });
 
   const cellOf = (e: ThreeEvent<PointerEvent>): Cell => [Math.floor(e.point.x), Math.floor(e.point.z)];
-  const info = (e: ThreeEvent<PointerEvent>): PointerInfo => ({ button: e.nativeEvent.button, shift: e.nativeEvent.shiftKey });
+  const info = (e: ThreeEvent<PointerEvent>): PointerInfo => ({ button: e.nativeEvent.button, shift: e.nativeEvent.shiftKey, fx: e.point.x - Math.floor(e.point.x), fz: e.point.z - Math.floor(e.point.z) });
   const y0 = p.level * H;
   return (
     <>

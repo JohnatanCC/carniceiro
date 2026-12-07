@@ -74,7 +74,7 @@ const SCALES = [0.75, 1, 1.25];
 const FACES = ['n', 's', 'l', 'o'] as const;
 
 /** Taken spots: floor cells, ceiling cells and wall faces, by level. */
-const spotKeys = (map: GameMap, d: DecalDef, cells: number[]) => cells.map((i) => `${d.level}:${d.face === 'chao' ? 'c' : d.face === 'teto' ? 't' : d.face}:${i}`);
+export const spotKeys = (map: GameMap, d: DecalDef, cells: number[]) => cells.map((i) => `${d.level}:${d.face === 'chao' ? 'c' : d.face === 'teto' ? 't' : d.face}:${i}`);
 
 /** The decals the map spreads by itself: same map, same decals; a pick depends only on its own place and the seed. */
 export function autoDecals(map: GameMap): DecalDef[] {

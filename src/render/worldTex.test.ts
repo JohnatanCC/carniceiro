@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { parseLayout, type LayoutDef } from '../sim/layout';
 import { W } from '../sim/map';
-import { buildWorld } from './world';
+import { buildWorld, isWallMat } from './world';
 import type { Textures } from './textures';
 
 const tex = new Proxy({}, { get: () => new THREE.Texture() }) as Textures;
@@ -35,5 +35,12 @@ describe('world with the pixel-art textures', () => {
     const d = def({ decals: [{ level: 0, x: 2, z: 2, face: 'chao', id: 'mancha_1', rot: 0, flip: false, scale: 1 }], wear: 'nenhum' });
     expect(buildWorld(parseLayout(d, []), tex, { light: flat, exit: false }).mats['decal:mancha_1']).toBeDefined();
     expect(buildWorld(parseLayout(d, []), tex, { light: flat, exit: false, decals: false }).mats['decal:mancha_1']).toBeUndefined();
+  });
+  it('tells wall materials apart, so the editor can cut the walls', () => {
+    const w = buildWorld(parseLayout(def(), []), tex, { light: flat, exit: false });
+    const walls = Object.keys(w.mats).filter(isWallMat);
+    expect(walls.some((k) => k.startsWith('surf:barrado_'))).toBe(true);
+    expect(walls.some((k) => k.startsWith('surf:ladrilho_'))).toBe(false);
+    expect(isWallMat('decal:racha_p')).toBe(true); expect(isWallMat('decal:mancha_1')).toBe(false); expect(isWallMat('surf:forro_a:ffffff')).toBe(false);
   });
 });

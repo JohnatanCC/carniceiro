@@ -6,13 +6,21 @@ import { Textures } from './textures';
 import { Finish, FinishPart, wallFinish, floorFinish, DEFAULT_WALL, DEFAULT_FLOOR, DEFAULT_YARD, LOWER_H } from '../sim/finishes';
 import { variantAt, type DecalDef } from '../sim/visual';
 import { allDecals, decalHeight } from '../sim/decals';
-import { decalById, decalKey } from './textureSet';
+import { decalById, decalKey, SURFACES } from './textureSet';
 import { buildFurniture } from './furniture';
 import { buildDecor } from './decor';
 
 export interface World { group: THREE.Group; light: LightFn; mats: Record<string, THREE.Material>; dispose(): void }
 /** The editor draws the same world without ceilings, under a flat light. `decals: false` leaves out the wear decals. */
 export interface WorldOpts { light?: LightFn; ceilings?: boolean; decals?: boolean; exit?: boolean; furniture?: boolean; decor?: boolean }
+
+const WALL_TEX = new Set<string>(SURFACES.filter((s) => s.kind === 'parede').map((s) => s.id));
+/** Whether a material of the world is on the walls (the editor cuts those at the chosen height): wall surfaces and wall decals. */
+export function isWallMat(key: string): boolean {
+  if (key.startsWith('surf:')) return WALL_TEX.has(key.slice(5, key.lastIndexOf('_')));
+  if (key.startsWith('decal:')) { const w = decalById(key.slice(6))?.where; return !!w && w !== 'chao' && w !== 'teto'; }
+  return key === 'wall';
+}
 
 export function buildWorld(map: GameMap, tex: Textures, opts: WorldOpts = {}): World {
   const light = opts.light ?? makeLight(map);
