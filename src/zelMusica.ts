@@ -263,14 +263,8 @@ const ACA = [
   { g: 43, pad: [50, 55, 62, 67], coro: [62, 67, 70] }, { g: 43, pad: [50, 55, 62, 67], coro: [62, 67, 70] },
   { g: 45, pad: [49, 57, 64, 69], coro: [61, 64, 69] }, { g: 45, pad: [49, 57, 64, 69], coro: [61, 64, 69] },
 ];
-/** the theme over the chase: [bar, beat, beats, note] */
-const TEMA_A: [number, number, number, number][] = [
-  [0, 0, 2, 74], [0, 2, 1, 69], [0, 3, 1, 74], [1, 0, 3, 77], [1, 3, 1, 76],
-  [2, 0, 2, 74], [2, 2, 1, 72], [2, 3, 1, 70], [3, 0, 3, 77], [3, 3, 1, 74],
-  [4, 0, 2, 79], [4, 2, 1, 77], [4, 3, 1, 74], [5, 0, 2, 74], [5, 2, 2, 70],
-  [6, 0, 2, 76], [6, 2, 2, 73], [7, 0, 4, 69],
-];
 function arranjoA(x: Mix, b: number) {
+  if (b === 3) { perseguicao(x); return; }
   const g = GA, q = (c: number, s: number) => quando(g, c, s), beat = g.passo * 4, bar = beat * 4;
   // far: the low strings and a hum under them, a slow drum, the wire somewhere in the dark
   for (let c = 0; c < 8; c += 2) {
@@ -305,33 +299,65 @@ function arranjoA(x: Mix, b: number) {
     toca(x, q(c, 0), bar * 2, [ACA[c].coro[2] + 12, ACA[c].coro[2] + 13], 0.5, TREMOLO, 0.4);
   }
   bigorna(x, q(3, 12), 0.6, 400, -0.5); bigorna(x, q(7, 12), 0.7, 380, 0.5);
-  if (b === 2) { subida(x, q(7, 0), q(8, 0), 0.6); return; }
-  // the chase: guitars galloping in open chords, double kick, the theme on the brass, the strings running, the choir full
+  subida(x, q(7, 0), q(8, 0), 0.6);
+}
+
+/**
+ * The chase: not the march any more but a climb. The roots go up a half step every two bars (D, E♭, E, then F and F♯
+ * a bar each) and drop back to D at the top of the loop; the guitars and the strings hammer sixteenths, the violins
+ * shriek a half step, the brass stabs a cluster with the tritone off the beat, and under it all a tone that never stops
+ * rising (a Shepard glissando). Everything gets louder bar by bar; the last two bars put the snare on every beat.
+ */
+const RAIZ_FUGA = [38, 38, 39, 39, 40, 40, 41, 42];
+function perseguicao(x: Mix) {
+  const g = GA, q = (c: number, s: number) => quando(g, c, s), bar = g.passo * 16;
+  shepard(x, dur(g), 1);
   for (let c = 0; c < 8; c++) {
-    const r = ACA[c].g;
+    const r = RAIZ_FUGA[c], cr = 0.72 + 0.04 * c;
+    toca(x, q(c, 0), bar - 0.05, [r - 12, r], cr, CORDAS_GRAVES);
     for (let s = 0; s < 16; s++) {
-      const t = x.solto(q(c, s), 3), gal = s % 4 !== 1;   // gallop: eighth, sixteenth, sixteenth
-      if (gal) toca(x, t, s % 4 === 0 ? 0.15 : 0.08, [r, r + 7, r + 12], s === 0 ? 1.1 : 0.8, s % 4 === 0 ? GUITARRA : ABAFADA);
-      if (gal) toca(x, t, 0.12, [r - 12], 0.8, BAIXO);
-      bumbo(x, t, s % 4 === 0 ? 0.95 : 0.6);
-      if (s % 2 === 0) chimbal(x, t, s % 4 === 0 ? 0.9 : 0.6);
-      const arp = [ACA[c].coro[0], ACA[c].coro[1], ACA[c].coro[2], ACA[c].coro[1]][s % 4] + 12;
-      toca(x, t, 0.1, [arp], s % 4 === 0 ? 0.9 : 0.65, SPICCATO, 0.35);
+      const t = x.solto(q(c, s), 3), acc = s % 3 === 0 && s < 15;   // accents in threes against the bar: 1, 4, 7, 10, 13
+      toca(x, t, 0.1, acc ? [r, r + 7, r + 12] : [r, r + 7], (acc ? 1.05 : 0.75) * cr, acc ? GUITARRA : ABAFADA);
+      toca(x, t, 0.1, [r - 12], 0.8 * cr, BAIXO);
+      bumbo(x, t, (s % 4 === 0 ? 0.95 : 0.65) * cr);
+      chimbal(x, t, s % 2 ? 0.5 : 0.85);
+      toca(x, t, 0.09, [r + 36 + (s % 2)], (s % 4 === 0 ? 0.9 : 0.6) * cr, SPICCATO, 0.35);
+      if (s % 2 === 0) toca(x, t, 0.1, [r + 12 + (s % 8 === 6 ? 1 : 0)], 0.8 * cr, CELLO_STAC, -0.3);
     }
-    caixa(x, x.solto(q(c, 4)), 1); caixa(x, x.solto(q(c, 12)), 1);
-    taiko(x, q(c, 0), 0.9, 0.9, -0.4); taiko(x, q(c, 8), 0.8, 1.05, 0.4);
-    timpano(x, q(c, 0), r - 12, 0.8);
-    if (c % 2 === 0) prato(x, q(c, 0), 1);
-    if (c % 2 === 1) bigorna(x, q(c, 14), 0.8, 420, c % 4 === 1 ? -0.6 : 0.6);
+    for (const bt of c >= 6 ? [0, 1, 2, 3] : [1, 3]) caixa(x, x.solto(q(c, bt * 4)), cr);
+    taiko(x, q(c, 0), 0.95, 0.9, -0.4); taiko(x, q(c, 8), 0.85, 1.05, 0.4);
+    timpano(x, q(c, 0), r - 12, 0.85 * cr);
+    prato(x, q(c, 0), c % 2 ? 0.75 : 1);
+    bigorna(x, q(c, 14), 0.8 * cr, 420 + 30 * c, c % 2 ? 0.6 : -0.6);
+    for (const s of [2, 7, 10, 15]) toca(x, q(c, s) + 0.01, 0.16, [r + 12, r + 13, r + 18], 0.85 * cr, METAIS, s % 2 ? 0.3 : -0.3);
   }
-  for (const [c, bt, n, m] of TEMA_A) {
-    toca(x, q(c, bt * 4) + 0.01, n * beat - 0.05, [m, m - 12], 0.9, METAIS, -0.15);
-    toca(x, q(c, bt * 4) + 0.02, n * beat - 0.05, [m - 24], 0.7, TROMPAS, 0.15);
+  // a blow at every step up
+  for (const c of [0, 2, 4, 6, 7]) toca(x, q(c, 0), c >= 6 ? bar * 0.9 : bar * 1.5, [RAIZ_FUGA[c] - 12, RAIZ_FUGA[c], RAIZ_FUGA[c] + 6], c === 0 ? 1 : 0.85, BRAAM);
+  // choir and high strings held on a half step, climbing with the roots
+  for (let c = 0; c < 8; c += 2) {
+    const r = RAIZ_FUGA[c];
+    toca(x, q(c, 0) + 0.05, bar * 2 - 0.15, [r + 24, r + 25, r + 31], 0.8 + 0.05 * c, CORO_A);
+    toca(x, q(c, 0), bar * 2, [r + 38, r + 39], 0.55 + 0.06 * c, TREMOLO, 0.4);
   }
-  for (let c = 0; c < 8; c += 2) toca(x, q(c, 0) + 0.05, bar * 2 - 0.2, [...ACA[c].coro, ACA[c].coro[0] + 12], 0.9, CORO_A);
-  toca(x, q(0, 0), bar, [26, 38, 45], 1, BRAAM); toca(x, q(4, 0), bar, [31, 43, 50], 0.9, BRAAM);
-  for (let s = 8; s < 16; s++) taiko(x, q(7, s), 0.5 + s * 0.04, s % 2 ? 1.2 : 0.95, s % 2 ? 0.5 : -0.5);
-  subida(x, q(6, 8), q(8, 0), 0.8);
+  arranhao(x, q(1, 8), 2.5, 0.6, 2600); arranhao(x, q(5, 8), 2.5, 0.7, 3000);
+  for (let s = 8; s < 16; s++) taiko(x, q(7, s), 0.55 + s * 0.03, s % 2 ? 1.2 : 0.95, s % 2 ? 0.5 : -0.5);
+  subida(x, q(6, 0), q(8, 0), 0.9);
+}
+/**
+ * A tone that rises forever: one voice gliding up six octaves over six loops, fading in at the bottom and out at the
+ * top, written round the loop six times over, so at any moment six octaves of it are rising together and the loop's
+ * end is its start.
+ */
+function shepard(x: Mix, L: number, vel: number) {
+  const K = 6, f0 = 45;
+  x.toca(0, 'shepard', K * L, 0.35, (l, r) => {
+    const n = l.length, sr = x.sr; let ph = 0;
+    for (let i = 0; i < n; i++) {
+      const u = i / n; ph += TAU * f0 * 2 ** (K * u) / sr;
+      const v = (Math.sin(ph) + 0.35 * Math.sin(2 * ph) + 0.15 * Math.sin(3 * ph)) * Math.sin(Math.PI * u) ** 2 * 0.09 * vel;
+      l[i] = v; r[i] = v * 0.97;
+    }
+  });
 }
 
 /** Seconds in one loop (all four sections are this long). */
@@ -341,8 +367,8 @@ export function zelMusica(band: number): Musica {
   return (sr, rnd = Math.random) => {
     const x = new Mix(sr, Math.round(DURACAO * sr), rnd);
     arranjoA(x, clamp(Math.round(band), 0, 3));
-    hall(x, 2.6);
-    return mestre(x, 0.3);
+    hall(x, band >= 3 ? 1.8 : 2.6);   // the chase drier: closer, harder
+    return mestre(x, band >= 3 ? 0.44 : 0.3);   // the chase hits harder
   };
 }
 /** The name audio.terror plays it under (`own`; the section is added to it), and the built loops by name: `zelMusica0` … `zelMusica3`. */
