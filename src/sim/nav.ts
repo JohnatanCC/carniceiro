@@ -74,6 +74,8 @@ export class Nav {
         if (nx < 0 || nz < 0 || nx >= W || nz >= W) continue;
         if (d >= 4 && !(this.okAt(cx + dx, cz, h) && this.okAt(cx, cz + dz, h))) continue;
         const nc = idx(nx, nz);
+        // onto or off a stair ramp only straight: cutting that corner the body goes down the ramp's side, below the floor it meant to reach
+        if (d >= 4 && (this.map.ramp[c] || this.map.ramp[nc])) continue;
         for (let l = 0; l < 3; l++) {
           const j = l * N + nc, h2 = nodeH[j];
           if (h2 !== h2 || state[j] || Math.abs(h2 - h) > STEP) continue;

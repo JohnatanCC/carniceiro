@@ -30,6 +30,16 @@ export function canStand(m: GameMap, b: Body, x: number, z: number): boolean {
 }
 
 /**
+ * The body fits at (x, z) both at its height now and at the height it will stand there: stepping off the side of a
+ * stair ramp drops it to the floor beside, where the ramp's edge may be more than a step above it.
+ */
+function standsAt(m: GameMap, b: Body, x: number, z: number): boolean {
+  if (!canStand(m, b, x, z)) return false;
+  const y = surface(m, x, z, b.y);
+  return y === null || y === b.y || canStand(m, { ...b, y }, x, z);
+}
+
+/**
  * One step of the body: it turns to the input's yaw, then goes on with a vault if it is in one, else walks with
  * collision and corner sliding. `speedMul` above 1 is a speed boost (it also makes the walk a run). Returns the
  * distance walked (0 while vaulting).
@@ -49,8 +59,11 @@ export function stepBody(m: GameMap, b: Body, input: Input, dt: number, speedMul
   const fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw), rx = Math.cos(b.yaw), rz = -Math.sin(b.yaw);
   const dx = ((fx * input.mz + rx * input.mx) / len) * sp * dt, dz = ((fz * input.mz + rz * input.mx) / len) * sp * dt;
   const ox = b.x, oz = b.z, speedDt = sp * dt;
-  if (canStand(m, b, b.x + dx, b.z)) b.x += dx; else if (Math.abs(dx) > 1e-4) slideCorner(m, b, 'x', dx, speedDt);
-  if (canStand(m, b, b.x, b.z + dz)) b.z += dz; else if (Math.abs(dz) > 1e-4) slideCorner(m, b, 'z', dz, speedDt);
+  // somewhere it cannot stand already (stuck in a wall): any step to open ground gets it out
+  const free = !canStand(m, b, b.x, b.z);
+  const fits = (x: number, z: number) => (free ? surface(m, x, z, b.y) !== null : standsAt(m, b, x, z));
+  if (fits(b.x + dx, b.z)) b.x += dx; else if (Math.abs(dx) > 1e-4) slideCorner(m, b, 'x', dx, speedDt);
+  if (fits(b.x, b.z + dz)) b.z += dz; else if (Math.abs(dz) > 1e-4) slideCorner(m, b, 'z', dz, speedDt);
   const s = surface(m, b.x, b.z, b.y); if (s !== null) b.y = s;
   return Math.hypot(b.x - ox, b.z - oz);
 }
@@ -61,7 +74,7 @@ export function stepBody(m: GameMap, b: Body, input: Input, dt: number, speedMul
  */
 function slideCorner(m: GameMap, b: Body, axis: 'x' | 'z', d: number, speedDt: number): boolean {
   const step = Math.min(CORNER_SLIDE, speedDt);
-  const at = (along: number, side: number) => (axis === 'x' ? canStand(m, b, b.x + along, b.z + side) : canStand(m, b, b.x + side, b.z + along));
+  const at = (along: number, side: number) => (axis === 'x' ? standsAt(m, b, b.x + along, b.z + side) : standsAt(m, b, b.x + side, b.z + along));
   for (const sign of [1, -1]) {
     if (!at(d, sign * CORNER_SLIDE) || !at(0, sign * step)) continue;
     if (axis === 'x') b.z += sign * step; else b.x += sign * step;

@@ -75,3 +75,33 @@ describe('vault duration', () => {
     expect(b.vault!.dur).toBe(1.7);
   });
 });
+
+describe('stair ramps', () => {
+  it('walking off the side of a ramp never leaves the body where it cannot stand', () => {
+    const m = buildMap(3, undefined, { keys: 5, size: 'medio' });
+    let bad = 0, tried = 0;
+    for (let i = 0; i < W * W; i++) {
+      if (!m.ramp[i]) continue;
+      const cx = i % W, cz = Math.floor(i / W);
+      for (const [ox, oz] of [[0.5, 0.35], [0.5, 0.65], [0.35, 0.5], [0.65, 0.5]]) for (let a = 0; a < 16; a++) {
+        const x = cx + ox, z = cz + oz;
+        const b: Body = { x, y: 0, z, yaw: (a / 16) * Math.PI * 2, vault: null, moving: false, running: false, sneaking: false };
+        // stand it on the ramp at its height there
+        for (const h of [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]) { b.y = h; if (canStand(m, b, x, z)) break; }
+        if (!canStand(m, b, x, z)) continue;
+        tried++;
+        for (let k = 0; k < 40; k++) { stepBody(m, b, { ...noInput(), mz: 1, yaw: b.yaw }, 1 / 60, 1.15); if (!canStand(m, b, b.x, b.z)) { bad++; break; } }
+      }
+    }
+    expect(tried).toBeGreaterThan(50);
+    expect(bad).toBe(0);
+  });
+  it('a body already stuck where it cannot stand can walk out', () => {
+    const m = buildMap(3, undefined, { keys: 5, size: 'medio' });
+    // the spot the bots found: beside the foot of a ramp, on the floor, grazing the ramp
+    const b: Body = { x: 8.42, y: 0, z: 4.04, yaw: Math.PI, vault: null, moving: false, running: false, sneaking: false };
+    expect(canStand(m, b, b.x, b.z)).toBe(false);
+    for (let k = 0; k < 30; k++) stepBody(m, b, { ...noInput(), mz: 1, yaw: Math.PI }, 1 / 60);
+    expect(canStand(m, b, b.x, b.z)).toBe(true);
+  });
+});
