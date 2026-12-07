@@ -55,8 +55,42 @@ export interface Doors { keys: number; need: number; open: boolean; timer: numbe
 export interface Result { dreamers: { id: string; outcome: 'fugiu' | 'caiu' | 'saiu' }[]; nightmareWins: boolean; kills: number }
 export interface Alert { x: number; y: number; z: number; t: number }
 export interface Scratch { x: number; y: number; z: number; yaw: number; t: number }
-export interface SnapPlayer { id: string; side: Side; x: number; y: number; z: number; yaw: number; moving: boolean; running: boolean; sneaking: boolean; vault: Vault | null; ack: number }
-export interface Snap { t: number; players: SnapPlayer[] }
+/** a dreamer's state as everyone sees it */
+export interface SonSnap {
+  hp: number; chances: number; life: SonState['life']; respawn: number; keys: number; medkit: number;
+  loaded: number; reserve: number; reloading: number; action: MAction | null; skill: SonState['skill']; aura: boolean;
+  corpse: SonState['corpse'];
+}
+export interface SnapPlayer {
+  id: string; side: Side; x: number; y: number; z: number; yaw: number; moving: boolean; running: boolean; sneaking: boolean; vault: Vault | null; ack: number;
+  /** how the body moves now (the guest's prediction uses it) */
+  speedMul: number; frozen: boolean; forward: boolean;
+  son?: SonSnap; pes?: { attack: PesState['attack']; stun: number; breaking: boolean };
+  /** the text for what this player looks at */
+  prompt: string | null;
+}
+/** The world as everyone must see it alike: one char per container/pallet, and the small lists. */
+export interface WorldState {
+  /** per container: '0' not searched, '1' searched */
+  searched: string;
+  /** per container: '-' nothing, 'k' key, 'm' medkit, 'l' lock */
+  loot: string;
+  /** per pallet: 'u' up, 'd' down, 'b' broken */
+  pallets: string;
+  dropped: Dropped[]; doors: Doors; alerts: Alert[]; scratches: Scratch[]; result: Result | null;
+}
+export interface Snap { t: number; players: SnapPlayer[]; world: WorldState; events: GameEvent[] }
+const LOOT: Record<string, string> = { key: 'k', medkit: 'm', lock: 'l' };
+const UNLOOT: Record<string, 'key' | 'medkit' | 'lock' | null> = { k: 'key', m: 'medkit', l: 'lock', '-': null };
+/** Puts the host's world on a guest's map: containers searched and their loot, barricades down or broken (with their blocking). */
+export function applyWorld(m: GameMap, w: WorldState): void {
+  m.containers.forEach((c, k) => { c.searched = w.searched[k] === '1'; c.loot = UNLOOT[w.loot[k]] ?? null; });
+  m.pallets.forEach((pl, k) => {
+    const st = w.pallets[k];
+    if (st === 'd' && pl.state === 'up') dropPalletRule(m, pl);
+    else if (st === 'b' && pl.state !== 'broken') { if (pl.state === 'up') dropPalletRule(m, pl); breakPallet(m, pl); }
+  });
+}
 
 /**
  * One fixed step of one player: walk, then vault the window ahead on a fresh interact press. A frozen body only
@@ -515,10 +549,28 @@ export class Match {
     this.dropKeys(p);
     s.life = 'saiu'; s.corpse = null;
   }
-  snap(): Snap {
+  /** Everything a guest needs for this moment; `events` are the ones since the last snap. */
+  snap(events: GameEvent[] = []): Snap {
+    return { t: this.time, players: [...this.players.values()].filter((p) => p.son?.life !== 'saiu').map((p) => this.snapOf(p)), world: this.world(), events };
+  }
+  snapOf(p: MPlayer): SnapPlayer {
+    const b = p.body, mods = modsOf(p), s = p.son, g = s?.inv.gun;
     return {
-      t: this.time,
-      players: [...this.players.values()].filter((p) => p.son?.life !== 'saiu').map(({ id, side, body: b, ack }) => ({ id, side, x: b.x, y: b.y, z: b.z, yaw: b.yaw, moving: b.moving, running: b.running, sneaking: b.sneaking, vault: b.vault && { ...b.vault }, ack })),
+      id: p.id, side: p.side, x: b.x, y: b.y, z: b.z, yaw: b.yaw, moving: b.moving, running: b.running, sneaking: b.sneaking, vault: b.vault && { ...b.vault }, ack: p.ack,
+      speedMul: mods.speedMul, frozen: mods.frozen, forward: !!mods.forward, prompt: this.promptOf(p.id),
+      ...(s && g ? { son: { hp: s.hp, chances: s.chances, life: s.life, respawn: s.respawn, keys: s.inv.keys, medkit: s.inv.medkit, loaded: g.loaded, reserve: g.reserve, reloading: g.reloading, action: s.action && { ...s.action }, skill: s.skill && { ...s.skill }, aura: s.aura, corpse: s.corpse && { ...s.corpse } } } : {}),
+      ...(p.pes ? { pes: { attack: p.pes.attack, stun: p.pes.stun, breaking: !!p.pes.breaking } } : {}),
+    };
+  }
+  world(): WorldState {
+    const m = this.map;
+    return {
+      searched: m.containers.map((c) => (c.searched ? '1' : '0')).join(''),
+      loot: m.containers.map((c) => (c.loot ? LOOT[c.loot] : '-')).join(''),
+      pallets: m.pallets.map((pl) => pl.state[0]).join(''),
+      dropped: this.dropped.map((d) => ({ ...d })), doors: { ...this.doors },
+      alerts: this.alerts.map((a) => ({ ...a })), scratches: this.scratches.map((c) => ({ ...c })),
+      result: this.result,
     };
   }
 }

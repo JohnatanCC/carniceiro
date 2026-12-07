@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import type { Snap } from '../sim/match';
 import { Interp } from './interp';
 
-const snap = (t: number, xs: Record<string, number>): Snap => ({
+const snap = (t: number, xs: Record<string, number>): Pick<Snap, 't' | 'players'> => ({
   t,
-  players: Object.entries(xs).map(([id, x]) => ({ id, side: 'sonhador' as const, x, y: 0, z: 0, yaw: 0, moving: true, running: false, sneaking: false, vault: null, ack: 0 })),
+  players: Object.entries(xs).map(([id, x]) => ({ id, side: 'sonhador' as const, x, y: 0, z: 0, yaw: 0, moving: true, running: false, sneaking: false, vault: null, ack: 0, speedMul: 1, frozen: false, forward: false, prompt: null })),
 });
 
 describe('Interp', () => {

@@ -7,7 +7,7 @@ import { MAX_PESADELOS, MAX_SONHADORES, type Side } from '../sim/side';
 export type MapSize = 'dinamico' | 'pequeno' | 'medio' | 'grande';
 export type Keys = 'dinamico' | number;
 export interface Member { id: string; name: string; side: Side; ready: boolean }
-export interface Settings { size: MapSize; keys: Keys }
+export interface Settings { size: MapSize; keys: Keys; friendlyFire: boolean }
 export interface RoomState { code: string; host: string; members: Member[]; settings: Settings; countdown: number | null }
 
 export const COUNTDOWN = 3, MAX_KEYS = 12;
@@ -16,7 +16,7 @@ const count = (s: RoomState, side: Side) => s.members.filter((m) => m.side === s
 const unready = (s: RoomState): RoomState => ({ ...s, members: s.members.map((m) => ({ ...m, ready: false })), countdown: null });
 
 export function newRoom(code: string, host: string, hostName: string): RoomState {
-  return { code, host, members: [{ id: host, name: hostName, side: 'sonhador', ready: false }], settings: { size: 'dinamico', keys: 'dinamico' }, countdown: null };
+  return { code, host, members: [{ id: host, name: hostName, side: 'sonhador', ready: false }], settings: { size: 'dinamico', keys: 'dinamico', friendlyFire: true }, countdown: null };
 }
 export function addMember(s: RoomState, id: string, name: string): RoomState | string {
   if (s.members.length >= MAX_PESADELOS + MAX_SONHADORES) return 'Sala cheia';
