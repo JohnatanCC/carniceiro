@@ -38,7 +38,7 @@ Use Chrome, Edge ou Firefox no computador (o áudio é `.ogg`; o Safari pode fic
 ## Estrutura
 
 - `src/sim/` — regras puras, sem gráficos: `layoutData.ts` (a planta da escola **desenhada em texto**, 64×64 m por andar, com a legenda no topo do arquivo), `layout.ts` (lê o desenho), `map.ts` (monta o mapa e sorteia o que tem nas gavetas), `nav.ts` (caminhos e visão), `game.ts` (jogador), `monster.ts` (IA do Carniceiro). Os números de balanceamento ficam no topo de `game.ts` e `monster.ts`.
-- `src/render/` — mundo 3D gerado a partir da grade, luz das lâmpadas pré-calculada, névoa, Carniceiro.
+- `src/render/` — mundo 3D gerado a partir da grade, luz das lâmpadas pré-calculada, névoa, Carniceiro (`carniceiro/`: o modelo do Blockbench animado pelos ossos, a cauda de gosma e a cena de morte; `bbmodel.ts` lê o arquivo).
 - `src/audio.ts`, `src/hud.tsx`, `src/App.tsx` — som, interface e telas.
 - `tools/gen_sfx.py` e `tools/gen_musica.py` — geram os sons (Python com numpy, scipy, soundfile e ffmpeg).
 - `tools/mapa.ts` — desenha a planta em `docs/mapa-v2.svg`: `npx vite-node tools/mapa.ts` (rode depois de mexer em `layoutData.ts`).
@@ -50,8 +50,27 @@ Abra `src/sim/layoutData.ts` e troque caracteres de lugar (por exemplo, mova um 
 
 Para testar sem travar o mouse: `http://localhost:5173/?nolock&seed=1`.
 
+### Ajustar o Carniceiro no Blockbench
+
+O Carniceiro é um modelo do [Blockbench](https://www.blockbench.net) (formato livre, só cubos): `src/assets/modelos/carniceiro.bbmodel`. O jogo lê esse arquivo direto e anima o modelo girando os grupos (ossos) pelo nome.
+
+1. Rode `npm run dev` e abra `http://localhost:5173/?vitrine` — a vitrine mostra só o monstro, com um botão para cada estado, "Andar em círculo", "Mãos da morte" e "Morte (6 s)".
+2. Abra o `.bbmodel` no Blockbench, ajuste e salve por cima. A vitrine recarrega sozinha a cada salvamento.
+3. Rode `npx vitest run` antes de commitar: os testes avisam se faltou um osso, se passou do limite de cubos ou da altura das portas.
+
+O que pode e o que não pode:
+
+- **Pode** mover, redimensionar, girar, apagar e criar cubos; repintar as texturas; mudar a pose de descanso (o jogo soma a animação à pose salva); criar grupos novos.
+- **Não renomeie nem apague** os grupos que o jogo procura pelo nome. A lista está em `src/render/carniceiro/ossos.ts`: `base`, `tronco_*`, `peito_*`, `pescoco_*`, `cabeca_*`, `queixo_*`, `ombro_*`, `cotovelo_*`, `mao_*` (para `topo`, `esq` e `dir`) e `morte_*` (as seis mãos da cena de morte, que ficam encolhidas fora dela). Se um sumir, o jogo segue sem aquela parte e avisa no console.
+- Grupos que começam com `mecha_`, `tira_`, `dedo_` e `polegar_` são opcionais: cabelo e tiras balançam sozinhos, dedos fecham. Pode criar mais com o mesmo prefixo (uma mecha pode ter um filho terminado em `_ponta`).
+- **São duas texturas do mesmo tamanho**: a 1ª é a cor; a 2ª (`carniceiro_brilho`) é o que brilha no escuro — pinte nela só os olhos e o que deve acender, o resto fica preto.
+- A frente do modelo é o norte do Blockbench; 16 unidades = 1 m; o topo da cabeça deve ficar abaixo de 2,2 m para passar nas portas.
+- Só cubos: malhas (mesh) e outros tipos de peça o jogo recusa com uma mensagem dizendo qual é.
+
+`npm run modelo:carniceiro` gera o modelo inicial de novo e **se recusa a sobrescrever** o arquivo (só com `--force`): depois de ajustar à mão, não rode com `--force`, ou o ajuste se perde.
+
 ## O que ainda é provisório
 
-- Texturas, móveis e o Carniceiro são feitos por código; trocar por modelos e texturas reais é o próximo passo visual.
+- Texturas e móveis são feitos por código. O Carniceiro já é um modelo do Blockbench (gerado por script como ponto de partida, para ajustar à mão); os outros monstros ainda são feitos por código.
 - Todos os sons são sintetizados.
 - A Mão (segundo inimigo) não está nesta versão.
