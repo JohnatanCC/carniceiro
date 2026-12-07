@@ -189,3 +189,34 @@ describe('Retorcido: modelo do Blockbench', () => {
     }).not.toThrow();
   });
 });
+
+describe('Retorcido: braços', () => {
+  const stand = (s: TState, secs = 1.5) => { const e = mk(s); e.yaw = 0; const v = new TwistedView([e]); for (let k = 0; k < secs * 60; k++) { e.t += 1 / 60; v.update(1 / 60, { x: 0, y: 0, z: 0 }); } v.group.updateMatrixWorld(true); return { e, v }; };
+  /** a joint's place in his own frame (yaw 0): x to his +x side, y up, z forward */
+  const J = (v: TwistedView, e: Twisted, name: string, at = new THREE.Vector3()) => at.applyMatrix4(v.group.getObjectByName(name)!.matrixWorld).sub(new THREE.Vector3(e.x, e.y, e.z));
+  it('abrem para fora: cada mão fica do lado de fora do seu ombro, nunca cruzada sobre o corpo', () => {
+    for (const s of ['chase', 'home', 'dodge', 'windup', 'recover', 'recoil'] as TState[]) {
+      const { e, v } = stand(s);
+      expect(J(v, e, 'armREnd').x - J(v, e, 'armR').x, `${s} dir`).toBeGreaterThan(0.03);
+      expect(J(v, e, 'armLEnd').x - J(v, e, 'armL').x, `${s} esq`).toBeLessThan(-0.03);
+    }
+  });
+  it('curvado, os braços pendem a prumo ou à frente: a mão nunca fica para trás do ombro', () => {
+    for (const s of ['chase', 'home', 'dodge', 'recover'] as TState[]) {
+      const { e, v } = stand(s);
+      for (const a of ['armL', 'armR']) { expect(J(v, e, a + 'End').z - J(v, e, a).z, `${s} ${a}`).toBeGreaterThan(-0.12); if (s !== 'dodge') expect(J(v, e, a).y - J(v, e, a + 'End').y, `${s} ${a}`).toBeGreaterThan(0.35); }   // dodging, he holds them wide
+    }
+  });
+  it('no bote os braços vão à frente, na altura do peito, sem dar a volta por cima', () => {
+    const { e, v } = stand('lunge', 0.5);
+    for (const a of ['armL', 'armR']) { expect(J(v, e, a + 'End').z - J(v, e, a).z, a).toBeGreaterThan(0.5); expect(Math.abs(J(v, e, a + 'End').y - J(v, e, a).y), a).toBeLessThan(0.75); }
+  });
+  it('os dedos fecham para a frente (para a palma), não para trás', () => {
+    const { e, v } = stand('home');
+    for (const a of ['armL', 'armR']) expect(J(v, e, a + 'Finger2', new THREE.Vector3(0, 0.2, 0)).z - J(v, e, a + 'Finger2').z, a).toBeGreaterThan(0.1);
+  });
+  it('andando, o braço balança sem cruzar para o outro lado do corpo', () => {
+    const e = mk('chase'); e.yaw = 0; const v = new TwistedView([e]);
+    for (let k = 0; k < 240; k++) { e.z += 3.6 / 60; e.t += 1 / 60; v.update(1 / 60, { x: 0, y: 0, z: 0 }); if (k > 60) { v.group.updateMatrixWorld(true); expect(J(v, e, 'armREnd').x, `q ${k}`).toBeGreaterThan(0.1); expect(J(v, e, 'armLEnd').x, `q ${k}`).toBeLessThan(-0.1); } }
+  });
+});

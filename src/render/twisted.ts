@@ -22,7 +22,7 @@ export interface Pose {
   spine: number; chest: number; neck: number; head: number;
   /** the upper body rolled about the spine (+ swings the blade to his left): the reap */
   twist: number;
-  /** shoulder forward swing, shoulder spread, elbow bend, finger curl (walking adds the swing) */
+  /** shoulder swing forward of plumb (standing, the arms hang plumb however far the trunk bends), spread outward, elbow bend, finger curl (walking adds the swing) */
   sh: number; spread: number; elbow: number; curl: number;
   /** leg angles used when not standing on its feet (lying, in the air) */
   hipF: number; knee: number;
@@ -36,31 +36,31 @@ export interface Pose {
 const P = (o: Partial<Pose>): Pose => ({ lie: 0, hip: 0.86, spine: 0.55, chest: 0.35, neck: -0.1, head: -0.15, twist: 0, sh: 0.3, spread: 0.15, elbow: 0.4, curl: 0.35, hipF: 0.15, knee: 0.3, ik: 1, footZ: 0.05, width: 0.13, twitch: 0, ...o });
 export const POSES: Record<TState, Pose> = {
   asleep: P({ lie: 1, spine: 0.4, chest: 0.4, neck: 0.3, head: 0.2, sh: 1.4, spread: 0.5, elbow: 1.6, curl: 0.9, hipF: 1.2, knee: 1.9, ik: 0, twitch: 0.08 }),
-  waking: P({ hip: 0.7, spine: 1.0, chest: 0.5, neck: -0.4, head: -0.3, sh: 0.9, spread: 0.6, elbow: 0.3, twitch: 0.6 }),
-  rising: P({ hip: 0.75, spine: 0.95, chest: 0.5, neck: -0.4, head: -0.3, sh: 0.7, spread: 0.5, elbow: 0.4, twitch: 0.5 }),
-  chase: P({ hip: 0.84, spine: 0.75, chest: 0.45, neck: -0.2, head: -0.25, sh: 0.5, spread: 0.2, elbow: 0.5, curl: 0.5, twitch: 0.18 }),
+  waking: P({ hip: 0.7, spine: 1.0, chest: 0.5, neck: -0.4, head: -0.3, sh: 0.5, spread: 0.6, elbow: 0.3, twitch: 0.6 }),
+  rising: P({ hip: 0.75, spine: 0.95, chest: 0.5, neck: -0.4, head: -0.3, sh: 0.4, spread: 0.5, elbow: 0.4, twitch: 0.5 }),
+  chase: P({ hip: 0.84, spine: 0.75, chest: 0.45, neck: -0.2, head: -0.25, sh: 0.35, spread: 0.22, elbow: 0.5, curl: 0.5, twitch: 0.18 }),
   home: P({ hip: 0.88, spine: 0.6, chest: 0.35, sh: 0.25, elbow: 0.3, curl: 0.3, twitch: 0.08 }),
-  recoil: P({ hip: 0.82, spine: -0.15, chest: -0.25, neck: -0.5, head: -0.5, sh: -0.3, spread: 0.9, elbow: 1.2, curl: 0.1, footZ: -0.1, twitch: 0.6 }),
+  recoil: P({ hip: 0.82, spine: -0.15, chest: -0.25, neck: -0.5, head: -0.5, sh: 0.2, spread: 0.9, elbow: 1.2, curl: 0.1, footZ: -0.1, twitch: 0.6 }),
   dodge: P({ hip: 0.68, spine: 0.85, chest: 0.4, neck: -0.3, head: -0.3, sh: 0.2, spread: 1.0, elbow: 0.9, curl: 0.7, width: 0.22, twitch: 0.4 }),
-  windup: P({ hip: 0.6, spine: 1.15, chest: 0.5, neck: -0.9, head: -0.6, sh: -0.9, spread: 0.7, elbow: 0.4, curl: 0.95, footZ: -0.05, width: 0.2, twitch: 0.3 }),
-  lunge: P({ hip: 0.8, spine: 1.35, chest: 0.2, neck: -0.5, head: -0.4, sh: 2.3, spread: 0.25, elbow: 0.05, curl: -0.2, hipF: -0.5, knee: 0.4, ik: 0, twitch: 0.1 }),
-  recover: P({ hip: 0.82, spine: 0.9, chest: 0.5, neck: 0.1, head: 0.1, sh: 0.6, spread: 0.3, elbow: 0.6, curl: 0.4, twitch: 0.35 }),
+  windup: P({ hip: 0.6, spine: 1.15, chest: 0.5, neck: -0.9, head: -0.6, sh: -0.6, spread: 0.7, elbow: 0.4, curl: 0.95, footZ: -0.05, width: 0.2, twitch: 0.3 }),
+  lunge: P({ hip: 0.8, spine: 1.35, chest: 0.2, neck: -0.5, head: -0.4, sh: 1.35, spread: 0.25, elbow: 0.05, curl: -0.2, hipF: -0.5, knee: 0.4, ik: 0, twitch: 0.1 }),
+  recover: P({ hip: 0.82, spine: 0.9, chest: 0.5, neck: 0.1, head: 0.1, sh: 0.3, spread: 0.3, elbow: 0.6, curl: 0.4, twitch: 0.35 }),
   down: P({ lie: -1, spine: 0.05, chest: 0.05, neck: -0.55, head: -0.55, sh: 2.4, spread: 1.0, elbow: 0.3, curl: 0.6, hipF: 0.1, knee: 0.4, ik: 0 }),   // the blade lies back past the neck, low over the floor
   // the reap ends bent over the cut, the blade swung through to his left
-  ceifar: P({ hip: 0.66, spine: 1.25, chest: 0.5, neck: 0.35, head: 0.4, twist: 0.7, sh: 0.7, spread: 0.35, elbow: 0.5, curl: 0.6, width: 0.2, twitch: 0.25 }),
+  ceifar: P({ hip: 0.66, spine: 1.25, chest: 0.5, neck: 0.35, head: 0.4, twist: 0.7, sh: 0.4, spread: 0.35, elbow: 0.5, curl: 0.6, width: 0.2, twitch: 0.25 }),
 };
 /** Scripted moves keyed by seconds in the state: waking up curled on its side, falling, getting up off its back. */
 export const TRACKS: Partial<Record<TState, [number, Partial<Pose>][]>> = {
   waking: [[0, POSES.asleep], [0.18, { ...POSES.asleep, spine: 0.1, chest: 0.0, sh: 0.6, elbow: 0.6, knee: 1.0, hipF: 0.5, twitch: 1 }],
-    [0.5, { lie: 0.55, spine: 1.3, chest: 0.6, neck: -0.5, sh: 1.7, spread: 0.4, elbow: 0.2, curl: 0.8, hipF: 1.4, knee: 2.0, ik: 0, twitch: 0.7 }],
-    [0.85, { lie: 0, hip: 0.66, spine: 1.15, ik: 0.7, sh: 1.0, twitch: 0.6 }], [1.0, { ik: 1 }]],
+    [0.5, { lie: 0.55, spine: 1.3, chest: 0.6, neck: -0.5, sh: 1.2, spread: 0.4, elbow: 0.2, curl: 0.8, hipF: 1.4, knee: 2.0, ik: 0, twitch: 0.7 }],
+    [0.85, { lie: 0, hip: 0.66, spine: 1.15, ik: 0.7, sh: 0.6, twitch: 0.6 }], [1.0, { ik: 1 }]],
   down: [[0, { lie: 0, hip: 0.5, spine: 0.9, chest: 0.4, neck: -0.5, head: -0.4, sh: -0.4, spread: 0.9, elbow: 0.9, curl: 0.1, ik: 1, twitch: 0.5 }],
     [0.28, { lie: -0.45, hip: 0.4, spine: 0.4, sh: 0.6, spread: 1.0, hipF: 0.9, knee: 1.5, ik: 0, twitch: 0.3 }], [0.6, POSES.down]],
   // the reap: he rears up with the blade swung back to his right, holds it, then whips it down and across
   ceifar: [[0, { hip: 0.8, spine: 0.45, chest: 0.1, neck: -0.5, head: -0.4, twist: -1.15, sh: -0.5, spread: 0.8, elbow: 0.7, curl: 0.8, twitch: 0.3 }], [0.27, {}],
-    [0.37, { hip: 0.68, spine: 1.2, chest: 0.5, neck: 0.25, head: 0.35, twist: 0.9, sh: 0.9, spread: 0.4 }], [0.6, {}]],
+    [0.37, { hip: 0.68, spine: 1.2, chest: 0.5, neck: 0.25, head: 0.35, twist: 0.9, sh: 0.6, spread: 0.4 }], [0.6, {}]],
   rising: [[0, POSES.down], [0.55, { lie: -0.7, spine: 1.3, chest: 0.7, neck: -0.6, head: -0.6, sh: 1.2, spread: 0.4, elbow: 0.5, hipF: 1.5, knee: 2.2, ik: 0, twitch: 0.4 }],
-    [1.05, { lie: -0.22, hip: 0.5, spine: 1.5, chest: 0.6, sh: 1.8, spread: 0.3, elbow: 0.2, hipF: 1.6, knee: 2.3, ik: 0, twitch: 0.5 }], [1.5, { ik: 1 }]],
+    [1.05, { lie: -0.22, hip: 0.5, spine: 1.5, chest: 0.6, sh: 1.0, spread: 0.3, elbow: 0.2, hipF: 1.6, knee: 2.3, ik: 0, twitch: 0.5 }], [1.5, { ik: 1 }]],
 };
 /** Spring stiffness and damping per state: violent moves are stiffer, a hit whiplashes, a fall bounces a little. */
 const SPRING: Partial<Record<TState, [number, number]>> = {
@@ -310,16 +310,18 @@ export class TwistedView {
     v.neck.rotation.set(p.neck + n(7, 0.6) - lean * 0.6, n(8, 0.5), n(9, 0.4) * 0.6);
     v.head.rotation.set(p.head + v.jig.x + n(10, 0.5) * 0.8, n(11, 0.4) * 0.6, Math.sin(t * 0.9 + v.seed) * 0.05 * (1 - flat));
 
-    // arms: base pose + a pendulum swing against the legs, the elbow trailing behind
+    // arms: base pose + a pendulum swing against the legs, the elbow trailing behind. Limp arms hang plumb: standing,
+    // the shoulders undo the forward bend of the trunk (lying down they keep to the body)
+    const hang = (p.spine + lean + p.chest) * (1 - flat);
     v.arms.forEach((a, k) => {
       const sd = k ? 1 : -1, legPh = ph + (k ? 0 : Math.PI);
       // the swing follows the step directly (trailing it a little); the spring only adds a loose overshoot when it speeds up or stops
       springTo(v.swing[k], -v.acc.x * 0.04, dt, 30, 0.3);
       const sw = -w * 0.55 * Math.sin(legPh - 0.35) + v.swing[k].x;
-      a.a.rotation.set(Math.PI - p.sh - sw + n(12 + k), 0, sd * (p.spread + Math.abs(turn) * 0.5) + n(14 + k) * 0.6);
+      a.a.rotation.set(Math.PI - p.sh - hang - sw + n(12 + k), 0, -sd * (1 - 2 * flat) * (p.spread + Math.abs(turn) * 0.5) + n(14 + k) * 0.6);   // −sd: outward, away from the body (lying down: folded in, off the floor)
       a.b.rotation.set(-p.elbow - w * (0.2 + 0.15 * (1 + Math.cos(legPh - 0.9))) + n(16 + k), 0, 0);
       a.c.rotation.set(-0.2 + n(18 + k) * 0.8, 0, 0);
-      a.fingers.forEach((f, j) => { f.rotation.x = 0.3 + p.curl + smoothNoise(t * 1.3 + j * 5.1 + k * 11, v.seed + 40) * (0.06 + tw * 0.3); });
+      a.fingers.forEach((f, j) => { f.rotation.x = -0.3 - p.curl - smoothNoise(t * 1.3 + j * 5.1 + k * 11, v.seed + 40) * (0.06 + tw * 0.3); });
     });
 
     // legs: feet planted by IK (stepping along the walk direction), or plain angles while lying / in the air
