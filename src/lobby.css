@@ -68,3 +68,13 @@
 .mh-result { list-style: none; margin: 10px auto; padding: 0; min-width: 260px; font-size: 15px; letter-spacing: 0.14em; text-transform: uppercase; }
 .mh-result li { display: flex; justify-content: space-between; gap: 30px; padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
 .mh-result b.fugiu { color: #9fcf86; } .mh-result b.caiu { color: #d0453a; } .mh-result b.saiu { color: #8a8476; }
+/* inside a locker: the dark slats of its door, a narrow view between them */
+.mh-slats { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 35%, rgba(0, 0, 0, 0.85) 80%), repeating-linear-gradient(to bottom, rgba(4, 4, 5, 0.94) 0 7.5vh, transparent 7.5vh 10vh); }
+/* the nightmare's power: the TELEPORTE bar and what it can do now */
+.mh-power { position: absolute; right: 26px; bottom: 24px; min-width: 170px; padding: 8px 10px; border: 1px solid #3a3430; background: rgba(10, 9, 8, 0.45); font-size: 12px; letter-spacing: 0.12em; color: #a39c8c; text-align: right; }
+.mh-power .k { display: block; font-size: 10px; color: #7a7366; margin-bottom: 4px; }
+.mh-power .bar { height: 6px; background: #2a2522; border: 1px solid #4a423c; }
+.mh-power .bar i { display: block; height: 100%; background: #6b2a22; }
+.mh-power .bar.full i { background: #c23a2c; }
+.mh-power .hint { margin-top: 5px; color: #cfc8b6; }
+.label.warn { color: #e0483a; }

@@ -5,7 +5,9 @@ import type { Session } from '../net/session';
 import type { Controls } from '../controls';
 import type { AudioEngine } from '../audio';
 import { MAX_HP, noInput, type GameEvent, type Action } from '../sim/game';
-import { SON_HP } from '../sim/mrules';
+import { SON_HP, LOCKER_FOG } from '../sim/mrules';
+import { H } from '../sim/map';
+import type { PowerSnap } from '../sim/match';
 import { makeTextures } from './textures';
 import { buildWorld } from './world';
 import { Dynamic, type GameLike } from './objects';
@@ -16,10 +18,10 @@ import { ShotgunView } from './shotgun';
 import { wrapAngle } from './anim';
 import { nameSprite, standInColor, standInGeometry, STAND_IN_H } from './stand-in';
 import { MatchMarks } from './matchMarks';
-import { pesAnim, spectateTarget } from './matchLook';
+import { pesAnim, spectateTarget, aimLocker, lockerMarks, tagShown } from './matchLook';
 import { MenuList } from '../menuList';
 import { Nav } from '../sim/nav';
-import { terrorBand, isChase } from '../terror';
+import { terrorBand, isChase, pesHidden } from '../terror';
 import { SonhadorHud, PesadeloHud, ResultScreen, followSkill, type LocalSkill } from '../matchHud';
 
 const FOG = 0x101417;
@@ -28,14 +30,17 @@ interface Other { id: string; group: THREE.Group; tag: THREE.Sprite; mv?: Monste
 interface Rig {
   cam: CameraRig; others: Map<string, Other>; make: (id: string) => Other; spot: THREE.SpotLight; dyn: Dynamic; fake: GameLike;
   marks: MatchMarks; gun: ShotgunView; nav: Nav; look: { yaw: number; pitch: number }; time: number;
+  /** a black veil before the eyes: the locker view darkens the world, a teleport fades out and in */
+  shade: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; fade: number; power: PowerSnap | null;
 }
+const _dir = new THREE.Vector3();
 
 /** The match's own things the furniture views read: the map, a breaking nightmare, and this player's search. */
 function matchGameLike(session: Session): GameLike {
   return { map: session.map!, monster: { x: -99, y: -99, z: -99, state: 'patrol', fog: false, lockerId: -1 }, player: { action: null } } as unknown as GameLike;
 }
 
-function Match({ session, controls, audio, pick, skill }: Props & { pick: React.MutableRefObject<number>; skill: React.MutableRefObject<LocalSkill | null> }) {
+function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: React.MutableRefObject<number>; skill: React.MutableRefObject<LocalSkill | null>; aim: React.MutableRefObject<number> }) {
   const { scene, camera, gl } = useThree();
   const rig = useRef<Rig | null>(null);
 
@@ -48,7 +53,9 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
     const spot = new THREE.SpotLight(0xfff0d8, 34, 24, 0.5, 0.85, 1.6); spot.position.set(0.22, -0.18, 0.05); spot.target.position.set(0.02, -0.06, -1);
     const near = new THREE.PointLight(0xaab4bd, 0.35, 4.5, 2);
     const hemi = new THREE.HemisphereLight(0x8090a8, 0x201814, 0.35);
-    camera.add(spot, spot.target, near, gun.group);
+    const shade = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false }));
+    shade.position.z = -0.1; shade.renderOrder = 5; shade.visible = false;
+    camera.add(spot, spot.target, near, gun.group, shade);
     scene.add(world.group, dyn.group, marks.group, camera, hemi);
     const geo = standInGeometry(), people = new THREE.Group(); scene.add(people);
     const others = new Map<string, Other>();
@@ -68,10 +75,10 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
     };
     controls.yaw = session.view().me.yaw; controls.pitch = 0;
     void audio.init(); audio.resume();
-    rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, gun, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0 };
-    (window as unknown as Record<string, unknown>).__net = session; // for checking by hand in the console, like __dbg
+    rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, gun, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0, shade, fade: 0, power: null };
+    Object.assign(window, { __net: session, __controls: controls }); // for checking by hand in the console, like __dbg
     return () => {
-      scene.remove(world.group, dyn.group, marks.group, camera, hemi, people); camera.remove(spot, spot.target, near, gun.group);
+      scene.remove(world.group, dyn.group, marks.group, camera, hemi, people); camera.remove(spot, spot.target, near, gun.group, shade); shade.geometry.dispose(); shade.material.dispose();
       for (const o of others.values()) { o.mv?.dispose(); o.tag.material.map?.dispose(); o.tag.material.dispose(); o.group.traverse((x) => { if (x instanceof THREE.Mesh && x.geometry === geo) (x.material as THREE.Material).dispose(); }); }
       geo.dispose(); world.dispose(); dyn.dispose(); marks.dispose(); gun.dispose(); Object.values(tex).forEach((t) => t.dispose());
       audio.stopAllLoops(); audio.terror(null); rig.current = null;
@@ -83,18 +90,22 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
     const dt = Math.min(delta, 0.1), playing = session.phase === 'partida';
     // what the player holds now; the session's fixed steps (driven by the clock) take it
     const input = controls.locked ? controls.read() : { ...noInput(), yaw: controls.yaw };
+    const mySide = session.members.find((x) => x.id === session.myId)?.side ?? 'sonhador';
+    const pw = r.power, viewing = playing && mySide === 'pesadelo' && input.heal && !!pw && (pw.mode === 'livre' || pw.mode === 'armario');
+    if (viewing) { camera.getWorldDirection(_dir); input.aim = aimLocker(camera.position, _dir, session.map!.lockers); }
+    aim.current = viewing ? input.aim : -1;
     if (playing) session.localInput(input);
     const v = session.view(), me = v.me, mine = v.meState, myId = session.myId;
     // a skill check the host started: this screen turns the needle and sends the answer with a next input
     const fs = followSkill(skill.current, playing ? mine?.son?.skill ?? null : null, dt, input.skillPressed);
     skill.current = fs.local;
     if (fs.answer) session.answerSkill(fs.answer.id, fs.answer.ok);
-    const mySide = session.members.find((x) => x.id === myId)?.side ?? 'sonhador';
+    r.power = mine?.pes?.power ?? null;
     const state = new Map(v.players.map((p) => [p.id, p]));
     r.time += dt;
 
     // the others: a stand-in for a dreamer (gone while down or out), the Carniceiro for a nightmare
-    let breaker: { x: number; y: number; z: number } | null = null;
+    let breaker: { x: number; y: number; z: number } | null = null, inside: PowerSnap | null = null;
     for (const [id, p] of v.others) {
       const o = r.others.get(id) ?? r.make(id), st = state.get(id);
       o.group.position.set(p.x, p.y, p.z);
@@ -102,16 +113,20 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
         // the Carniceiro looks along (sin yaw, cos yaw); a body along (-sin yaw, -cos yaw)
         Object.assign(o.m, { x: p.x, y: p.y, z: p.z, yaw: p.yaw + Math.PI, state: pesAnim(st?.pes, p.moving, p.running), chasing: p.running });
         if (st?.pes?.breaking) breaker = p;
+        const w = st?.pes?.power;
+        if (w && (w.mode === 'armario' || w.mode === 'saindo')) inside = w;
         o.m.t += dt; o.mv.update(dt, o.m, camera);
-        o.group.position.set(0, 0, 0); o.tag.position.set(p.x, p.y + 3, p.z);
+        o.group.position.set(0, 0, 0); o.tag.position.set(p.x, p.y + 3, p.z); o.tag.visible = tagShown(st?.pes, mySide);
       } else {
         o.group.rotation.y = p.yaw;
-        o.group.visible = !st?.son || st.son.life === 'vivo';
+        o.group.visible = !st?.son || (st.son.life === 'vivo' && !st.son.hide);
       }
     }
     for (const [id, o] of r.others) if (!v.others.has(id)) { o.group.removeFromParent(); o.mv?.dispose(); r.others.delete(id); }
     // the furniture views: a barricade shaking under a nightmare, this player's drawer opening
+    if (mine?.pes?.power && (mine.pes.power.mode === 'armario' || mine.pes.power.mode === 'saindo')) inside = mine.pes.power;
     Object.assign(r.fake.monster, breaker ? { ...breaker, state: 'breaking' } : { x: -99, y: -99, z: -99, state: 'patrol' });
+    Object.assign(r.fake.monster, { lockerId: inside ? inside.locker : -1, fog: !!inside && (inside.mode === 'saindo' || inside.t >= LOCKER_FOG) });
     const act = mine?.son?.action;
     r.fake.player.action = act && act.kind === 'search' ? ({ kind: 'search', target: act.target as number, progress: act.progress } as Action) : null;
 
@@ -127,6 +142,7 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
         case 'lunge': audio.play('roar2', pos(e, 1.8), 1.0, rnd(0.9, 1.1)); break;
         case 'palletHit': case 'stun': audio.play('roar1', pos(e, 1.8), 1.0); break;
         case 'hit':
+          if (state.get(e.kind ?? '')?.son?.caught) audio.play('roar1', pos(e, 1.8), 1.0, rnd(0.9, 1.1));
           if (mineE(e)) { audio.play('hit', null, 1); r.cam.shake(0.7); }
           else audio.play('hit', pos(e), 0.9);
           break;
@@ -157,16 +173,33 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
         case 'reloadStart': if (mineE(e)) audio.play('gun_open', null, 0.8); break;
         case 'reloaded': if (mineE(e)) audio.play('gun_close', null, 0.9); break;
         case 'dryFire': if (mineE(e)) audio.play('dry_fire', null, 0.8); break;
+        case 'teleportOut': audio.play('growl', mineE(e) ? null : pos(e, 1.8), 1.0); break;
+        case 'lockerShake': audio.play('locker_shake', pos(e), 0.9); break;
+        case 'lockStruggle': audio.play('lock_struggle', pos(e), 1.0); break;
+        case 'lockBreak': audio.play('lock_break', pos(e), 1.1); break;
+        case 'lockerBurst': audio.play('locker_burst', pos(e), 1.2); r.cam.shake(nearMe(e, 8) * 0.4); break;
+        case 'lockPlace': audio.play('lock_place', mineE(e) ? null : pos(e), 0.8); break;
+        case 'hideIn': case 'hideOut': audio.play('locker_shake', mineE(e) ? null : pos(e), 0.35, 1.3); break;
+        case 'lockerOpen': audio.play('locker_shake', pos(e), 0.7, 0.8); break;
+        case 'exposed': if (mineE(e)) audio.play('skill_warn', null, 0.9, 0.6); break;
+        case 'capture':
+          audio.play('roar2', pos(e, 1.8), 1.2);
+          if (mineE(e)) { audio.play('jumpscare', null, 1.1); r.cam.shake(0.9); }
+          break;
       }
     }
     if (act?.kind === 'heal' || act?.kind === 'revive') audio.loop('heal', 'heal', null, 0.5); else audio.stopLoop('heal', 0.15);
     r.marks.update(v, mySide, r.time);
+    r.marks.lockers(viewing ? lockerMarks(session.map!.lockers, v.players, v.world, input.aim) : null, r.time);
+    r.fade = r.power?.mode === 'teleporte' ? Math.min(1, r.fade + dt / 0.9) : Math.max(0, r.fade - dt / 0.5);
+    r.shade.material.opacity = Math.max(viewing ? 0.6 : 0, r.fade);
+    r.shade.visible = r.shade.material.opacity > 0.01;
 
     // the terror radius: a living dreamer hears the nearest nightmare (the chase when it runs at them in sight)
     let band: number | null = null;
     if (playing && mine?.son?.life === 'vivo') {
       let near = Infinity, chase = false, any = false;
-      for (const p of v.players) if (p.pes) {
+      for (const p of v.players) if (p.pes && !pesHidden(p.pes)) {
         const o = v.others.get(p.id) ?? p, d = Math.hypot(o.x - me.x, o.z - me.z) + Math.abs(o.y - me.y) * 3;
         const seen = d <= 12 && r.nav.los({ x: me.x, y: me.y + 1.5, z: me.z }, { x: o.x, y: o.y + 1.5, z: o.z });
         any = true; near = Math.min(near, d);
@@ -188,6 +221,8 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
       camera.rotation.order = 'YXZ';
       camera.rotation.set(controls.pitch + c.pitch, controls.yaw + c.yaw, c.roll);
       camera.position.set(c.x, c.y, c.z);
+      const w = mine?.pes?.power, lk = s?.hide ? s.hide.locker : w && (w.mode === 'armario' || w.mode === 'saindo') ? w.locker : -1;
+      if (lk >= 0) { const l = session.map!.lockers[lk]; camera.position.set(l.cx + 0.5 + l.dx * 0.55, l.level * H + 1.55, l.cz + 0.5 + l.dz * 0.55); }
       if (Math.abs(cam.fov - c.fov) > 0.01) { cam.fov = c.fov; cam.updateProjectionMatrix(); }
     } else {
       const id = spectateTarget(v.players, myId, pick.current), t = id ? v.others.get(id) : null;
@@ -204,7 +239,7 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
     // the shotgun, in a dreamer's hands while alive
     const turn = { yaw: dt > 0 ? wrapAngle(controls.yaw - r.look.yaw) / dt : 0, pitch: dt > 0 ? (controls.pitch - r.look.pitch) / dt : 0 };
     r.look.yaw = controls.yaw; r.look.pitch = controls.pitch;
-    if (s) r.gun.update(dt, { loaded: s.loaded, reserve: s.reserve, reloading: s.reloading, cooldown: 0 }, me.moving, me.running, alive && !me.vault && playing, turn);
+    if (s) r.gun.update(dt, { loaded: s.loaded, reserve: s.reserve, reloading: s.reloading, cooldown: 0 }, me.moving, me.running, alive && !me.vault && playing && !s.hide && !s.caught, turn);
     else r.gun.update(dt, { loaded: 0, reserve: 0, reloading: 0, cooldown: 0 }, false, false, false);
     r.spot.intensity = controls.flashlight && alive ? 34 : 0;
     r.dyn.update(dt, camera);
@@ -218,7 +253,7 @@ function Match({ session, controls, audio, pick, skill }: Props & { pick: React.
 /** The match on screen: first person on this player's (predicted) body, the others where the host says they are. */
 export function MatchScene({ session, controls, audio, onLeave }: Props & { onLeave: () => void }) {
   const [locked, setLocked] = useState(controls.locked);
-  const pick = useRef(0), skill = useRef<LocalSkill | null>(null);
+  const pick = useRef(0), skill = useRef<LocalSkill | null>(null), aim = useRef(-1);
   useEffect(() => { const id = setInterval(() => setLocked(controls.locked), 150); return () => clearInterval(id); }, [controls]);
   // the tab losing focus with a key down must not leave this player walking for everyone
   useEffect(() => {
@@ -238,10 +273,10 @@ export function MatchScene({ session, controls, audio, onLeave }: Props & { onLe
     <>
       <Canvas camera={{ fov: 72, near: 0.08, far: 70 }} dpr={[1, 1.5]} gl={{ antialias: true, powerPreference: 'high-performance' }}
         onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.15; }}>
-        <Match session={session} controls={controls} audio={audio} pick={pick} skill={skill} />
+        <Match session={session} controls={controls} audio={audio} pick={pick} skill={skill} aim={aim} />
       </Canvas>
       {session.phase === 'resultado' ? <ResultScreen session={session} />
-        : locked ? (me?.side === 'pesadelo' ? <PesadeloHud session={session} /> : <SonhadorHud session={session} skill={skill} />)
+        : locked ? (me?.side === 'pesadelo' ? <PesadeloHud session={session} aim={aim} /> : <SonhadorHud session={session} skill={skill} />)
         : (
         <div className="ps2-screen dim">
           <header className="ps2-title small"><h1>PARTIDA</h1><p>{me?.side === 'pesadelo' ? 'Você é um pesadelo.' : 'Você é um sonhador.'} Os outros continuam andando.</p></header>

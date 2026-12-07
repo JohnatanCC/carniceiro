@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Session } from './net/session';
 import type { Member } from './net/room';
 import type { SnapPlayer, Doors, Result } from './sim/match';
-import { SON_HP, CHANCES } from './sim/mrules';
+import { SON_HP, CHANCES, POWER_CD } from './sim/mrules';
 import { BARRELS, MEDKIT_CHARGES, stepSkill, type Skill } from './sim/rules';
 
 type Icon = 'vivo' | 'morto' | 'fugiu' | 'fora' | 'saiu';
@@ -79,12 +79,14 @@ export function SonhadorHud({ session, skill }: { session: Session; skill: { cur
   const a = s.action, sk = skill.current, alive = s.life === 'vivo';
   return (
     <div className="hud">
+      {alive && s.hide && <div className="mh-slats" />}
       <div className="cross" />
       <Team rows={teamRows(v.players, session.roster)} full me={session.myId} />
       <Top doors={v.world.doors} />
       <div className="center">
         {!alive ? <div className="label">{s.life === 'morto' ? `Renascendo em ${Math.ceil(s.respawn)}s · clique para ver outro` : s.life === 'fugiu' ? 'Você fugiu · clique para ver outro' : 'Você caiu · clique para ver outro'}</div>
           : a ? (<><div className="label">{ACTION[a.kind]}</div><div className="bar"><i style={{ width: `${Math.min(100, a.progress * 100)}%` }} /></div></>)
+          : hideText(s) ? <div className={'label' + (s.hide?.exposed ? ' warn' : '')}>{hideText(s)}</div>
           : me.prompt ? <div className="label">{me.prompt}</div>
           : s.medkit > 0 && s.hp < SON_HP ? <div className="label dim">[Q] Segure para curar</div> : null}
       </div>
@@ -114,13 +116,19 @@ export function SonhadorHud({ session, skill }: { session: Session; skill: { cur
   );
 }
 
-export function PesadeloHud({ session }: { session: Session }) {
+export function PesadeloHud({ session, aim }: { session: Session; aim: { current: number } }) {
   useTick();
   const v = session.view();
   if (!v.world) return null;
+  const pw = powerHud(v.meState?.pes, aim.current >= 0);
   return (
     <div className="hud">
       <div className="cross" />
+      <div className="mh-power">
+        <span className="k">TELEPORTE</span>
+        <div className={'bar' + (pw.bar >= 1 ? ' full' : '')}><i style={{ width: `${pw.bar * 100}%` }} /></div>
+        {pw.hints.map((h) => <div key={h} className="hint">{h}</div>)}
+      </div>
       <Top doors={v.world.doors} />
       <Team rows={teamRows(v.players, session.roster)} full={false} me={session.myId} />
     </div>
@@ -140,4 +148,20 @@ export function ResultScreen({ session }: { session: Session }) {
       <p className="ps2-note">Voltando para a sala…</p>
     </div>
   );
+}
+
+/** The nightmare's power on its HUD: the TELEPORTE bar (1 ready) and what it can do now. */
+export function powerHud(pes: SnapPlayer['pes'] | undefined, aiming: boolean): { bar: number; hints: string[] } {
+  const w = pes?.power;
+  if (!w) return { bar: 0, hints: [] };
+  const bar = w.cooldown > 0 ? Math.max(0, 1 - w.cooldown / POWER_CD) : 1, click = aiming ? ['[CLIQUE] teleportar'] : [];
+  if (w.mode === 'armario') return { bar, hints: ['[BOTÃO DIREITO] armários', '[ESPAÇO] sair do armário', ...click] };
+  if (w.mode !== 'livre' || w.cooldown > 0) return { bar, hints: [] };
+  return { bar, hints: ['[BOTÃO DIREITO] armários', ...click] };
+}
+/** A dreamer in a locker: hidden or exposed (null outside one, or getting out). */
+export function hideText(son: Pick<NonNullable<SnapPlayer['son']>, 'hide'>): string | null {
+  const h = son.hide;
+  if (!h || h.mode === 'saindo') return null;
+  return h.exposed ? 'EXPOSTO · [E] sair' : 'Escondido · [E] sair';
 }

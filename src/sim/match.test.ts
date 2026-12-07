@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { canStand, SP_RUN } from './body';
-import { SON_HP, CHANCES, RESPAWN_TIME, REVIVE_MUL, PES_SPEED, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HOLD_LUNGE, LUNGE_MAX, LUNGE_MUL, PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, ALERT_TIME, SHOT_STUN, SCRATCH_GAP, SCRATCH_LIFE, KEY_DEPOSIT, EXIT_WINDOW } from './mrules';
+import { HIDE_TIME, EXPOSE_TIME, LOCK_TIME, TELEPORT_TIME, POWER_CD, STEALTH_TIME, LOCKER_EXIT, LOCK_DELAY, KILL_TIME, OPEN_TIME, SON_HP, CHANCES, RESPAWN_TIME, REVIVE_MUL, PES_SPEED, SWING_TIME, PAUSE_HIT, PAUSE_MISS, HOLD_LUNGE, LUNGE_MAX, LUNGE_MUL, PES_VAULT, PES_BREAK, PALLET_STUN, HEAL_KIT, HEAL_HAND, ALERT_TIME, SHOT_STUN, SCRATCH_GAP, SCRATCH_LIFE, KEY_DEPOSIT, EXIT_WINDOW } from './mrules';
 import { newSkill, BARRELS, START_SHELLS } from './rules';
 import { rng } from './rng';
 import { W, idx, FLOOR, B_NONE } from './map';
 import { noInput, SEARCH_TIME, type Input } from './game';
-import { Match, SIM_DT, MAX_QUEUE, SKILL_TIMEOUT, spawnPoints, modsOf, scratchList } from './match';
+import { Match, SIM_DT, MAX_QUEUE, SKILL_TIMEOUT, spawnPoints, modsOf, scratchList, applyWorld } from './match';
 import { lane } from './testLane';
 const fwd = (): Input => ({ ...noInput(), mz: 1 });
 const trio = () => new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g1', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }]);
@@ -440,5 +440,301 @@ describe('Match: portas e fim', () => {
     const mt = quiet(); kill(mt, 'g1');
     mt.remove('g2'); mt.step();
     expect(mt.result).toMatchObject({ nightmareWins: false, dreamers: [{ id: 'h', outcome: 'fugiu' }, { id: 'g1', outcome: 'fugiu' }] });
+  });
+});
+
+describe('Match 2.2: regras e trancas', () => {
+  it('the match map has 12 locks in its containers, and a dreamer can carry them', () => {
+    const mt = trio();
+    expect(mt.map.containers.filter((c) => c.loot === 'lock')).toHaveLength(12);
+    expect(mt.players.get('h')!.son!.inv.locks).toBe(0);
+  });
+  it('the lockers go in the world state (free, locked, lock broken) and come back on a guest map', () => {
+    const mt = trio(), other = trio();
+    mt.map.lockers[0].locked = true; mt.map.lockers[0].lockUsed = true;
+    mt.map.lockers[1].lockUsed = true;
+    const w = mt.world();
+    expect(w.lockers.slice(0, 3)).toBe('120');
+    expect(w.lockers).toHaveLength(mt.map.lockers.length);
+    applyWorld(other.map, w);
+    expect(other.map.lockers.slice(0, 3).map((l) => [l.locked, l.lockUsed])).toEqual([[true, true], [false, true], [false, false]]);
+  });
+  it('the nightmare and the dreamer start with the power and hiding free', () => {
+    const mt = trio();
+    expect(mt.players.get('g2')!.pes!.power).toEqual({ mode: 'livre', locker: -1, t: 0, cooldown: 0, stealth: 0, victim: null });
+    expect(mt.players.get('h')!.son!.hide).toBeNull();
+  });
+});
+
+/** A free locker on the ground floor whose front cell a body can stand on; the body there, facing it. */
+const atLocker = (mt: Match, id: string, skip = 0) => {
+  const ok = mt.map.lockers.filter((l) => l.level === 0 && canStand(mt.map, { x: 0, y: 0, z: 0, r: 0.3 } as never, l.cx + 0.5 + l.dx, l.cz + 0.5 + l.dz));
+  const l = ok[skip];
+  const b = put(mt, id, { x: l.cx + 0.5 + l.dx, z: l.cz + 0.5 + l.dz }); b.yaw = Math.atan2(l.dx, l.dz);
+  return l;
+};
+const S = (secs: number) => Math.ceil(secs / SIM_DT) + 1;
+
+describe('Match 2.2: sonhador nos armários', () => {
+  it('E on a locker hides: getting in, inside, then E again gets out', () => {
+    const mt = quiet(), l = atLocker(mt, 'h');
+    drive(mt, 'h', {}, 1);
+    expect(mt.promptOf('h')).toBe('[E] Esconder-se');
+    drive(mt, 'h', { interactPressed: true }, 1);
+    expect(son(mt, 'h').hide).toMatchObject({ mode: 'entrando', locker: l.id });
+    expect(modsOf(mt.players.get('h')!).frozen).toBe(true);
+    drive(mt, 'h', {}, S(HIDE_TIME));
+    expect(son(mt, 'h').hide?.mode).toBe('dentro');
+    expect(mt.promptOf('h')).toBeNull();
+    drive(mt, 'h', { interactPressed: true }, 1);
+    expect(son(mt, 'h').hide?.mode).toBe('saindo');
+    drive(mt, 'h', {}, S(HIDE_TIME));
+    expect(son(mt, 'h').hide).toBeNull();
+    expect(modsOf(mt.players.get('h')!).frozen).toBe(false);
+  });
+  it('inside for more than 10 s: exposed, once, with an event for the dreamer', () => {
+    const mt = quiet(); atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1); drive(mt, 'h', {}, S(HIDE_TIME));
+    mt.drainEvents();
+    drive(mt, 'h', {}, S(EXPOSE_TIME - 0.2));
+    expect(mt.drainEvents().some((e) => e.type === 'exposed')).toBe(false);
+    drive(mt, 'h', {}, S(0.4));
+    expect(mt.drainEvents().filter((e) => e.type === 'exposed')).toEqual([expect.objectContaining({ kind: 'h' })]);
+    drive(mt, 'h', {}, S(1));
+    expect(mt.drainEvents().some((e) => e.type === 'exposed')).toBe(false);
+  });
+  it('one body per locker: a second dreamer cannot get in', () => {
+    const mt = quiet(), l = atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1);
+    atLocker(mt, 'g1'); drive(mt, 'g1', {}, 1);
+    expect(mt.promptOf('g1')).toBe('Armário ocupado');
+    drive(mt, 'g1', { interactPressed: true }, 1);
+    expect(son(mt, 'g1').hide).toBeNull();
+    expect(son(mt, 'h').hide?.locker).toBe(l.id);
+  });
+  it('a locked locker: nobody hides in it', () => {
+    const mt = quiet(), l = atLocker(mt, 'h'); l.locked = true; l.lockUsed = true;
+    drive(mt, 'h', {}, 1);
+    expect(mt.promptOf('h')).toBe('Armário trancado');
+    drive(mt, 'h', { interactPressed: true }, 1);
+    expect(son(mt, 'h').hide).toBeNull();
+  });
+  it('a dreamer with a lock locks a free locker holding Q', () => {
+    const mt = quiet(), l = atLocker(mt, 'h'); son(mt, 'h').inv.locks = 1;
+    drive(mt, 'h', {}, 1);
+    expect(mt.promptOf('h')).toBe('[E] Esconder-se · segure [Q] para trancar');
+    drive(mt, 'h', { heal: true }, S(LOCK_TIME));
+    expect(l.locked).toBe(true); expect(l.lockUsed).toBe(true); expect(son(mt, 'h').inv.locks).toBe(0);
+    expect(mt.drainEvents().some((e) => e.type === 'lockPlace')).toBe(true);
+  });
+  it('hidden: no blow reaches, no gun, not a teammate to heal', () => {
+    const mt = quiet(), l = atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1); drive(mt, 'h', {}, S(HIDE_TIME));
+    const hb = mt.players.get('h')!.body, nb = put(mt, 'g2', { x: hb.x + l.dx * 0.9, z: hb.z + l.dz * 0.9 });
+    nb.yaw = Math.atan2(l.dx, l.dz);
+    son(mt, 'h').hp = 3;
+    drive(mt, 'g2', { fire: true }, 1); drive(mt, 'g2', {}, 2);
+    expect(son(mt, 'h').hp).toBe(3);
+    const shells = son(mt, 'h').inv.gun.loaded;
+    drive(mt, 'h', { firePressed: true }, 1);
+    expect(son(mt, 'h').inv.gun.loaded).toBe(shells);
+  });
+  it('dying or leaving clears the hiding', () => {
+    const mt = quiet(); atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1);
+    kill(mt, 'h');
+    expect(son(mt, 'h').hide).toBeNull();
+    atLocker(mt, 'g1'); drive(mt, 'g1', { interactPressed: true }, 1);
+    mt.remove('g1');
+    expect(son(mt, 'g1').hide).toBeNull();
+  });
+});
+
+const pw = (mt: Match, id = 'g2') => mt.players.get(id)!.pes!.power;
+/** the nightmare (g2) far from everyone, teleporting to locker \`to\` and arriving */
+const teleport = (mt: Match, to: number, id = 'g2') => { drive(mt, id, { aim: to, firePressed: true }, 1); drive(mt, id, {}, S(TELEPORT_TIME)); };
+const freeLockers = (mt: Match) => mt.map.lockers.filter((l) => l.level === 0);
+
+describe('Match 2.2: o poder do pesadelo', () => {
+  it('aim and click: gone for 1.5 s, then inside the locker (it shakes); no recharge until it leaves', () => {
+    const mt = quiet(), L = freeLockers(mt)[0];
+    drive(mt, 'g2', { aim: L.id, firePressed: true }, 1);
+    expect(pw(mt)).toMatchObject({ mode: 'teleporte', locker: L.id });
+    expect(mt.drainEvents().some((e) => e.type === 'teleportOut')).toBe(true);
+    expect(modsOf(mt.players.get('g2')!).frozen).toBe(true);
+    drive(mt, 'g2', {}, S(TELEPORT_TIME - 0.1) - 2);
+    expect(pw(mt).mode).toBe('teleporte');
+    drive(mt, 'g2', {}, S(0.2));
+    expect(pw(mt).mode).toBe('armario');
+    const b = mt.players.get('g2')!.body, f = mt.lockerFront(L.id);
+    expect([b.x, b.z]).toEqual([f.x, f.z]);
+    expect(mt.drainEvents().some((e) => e.type === 'lockerShake' && e.id === L.id)).toBe(true);
+    expect(pw(mt).cooldown).toBe(0);
+    expect(mt.lockerHolder(L.id)).toBe('pesadelo');
+    drive(mt, 'g2', {}, 60);
+    expect(pw(mt).t).toBeGreaterThanOrEqual(1 - 1e-9);
+  });
+  it('Space gets out: the recharge and the 6 quiet seconds start; no teleport while recharging', () => {
+    const mt = quiet(), [A, B] = freeLockers(mt);
+    teleport(mt, A.id);
+    drive(mt, 'g2', { skillPressed: true }, 1);
+    expect(pw(mt).mode).toBe('saindo');
+    drive(mt, 'g2', {}, S(LOCKER_EXIT));
+    expect(pw(mt)).toMatchObject({ mode: 'livre', locker: -1 });
+    expect(pw(mt).cooldown).toBeCloseTo(POWER_CD, 0); expect(pw(mt).stealth).toBeCloseTo(STEALTH_TIME, 0);
+    expect(mt.drainEvents().some((e) => e.type === 'lockerBurst')).toBe(true);
+    drive(mt, 'g2', { aim: B.id, firePressed: true }, 1);
+    expect(pw(mt).mode).toBe('livre');
+    drive(mt, 'g2', {}, S(POWER_CD));
+    expect(pw(mt).cooldown).toBe(0); expect(pw(mt).stealth).toBe(0);
+    drive(mt, 'g2', { aim: B.id, firePressed: true }, 1);
+    expect(pw(mt).mode).toBe('teleporte');
+  });
+  it('from inside, another locker with no recharge', () => {
+    const mt = quiet(), [A, B] = freeLockers(mt);
+    teleport(mt, A.id);
+    drive(mt, 'g2', { aim: B.id, firePressed: true }, 1);
+    expect(pw(mt)).toMatchObject({ mode: 'teleporte', locker: B.id });
+    drive(mt, 'g2', {}, S(TELEPORT_TIME));
+    expect(pw(mt)).toMatchObject({ mode: 'armario', locker: B.id });
+  });
+  it('a locked locker: getting out takes 2.5 s more and breaks the lock', () => {
+    const mt = quiet(), L = freeLockers(mt)[0]; L.locked = true; L.lockUsed = true;
+    teleport(mt, L.id); mt.drainEvents();
+    drive(mt, 'g2', { skillPressed: true }, 1);
+    expect(mt.drainEvents().some((e) => e.type === 'lockStruggle')).toBe(true);
+    drive(mt, 'g2', {}, S(LOCKER_EXIT + LOCK_DELAY - 0.2));
+    expect(pw(mt).mode).toBe('saindo');
+    drive(mt, 'g2', {}, S(0.4));
+    expect(pw(mt).mode).toBe('livre');
+    expect(L.locked).toBe(false); expect(L.lockUsed).toBe(true);
+    expect(mt.drainEvents().some((e) => e.type === 'lockBreak')).toBe(true);
+  });
+  it('no teleport while stunned, swinging, breaking a barricade or in the pause', () => {
+    const L = freeLockers(quiet())[0];
+    for (const set of [(p: NonNullable<ReturnType<typeof pes>>) => { p.stun = 1; }, (p: NonNullable<ReturnType<typeof pes>>) => { p.attack = 'golpe'; }, (p: NonNullable<ReturnType<typeof pes>>) => { p.attack = 'pausa'; p.pause = 2; }, (p: NonNullable<ReturnType<typeof pes>>) => { p.breaking = { id: 0, t: 0 }; }]) {
+      const mt = quiet(); set(pes(mt)!);
+      drive(mt, 'g2', { aim: L.id, firePressed: true }, 1);
+      expect(pw(mt).mode).toBe('livre');
+    }
+  });
+  it('one nightmare per locker', () => {
+    const mt = new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g2', side: 'pesadelo' }, { id: 'g3', side: 'pesadelo' }], { skillChecks: false }), L = freeLockers(mt)[0];
+    drive(mt, 'g2', { aim: L.id, firePressed: true }, 1);
+    drive(mt, 'g3', { aim: L.id, firePressed: true }, 1);
+    expect(pw(mt, 'g3').mode).toBe('livre');
+  });
+  it('a teleport into a dreamer\'s locker: thrown out, three blows, dead, a chance lost', () => {
+    const mt = quiet(), L = atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1); drive(mt, 'h', {}, S(HIDE_TIME));
+    mt.drainEvents();
+    teleport(mt, L.id);
+    expect(pw(mt)).toMatchObject({ mode: 'matando', victim: 'h' });
+    expect(son(mt, 'h').hide).toBeNull();
+    expect(modsOf(mt.players.get('h')!).frozen).toBe(true);
+    drive(mt, 'g2', {}, S(KILL_TIME));
+    const ev = mt.drainEvents();
+    expect(ev.filter((e) => e.type === 'hit' && e.kind === 'h')).toHaveLength(3);
+    expect(son(mt, 'h').life).toBe('morto'); expect(son(mt, 'h').chances).toBe(2);
+    expect(pw(mt)).toMatchObject({ mode: 'livre', victim: null });
+    expect(pes(mt)!.attack).toBe('pausa');
+    expect(pw(mt).cooldown).toBeGreaterThan(POWER_CD - 1);
+  });
+  it('after the spikes the capture is final', () => {
+    const mt = quiet(), L = atLocker(mt, 'h');
+    mt.doors.spikes = true;
+    drive(mt, 'h', { interactPressed: true }, 1);
+    teleport(mt, L.id); drive(mt, 'g2', {}, S(KILL_TIME));
+    expect(son(mt, 'h').life).toBe('fora');
+  });
+  it('E on a locker up close opens it: whoever hides there is caught', () => {
+    const mt = quiet(), L = atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1); drive(mt, 'h', {}, S(HIDE_TIME));
+    const f = mt.lockerFront(L.id), nb = put(mt, 'g2', { x: f.x + L.dx * 0.6, z: f.z + L.dz * 0.6 }); nb.yaw = Math.atan2(L.dx, L.dz);
+    drive(mt, 'g2', { interactPressed: true }, 1);
+    expect(pw(mt).mode).toBe('abrindo');
+    drive(mt, 'g2', {}, S(OPEN_TIME));
+    expect(pw(mt)).toMatchObject({ mode: 'matando', victim: 'h' });
+  });
+  it('opening an empty locker: nothing, the nightmare goes on', () => {
+    const mt = quiet(), L = freeLockers(mt)[0], f = mt.lockerFront(L.id);
+    const nb = put(mt, 'g2', f); nb.yaw = Math.atan2(L.dx, L.dz);
+    drive(mt, 'g2', { interactPressed: true }, 1); drive(mt, 'g2', {}, S(OPEN_TIME));
+    expect(pw(mt).mode).toBe('livre'); expect(pw(mt).cooldown).toBe(0);
+  });
+  it('a dreamer getting into the nightmare\'s locker is caught', () => {
+    const mt = quiet(), L = freeLockers(mt)[0];
+    teleport(mt, L.id);
+    const f = mt.lockerFront(L.id), b = put(mt, 'h', f); b.yaw = Math.atan2(L.dx, L.dz);
+    drive(mt, 'h', {}, 1); drive(mt, 'h', { interactPressed: true }, 1);
+    expect(pw(mt)).toMatchObject({ mode: 'matando', victim: 'h' });
+  });
+  it('leaving frees the locker and the killer', () => {
+    const mt = quiet(), L = atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1);
+    teleport(mt, L.id);
+    mt.remove('h'); drive(mt, 'g2', {}, 2);
+    expect(pw(mt).mode).toBe('livre');
+    const M = freeLockers(mt)[1]; teleport(mt, M.id);
+    expect(mt.lockerHolder(M.id)).toBe('pesadelo');
+    mt.remove('g2');
+    expect(mt.lockerHolder(M.id)).toBeNull();
+  });
+  it('a shot does not reach a nightmare in a locker', () => {
+    const mt = quiet(), L = freeLockers(mt)[0];
+    teleport(mt, L.id);
+    const f = mt.lockerFront(L.id), b = put(mt, 'h', { x: f.x + L.dx * 2, z: f.z + L.dz * 2 }); b.yaw = Math.atan2(L.dx, L.dz);
+    drive(mt, 'h', { firePressed: true }, 1);
+    expect(pes(mt)!.stun).toBe(0);
+  });
+});
+
+describe('Match 2.2: na rede', () => {
+  const sp = (mt: Match, id: string) => mt.snap().players.find((p) => p.id === id)!;
+  it('a hiding dreamer: the snap says how, where and whether exposed, and frozen', () => {
+    const mt = quiet(), L = atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1);
+    expect(sp(mt, 'h').son!.hide).toEqual({ mode: 'entrando', locker: L.id, exposed: false });
+    expect(sp(mt, 'h').frozen).toBe(true);
+    drive(mt, 'h', {}, S(HIDE_TIME + EXPOSE_TIME));
+    expect(sp(mt, 'h').son!.hide).toEqual({ mode: 'dentro', locker: L.id, exposed: true });
+    expect(sp(mt, 'h').son!.caught).toBe(false);
+  });
+  it("the nightmare's power in the snap, and the victim held", () => {
+    const mt = quiet(), L = atLocker(mt, 'h');
+    expect(sp(mt, 'g2').pes!.power).toEqual({ mode: 'livre', locker: -1, t: 0, cooldown: 0, stealth: 0 });
+    drive(mt, 'h', { interactPressed: true }, 1);
+    drive(mt, 'g2', { aim: L.id, firePressed: true }, 1);
+    expect(sp(mt, 'g2').pes!.power).toMatchObject({ mode: 'teleporte', locker: L.id });
+    expect(sp(mt, 'g2').frozen).toBe(true);
+    drive(mt, 'g2', {}, S(TELEPORT_TIME));
+    expect(sp(mt, 'g2').pes!.power.mode).toBe('matando');
+    expect(sp(mt, 'h').son!.caught).toBe(true); expect(sp(mt, 'h').son!.hide).toBeNull(); expect(sp(mt, 'h').frozen).toBe(true);
+  });
+});
+
+describe('Match 2.2: revisão final', () => {
+  it('friendly fire does not reach a hidden dreamer', () => {
+    const mt = quiet(), L = atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1); drive(mt, 'h', {}, S(HIDE_TIME));
+    const f = mt.lockerFront(L.id), b = put(mt, 'g1', { x: f.x + L.dx * 2, z: f.z + L.dz * 2 }); b.yaw = Math.atan2(L.dx, L.dz);
+    mt.drainEvents();
+    drive(mt, 'g1', { firePressed: true }, 1);
+    expect(mt.drainEvents().some((e) => e.type === 'shot')).toBe(true);
+    expect(son(mt, 'h').hp).toBe(SON_HP);
+  });
+  it('a caught dreamer cannot shoot or hide again during the capture', () => {
+    const mt = quiet(), L = atLocker(mt, 'h');
+    drive(mt, 'h', { interactPressed: true }, 1);
+    teleport(mt, L.id); mt.drainEvents();
+    drive(mt, 'h', { firePressed: true }, 1); drive(mt, 'h', { interactPressed: true }, 1);
+    expect(mt.drainEvents().some((e) => e.type === 'shot' || e.type === 'hideIn')).toBe(false);
+    expect(son(mt, 'h').hide).toBeNull();
+  });
+  it('opening a locker is heard where the locker is', () => {
+    const mt = quiet(), L = freeLockers(mt)[0], f = mt.lockerFront(L.id);
+    const nb = put(mt, 'g2', f); nb.yaw = Math.atan2(L.dx, L.dz); mt.drainEvents();
+    drive(mt, 'g2', { interactPressed: true }, 1);
+    expect(mt.drainEvents().find((e) => e.type === 'lockerOpen')).toMatchObject({ x: L.cx + 0.5, z: L.cz + 0.5 });
   });
 });

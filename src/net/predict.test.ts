@@ -56,3 +56,19 @@ describe('Predictor mods', () => {
     expect(z1 - pr.body.z).toBeCloseTo(4.6 * 1.5 / 60, 4);
   });
 });
+
+describe('Predictor in a locker', () => {
+  it('a guest hiding stays still on its own screen', () => {
+    const mt = new Match(7, [{ id: 'h', side: 'sonhador' }, { id: 'g', side: 'pesadelo' }]);
+    const at = lane(mt.map), hb = mt.players.get('h')!.body;
+    hb.x = at.x; hb.z = at.z; hb.y = 0; hb.yaw = 0;
+    mt.players.get('h')!.son!.hide = { mode: 'dentro', locker: 0, t: 0, hidden: 0 };
+    const pr = new Predictor(buildMap(7), { ...hb });
+    const s = me(mt);
+    expect(s.son!.hide).toEqual({ mode: 'dentro', locker: 0, exposed: false });
+    pr.reconcile({ ...s, ack: 1 });
+    const z0 = pr.body.z;
+    pr.input(2, { ...noInput(), mz: 1 }); pr.input(3, { ...noInput(), mz: 1 });
+    expect(pr.body.z).toBe(z0);
+  });
+});

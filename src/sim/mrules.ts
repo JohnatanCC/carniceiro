@@ -20,9 +20,18 @@ export const SKILL_CHANCE_HEAL = 0.5, SKILL_CHANCE_SEARCH = 0.22;
 export const WIN_KILLS = 3, ESCAPE_RANGE = 1, RESULT_TIME = 12;
 export const SCRATCH_LIFE = 6, SCRATCH_GAP = 0.8;
 
+/** the Carniceiro's power: the transition, the wait inside, the way out, the recharge and the quiet after it */
+export const TELEPORT_TIME = 1.5, POWER_CD = 12, STEALTH_TIME = 6, LOCKER_EXIT = 0.5, LOCK_DELAY = 2.5, LOCKER_FOG = 5, OPEN_TIME = 1;
+/** hiding: getting in or out, and how long until the hiding place shows in the nightmare's locker view */
+export const HIDE_TIME = 0.6, EXPOSE_TIME = 10, LOCK_TIME = 1.5;
+/** the capture in a locker: how long, and when each blow lands */
+export const KILL_TIME = 2.4, KILL_HITS = [0.6, 1.2, 1.8];
+/** how far off the centre of the view (rad) a locker can be to be aimed at */
+export const AIM_CONE = 0.14;
+
 export type Life = 'vivo' | 'morto' | 'fugiu' | 'fora' | 'saiu';
 /** something a dreamer does holding a key: the target is a container id, a player id or a door index */
-export interface MAction { kind: 'search' | 'heal' | 'deposit' | 'revive'; target: string | number; progress: number }
+export interface MAction { kind: 'search' | 'heal' | 'deposit' | 'revive' | 'lock'; target: string | number; progress: number }
 export interface SonState {
   hp: number; chances: number; life: Life;
   /** seconds left to respawn while 'morto' */
@@ -34,6 +43,20 @@ export interface SonState {
   skill: (Skill & { id: number }) | null;
   /** seen by the nightmares through the walls (after the spikes) */
   aura: boolean;
+  /** in a locker: getting in, inside (for `hidden` s) or getting out */
+  hide: Hide | null;
+  /** held by a nightmare in the capture, waiting for the last blow */
+  caught: boolean;
+}
+export interface Hide { mode: 'entrando' | 'dentro' | 'saindo'; locker: number; t: number; hidden: number }
+export interface Power {
+  mode: 'livre' | 'teleporte' | 'armario' | 'saindo' | 'abrindo' | 'matando';
+  /** the locker it goes to, is in, opens or kills at (-1 none) */
+  locker: number; t: number;
+  /** seconds until it can teleport again from outside; seconds left without a terror radius */
+  cooldown: number; stealth: number;
+  /** the dreamer being killed in the capture */
+  victim: string | null;
 }
 export interface PesState {
   attack: 'pronto' | 'segurando' | 'investida' | 'golpe' | 'pausa'; t: number; stun: number;
@@ -41,4 +64,5 @@ export interface PesState {
   pause: number;
   /** the barricade being broken, and for how long */
   breaking: { id: number; t: number } | null;
+  power: Power;
 }

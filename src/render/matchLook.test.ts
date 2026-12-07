@@ -1,19 +1,20 @@
 import { describe, it, expect } from 'vitest';
-import { spectateTarget, aurasFor, pesAnim, scratchAlpha } from './matchLook';
+import { spectateTarget, aurasFor, pesAnim, scratchAlpha, aimLocker, lockerMarks, tagShown } from './matchLook';
 import type { SnapPlayer, WorldState } from '../sim/match';
 import { SCRATCH_LIFE } from '../sim/mrules';
 
 const son = (id: string, life: string, extra: Partial<NonNullable<SnapPlayer['son']>> = {}): SnapPlayer => ({
   id, side: 'sonhador', x: 1, y: 0, z: 2, yaw: 0, moving: false, running: false, sneaking: false, vault: null, ack: 0,
   speedMul: 1, frozen: false, forward: false, prompt: null,
-  son: { hp: 4, chances: 3, life, respawn: 0, keys: 0, medkit: 0, loaded: 2, reserve: 10, reloading: 0, action: null, skill: null, aura: false, corpse: null, ...extra } as SnapPlayer['son'],
+  son: { hp: 4, chances: 3, life, respawn: 0, keys: 0, medkit: 0, loaded: 2, reserve: 10, reloading: 0, action: null, skill: null, aura: false, corpse: null, hide: null, caught: false, ...extra } as SnapPlayer['son'],
 });
+const FREE = { mode: 'livre' as const, locker: -1, t: 0, cooldown: 0, stealth: 0 };
 const pes = (id: string): SnapPlayer => ({
   id, side: 'pesadelo', x: 5, y: 0, z: 5, yaw: 0, moving: false, running: false, sneaking: false, vault: null, ack: 0,
-  speedMul: 1, frozen: false, forward: false, prompt: null, pes: { attack: 'pronto', stun: 0, breaking: false },
+  speedMul: 1, frozen: false, forward: false, prompt: null, pes: { attack: 'pronto', stun: 0, breaking: false, power: FREE },
 });
 const world = (w: Partial<WorldState> = {}): WorldState => ({
-  searched: '', loot: '', pallets: '', dropped: [], doors: { keys: 0, need: 3, open: false, timer: null, spikes: false }, alerts: [], scratches: [], result: null, ...w,
+  searched: '', loot: '', pallets: '', lockers: '', dropped: [], doors: { keys: 0, need: 3, open: false, timer: null, spikes: false }, alerts: [], scratches: [], result: null, ...w,
 });
 
 describe('spectateTarget', () => {
@@ -54,19 +55,19 @@ describe('aurasFor', () => {
 
 describe('pesAnim', () => {
   it('each attack state has its pose', () => {
-    expect(pesAnim({ attack: 'segurando', stun: 0, breaking: false }, false, false)).toBe('windup');
-    expect(pesAnim({ attack: 'investida', stun: 0, breaking: false }, true, true)).toBe('chase');
-    expect(pesAnim({ attack: 'golpe', stun: 0, breaking: false }, false, false)).toBe('dropping');
-    expect(pesAnim({ attack: 'pausa', stun: 0, breaking: false }, false, false)).toBe('recover');
+    expect(pesAnim({ attack: 'segurando', stun: 0, breaking: false, power: FREE }, false, false)).toBe('windup');
+    expect(pesAnim({ attack: 'investida', stun: 0, breaking: false, power: FREE }, true, true)).toBe('chase');
+    expect(pesAnim({ attack: 'golpe', stun: 0, breaking: false, power: FREE }, false, false)).toBe('dropping');
+    expect(pesAnim({ attack: 'pausa', stun: 0, breaking: false, power: FREE }, false, false)).toBe('recover');
   });
   it('stunned and breaking win over the attack', () => {
-    expect(pesAnim({ attack: 'pronto', stun: 1, breaking: false }, true, false)).toBe('stunned');
-    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: true }, false, false)).toBe('breaking');
+    expect(pesAnim({ attack: 'pronto', stun: 1, breaking: false, power: FREE }, true, false)).toBe('stunned');
+    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: true, power: FREE }, false, false)).toBe('breaking');
   });
   it('ready: walking, running or standing', () => {
-    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: false }, true, false)).toBe('patrol');
-    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: false }, true, true)).toBe('chase');
-    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: false }, false, false)).toBe('wait');
+    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: false, power: FREE }, true, false)).toBe('patrol');
+    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: false, power: FREE }, true, true)).toBe('chase');
+    expect(pesAnim({ attack: 'pronto', stun: 0, breaking: false, power: FREE }, false, false)).toBe('wait');
     expect(pesAnim(undefined, false, false)).toBe('wait');
   });
 });
@@ -77,5 +78,45 @@ describe('scratchAlpha', () => {
     expect(scratchAlpha(SCRATCH_LIFE / 2)).toBeCloseTo(0.5);
     expect(scratchAlpha(SCRATCH_LIFE)).toBe(0);
     expect(scratchAlpha(SCRATCH_LIFE + 3)).toBe(0);
+  });
+});
+
+describe('the locker view', () => {
+  const L = (id: number, cx: number, cz: number, level = 0) => ({ id, level, cx, cz, dx: 0, dz: 1 });
+  const lockers = [L(0, 10, 0), L(1, 0, -10), L(2, 0, -20, 1)];
+  const eye = { x: 0.5, y: 1.6, z: 0.5 };
+  it('aims at the locker nearest the centre of the view, within ~8 degrees, any floor and distance', () => {
+    expect(aimLocker(eye, { x: 0, y: 0, z: -1 }, lockers)).toBe(1);
+    expect(aimLocker(eye, { x: 1, y: 0, z: 0 }, lockers)).toBe(0);
+    const up = Math.atan2(3 - 0.6, 20); // the one upstairs, further along
+    expect(aimLocker(eye, { x: 0, y: Math.sin(up), z: -Math.cos(up) }, lockers)).toBe(2);
+    expect(aimLocker(eye, { x: Math.sin(0.3), y: 0, z: -Math.cos(0.3) }, lockers)).toBe(-1);
+  });
+  it('each locker marked free, locked or exposed, and the aimed one', () => {
+    const p = son('a', 'vivo', { hide: { mode: 'dentro', locker: 1, exposed: true } });
+    const q = son('b', 'vivo', { hide: { mode: 'dentro', locker: 0, exposed: false } });
+    const m = lockerMarks(lockers, [p, q], world({ lockers: '002' }), 0);
+    expect(m.map((x) => x.kind)).toEqual(['livre', 'exposto', 'livre']);
+    expect(m.map((x) => x.aimed)).toEqual([true, false, false]);
+    expect(lockerMarks(lockers, [], world({ lockers: '100' }), -1)[0].kind).toBe('trancado');
+    expect(m[1]).toMatchObject({ x: 0.5, z: -9.5, y: 0 });
+  });
+});
+describe('pesAnim with the power', () => {
+  const P = (mode: 'teleporte' | 'armario' | 'saindo' | 'matando' | 'abrindo') => ({ attack: 'pronto' as const, stun: 0, breaking: false, power: { ...FREE, mode } });
+  it('gone in the locker while teleporting, waiting or getting out; the blows in the capture', () => {
+    for (const m of ['teleporte', 'armario', 'saindo'] as const) expect(pesAnim(P(m), false, false)).toBe('inLocker');
+    expect(pesAnim(P('matando'), false, false)).toBe('dropping');
+    expect(pesAnim(P('abrindo'), false, false)).toBe('search');
+  });
+});
+
+describe('tagShown', () => {
+  const P = (mode: 'livre' | 'teleporte' | 'armario' | 'saindo' | 'matando', stealth = 0) => ({ attack: 'pronto' as const, stun: 0, breaking: false, power: { ...FREE, mode, stealth } });
+  it("a nightmare's name does not give away its locker or its quiet seconds to the dreamers", () => {
+    for (const m of ['teleporte', 'armario', 'saindo'] as const) expect(tagShown(P(m), 'sonhador')).toBe(false);
+    expect(tagShown(P('livre', 2), 'sonhador')).toBe(false);
+    expect(tagShown(P('livre'), 'sonhador')).toBe(true); expect(tagShown(P('matando'), 'sonhador')).toBe(true);
+    expect(tagShown(P('armario'), 'pesadelo')).toBe(true); expect(tagShown(undefined, 'sonhador')).toBe(true);
   });
 });

@@ -18,9 +18,11 @@ describe('Controls', () => {
     expect(c.read().fire).toBe(false);
     h.md({ button: 0 }); c.setLocked(false); c.setLocked(true);
     expect(c.read().fire).toBe(false);
+    expect(c.read().aim).toBe(-1); // the scene fills the aimed locker
   });
   it('noInput has fire off and no skill answer', () => {
     const i = noInput();
     expect(i.fire).toBe(false); expect(i.skillId).toBe(0); expect(i.skillOk).toBe(false);
+    expect(i.aim).toBe(-1);
   });
 });

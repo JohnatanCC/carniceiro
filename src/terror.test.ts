@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { terrorBand, isChase, TERROR_BANDS } from './terror';
+import { terrorBand, isChase, pesHidden, TERROR_BANDS } from './terror';
 import type { SnapPlayer } from './sim/match';
+
+const FREE = { mode: 'livre' as const, locker: -1, t: 0, cooldown: 0, stealth: 0 };
 
 describe('terrorBand', () => {
   it('silent beyond 32 m', () => { expect(terrorBand(32.01, false)).toBeNull(); });
@@ -22,7 +24,7 @@ describe('terrorBand', () => {
 describe('isChase', () => {
   const pes = (x: number, z: number, running: boolean, attack: 'pronto' | 'investida' = 'pronto'): SnapPlayer => ({
     id: 'p', side: 'pesadelo', x, y: 0, z, yaw: 0, moving: true, running, sneaking: false, vault: null, ack: 0,
-    speedMul: 1, frozen: false, forward: attack === 'investida', prompt: null, pes: { attack, stun: 0, breaking: false },
+    speedMul: 1, frozen: false, forward: attack === 'investida', prompt: null, pes: { attack, stun: 0, breaking: false, power: FREE },
   });
   const me = { x: 0, y: 0, z: 0 };
   it('running, near and in sight', () => { expect(isChase(pes(0, 10, true), me, true)).toBe(true); });
@@ -31,4 +33,13 @@ describe('isChase', () => {
   it('beyond 12 m is no chase', () => { expect(isChase(pes(0, 12.5, true), me, true)).toBe(false); });
   it('out of sight is no chase', () => { expect(isChase(pes(0, 5, true), me, false)).toBe(false); });
   it('another floor is no chase', () => { expect(isChase({ ...pes(0, 5, true), y: 3 }, me, true)).toBe(false); });
+});
+
+describe('pesHidden', () => {
+  const P = (mode: 'livre' | 'teleporte' | 'armario' | 'saindo' | 'matando' | 'abrindo', stealth = 0) => ({ attack: 'pronto' as const, stun: 0, breaking: false, power: { ...FREE, mode, stealth } });
+  it('silent in the power and in the quiet seconds after it', () => {
+    for (const m of ['teleporte', 'armario', 'saindo', 'matando'] as const) expect(pesHidden(P(m))).toBe(true);
+    expect(pesHidden(P('livre', 3))).toBe(true);
+    expect(pesHidden(P('livre'))).toBe(false); expect(pesHidden(P('abrindo'))).toBe(false); expect(pesHidden(undefined)).toBe(false);
+  });
 });

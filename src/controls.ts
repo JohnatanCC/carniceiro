@@ -52,7 +52,7 @@ export class Controls {
       mx: d('KeyD', 'ArrowRight') - d('KeyA', 'ArrowLeft'), mz: d('KeyW', 'ArrowUp') - d('KeyS', 'ArrowDown'), yaw: this.yaw,
       run: k.has('ShiftLeft') || k.has('ShiftRight'), sneak: k.has('KeyC'), interact: k.has('KeyE'), interactPressed: this.ePressed,
       heal: k.has('KeyQ') || k.has('Mouse2'), skillPressed: this.spacePressed, light: this.flashlight, firePressed: this.firePressed, reloadPressed: this.rPressed,
-      fire: k.has('Mouse0'), skillId: 0, skillOk: false,
+      fire: k.has('Mouse0'), skillId: 0, skillOk: false, aim: -1,
     };
     this.ePressed = false; this.spacePressed = false; this.firePressed = false; this.rPressed = false;
     return inp;
