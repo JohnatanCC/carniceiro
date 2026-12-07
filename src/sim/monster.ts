@@ -1,6 +1,7 @@
 import { H, levelOf, zoneAt, idx, B_PALLET, Locker, Pallet } from './map';
 import { P3 } from './nav';
 import type { Game } from './game';
+import { TELEPORTE_DIST, TELEPORTE_RECARGA } from './dificuldade';
 import { type PesKind, type WireState, newWireState, BURST_CHARGES, BURST_GAP, BURST_RECHARGE, BURST_RANGE, wireBetween } from './zelador';
 
 export type MState = 'patrol' | 'wait' | 'investigate' | 'chase' | 'windup' | 'recover' | 'breaking' | 'stunned' | 'search' | 'toLocker' | 'inLocker' | 'exitLocker' | 'ceiling' | 'dropping';
@@ -27,6 +28,8 @@ export class Monster {
   lockerId = -1; hops = 0; stay = 0; fog = false; onCeiling = false; chasing = false; sees = false;
   seeAcc = 0; noSight = 0; tension = 0; lost = 0; lastSeen: P3;
   interest: Float32Array; lastVisit: Float32Array;
+  /** seconds until he can jump to a locker again (the Pesadelo: dificuldade.ts) */
+  teleCd = 0;
   private repath = 0; private dur = 0; private spin = 1; private exitAggro = false; private palletId = -1; private stepAcc = 0;
   private lockerAfter = 50; private searchPts: P3[] = [];
   /** go-arounds per downed barricade in the current chase (after 2 he always breaks it) */
@@ -84,7 +87,7 @@ export class Monster {
 
   update(dt: number) {
     const g = this.g, p = g.player;
-    this.t += dt; this.noSight += dt; this.tension += dt;
+    this.t += dt; this.noSight += dt; this.tension += dt; this.teleCd = Math.max(0, this.teleCd - dt);
     for (let i = 0; i < this.interest.length; i++) this.interest[i] *= Math.exp(-dt / 150);
     const hidden = this.state === 'inLocker' || this.state === 'exitLocker' || this.state === 'ceiling' || this.state === 'dropping';
     this.sees = !hidden && this.canSee();
@@ -127,6 +130,7 @@ export class Monster {
         break;
       case 'chase': {
         this.lost = this.sees ? 0 : this.lost + dt;
+        if (this.tryTeleport()) break;
         this.updateAvoid(dt);
         if (this.lost > CHASE_LOSE) { this.endChase(); this.searchPts = [{ ...this.lastSeen }]; this.set('search'); this.goTo(this.lastSeen.x, this.lastSeen.z, this.lastSeen.y); break; }
         this.repath -= dt;
@@ -143,7 +147,7 @@ export class Monster {
         if (!this.checkPallet()) this.moveAlong(dt, SP_LUNGE);
         if (this.t >= 0.4) {
           const hit = this.dist() < 2.0 && this.sameLevel() && g.nav.los({ x: this.x, y: this.y, z: this.z }, p) && !wireBetween(g.map, levelOf(this.y), this.x, this.z, p.x, p.z);
-          if (hit) g.damagePlayer(2, this);
+          if (hit) g.damagePlayer(g.golpe, this);
           this.dur = hit ? 2.7 : 1.3; this.set('recover');
         }
         break;
@@ -192,7 +196,7 @@ export class Monster {
       case 'dropping':
         if (this.t >= 0.7) {
           this.onCeiling = false; g.emit('ceilingLeave');
-          if (this.sameLevel() && this.dist() < 2.3) g.damagePlayer(2, this);
+          if (this.sameLevel() && this.dist() < 2.3) g.damagePlayer(g.golpe, this);
           this.startChase(); this.dur = 1.5; this.set('recover');
         }
         break;
@@ -295,6 +299,23 @@ export class Monster {
     }
     return best;
   }
+  /**
+   * The Pesadelo: chasing someone TELEPORTE_DIST m or more away, he vanishes and comes out of the locker nearest them,
+   * still in the chase (its music goes on). Once every TELEPORTE_RECARGA s; never the Zelador (he has no lockers).
+   */
+  private tryTeleport(): boolean {
+    const g = this.g, p = g.player;
+    if (this.zel || g.dificuldade !== 'pesadelo' || this.teleCd > 0 || !g.map.lockers.length) return false;
+    if (Math.hypot(p.x - this.x, p.y - this.y, p.z - this.z) < TELEPORTE_DIST) return false;
+    let l = g.map.lockers[0], bd = Infinity;
+    for (const k of g.map.lockers) { const d = Math.hypot(k.cx + 0.5 + k.dx - p.x, k.level * H - p.y, k.cz + 0.5 + k.dz - p.z); if (d < bd) { bd = d; l = k; } }
+    this.teleCd = TELEPORTE_RECARGA;
+    g.emit('pesTeleporte', { id: l.id, x: this.x, y: this.y, z: this.z });   // where he vanished
+    this.leaveLocker(); this.lockerId = l.id; this.x = l.cx + 0.5; this.z = l.cz + 0.5; this.y = l.level * H; this.path = []; this.onCeiling = false;
+    g.emit('lockerShake', { id: l.id, x: this.x, y: this.y, z: this.z });
+    this.beginExit(true);
+    return true;
+  }
   /** Teleports into a locker: it shakes on arrival. */
   enterLocker(id: number, stay: number | undefined) {
     const g = this.g, l = g.map.lockers[id];
@@ -315,7 +336,7 @@ export class Monster {
     g.emit('lockerBurst', { id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5 });
     if (l.locked) { l.locked = false; g.emit('lockBreak', { id: l.id, x: l.cx + 0.5, y: l.level * H, z: l.cz + 0.5 }); }
     this.x = l.cx + 0.5 + l.dx; this.z = l.cz + 0.5 + l.dz; this.leaveLocker();
-    g.damagePlayer(2, this); this.startChase(); this.dur = 2.7; this.set('recover');
+    g.damagePlayer(g.golpe, this); this.startChase(); this.dur = 2.7; this.set('recover');
   }
 
   hear(n: Noise) {

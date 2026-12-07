@@ -9,6 +9,7 @@ import {
   pushOffPallet, underPallet, palletVaultTarget, mapCandidates, palletCandidates, pickFocus, type Cand,
 } from './rules';
 import { Monster } from './monster';
+import { type Dificuldade, apagarLuzes, GOLPE, PESADELO_GOLPE } from './dificuldade';
 import { Hands } from './hands';
 import { TwistedPack } from './twisted';
 import type { Arena, Target } from './arena';
@@ -39,6 +40,8 @@ export interface GameOpts {
   pesadelo?: PesKind;
   /** a map made in the editor (the school when absent) */
   layout?: LayoutDef;
+  /** normal when absent; the Pesadelo: dificuldade.ts */
+  dificuldade?: Dificuldade;
 }
 export { BARRELS, START_SHELLS, RELOAD_TIME, FIRE_GAP, SHOT_NOISE, SHOT_CONE, SHOT_RANGE, SHOT_NEAR, DMG_NEAR, DMG_FAR } from './rules';
 export { RADIUS };
@@ -49,6 +52,9 @@ export const SEARCH_TIME = 2.5, LOCK_TIME = 1.5, EXIT_TIME = 3, HEAL_TIME = 4;
 export class Game implements Arena {
   /** which nightmare hunts; the Zelador's wire (none ever with the Carniceiro); seconds the player is still slowed by it */
   kind: PesKind; wires: Wires; slow = 0; private wireCd = 0;
+  dificuldade: Dificuldade;
+  /** what a blow of the nightmare takes (bars): 2, or all 4 in the Pesadelo */
+  get golpe() { return this.dificuldade === 'pesadelo' ? PESADELO_GOLPE : GOLPE; }
   map: GameMap; nav: Nav; R: Rng; player: Player; monster: Monster; hands: Hands; twisted: TwistedPack;
   gun: Gun = { loaded: BARRELS, reserve: START_SHELLS - BARRELS, reloading: 0, cooldown: 0 };
   /** called on every shot with the damage function (0 = missed) so enemies can take hits; set by TwistedPack */
@@ -58,12 +64,12 @@ export class Game implements Arena {
   message: { text: string; t: number } | null = null;
   /** the flashlight in the last input (A Mão backs off from it) */
   private light = false;
-  private stepAcc = 0; private glassCd = 0; private skillTimer = 0; private actionPause = 0; private opts: Required<Omit<GameOpts, 'layout' | 'pesadelo'>>;
+  private stepAcc = 0; private glassCd = 0; private skillTimer = 0; private actionPause = 0; private opts: Required<Omit<GameOpts, 'layout' | 'pesadelo' | 'dificuldade'>>;
 
   constructor(seed = 1, opts: GameOpts = {}) {
     this.opts = { skillChecks: opts.skillChecks ?? true, hands: opts.hands ?? true, twisted: opts.twisted ?? true };
     this.map = buildMap(seed, opts.layout); this.nav = new Nav(this.map); this.R = rng(seed * 7919 + 13);
-    this.kind = opts.pesadelo ?? 'carniceiro'; this.wires = new Wires(this.map);
+    this.kind = opts.pesadelo ?? 'carniceiro'; this.dificuldade = opts.dificuldade ?? 'normal'; if (this.dificuldade === 'pesadelo') apagarLuzes(this.map.lamps); this.wires = new Wires(this.map);
     const s = this.map.spawn;
     this.player = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, hp: MAX_HP, keys: 0, locks: 0, medkit: 0, action: null, vault: null, boost: 0, invuln: 0, moving: false, sneaking: false, running: false, held: 0 };
     this.monster = new Monster(this);
