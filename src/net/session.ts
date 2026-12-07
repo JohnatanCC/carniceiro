@@ -1,4 +1,5 @@
 import type { Transport } from './transport';
+import type { Dificuldade } from '../sim/dificuldade';
 import { PROTOCOL_V, checkHello, type ToGuest, type ToHost } from './protocol';
 import {
   newRoom, addMember, removeMember, toggleSide, toggleKind, setReady, setSettings, tick, resolveSize, resolveKeys,
@@ -44,6 +45,8 @@ export class Session {
   seed: number | null = null;
   /** the school's size of the match in play (the same on the host and every guest) */
   size: SchoolSize | null = null;
+  /** the difficulty of the match in play (the same on the host and every guest) */
+  dificuldade: Dificuldade = 'normal';
   members: Member[] = [];
   /** everyone the match started with (who left stays here, by name, for the HUD and the result) */
   roster: Member[] = [];
@@ -195,7 +198,7 @@ export class Session {
       case 'side': return this.applyFor(from, toggleSide(room, from));
       case 'kind': return this.applyFor(from, toggleKind(room, from));
       case 'ready': return this.applyFor(from, setReady(room, from, !!m.on));
-      case 'settings': { const p: Partial<Settings> = {}; if (m.size !== undefined) p.size = m.size; if (m.keys !== undefined) p.keys = m.keys; if (m.friendlyFire !== undefined) p.friendlyFire = !!m.friendlyFire; if (m.enemies !== undefined) p.enemies = !!m.enemies; return this.applyFor(from, setSettings(room, from, p)); }
+      case 'settings': { const p: Partial<Settings> = {}; if (m.size !== undefined) p.size = m.size; if (m.keys !== undefined) p.keys = m.keys; if (m.friendlyFire !== undefined) p.friendlyFire = !!m.friendlyFire; if (m.enemies !== undefined) p.enemies = !!m.enemies; if (m.dificuldade === 'normal' || m.dificuldade === 'pesadelo') p.dificuldade = m.dificuldade; return this.applyFor(from, setSettings(room, from, p)); }
       case 'input': if (this.match && Array.isArray(m.inputs)) this.match.push(from, m.seq, m.inputs as Input[]); return;
       case 'leave': return this.dropGuest(from);
     }
@@ -225,11 +228,11 @@ export class Session {
   }
   private startMatch() {
     const room = this.room!, d = room.members.filter((x) => x.side === 'sonhador').length;
-    const settings = { size: resolveSize(room.settings, d), keys: resolveKeys(room.settings, d), friendlyFire: room.settings.friendlyFire, enemies: room.settings.enemies };
+    const settings = { size: resolveSize(room.settings, d), keys: resolveKeys(room.settings, d), friendlyFire: room.settings.friendlyFire, enemies: room.settings.enemies, dificuldade: room.settings.dificuldade };
     this.seed = Math.floor(Math.random() * 2 ** 31);
     this.members = room.members.map((x) => ({ ...x })); this.roster = this.members.map((x) => ({ ...x }));
-    this.size = settings.size;
-    this.match = new Match(this.seed, this.members, { keys: settings.keys, friendlyFire: settings.friendlyFire, enemies: settings.enemies, size: settings.size });
+    this.size = settings.size; this.dificuldade = settings.dificuldade;
+    this.match = new Match(this.seed, this.members, { keys: settings.keys, friendlyFire: settings.friendlyFire, enemies: settings.enemies, size: settings.size, dificuldade: settings.dificuldade });
     this.sceneEvents = []; this.netEvents = []; this.steps = 0; this.prev = null;
     this.map = this.match.map;
     this.phase = 'partida';
@@ -267,8 +270,8 @@ export class Session {
       case 'start': {
         this.seed = m.seed; this.members = m.members; this.roster = m.members.map((x) => ({ ...x }));
         // the same seed, members and settings give the same map and spawns the host has
-        this.size = m.settings.size;
-        const local = new Match(m.seed, m.members, { keys: m.settings.keys, friendlyFire: m.settings.friendlyFire, enemies: m.settings.enemies, size: m.settings.size });
+        this.size = m.settings.size; this.dificuldade = m.settings.dificuldade ?? 'normal';
+        const local = new Match(m.seed, m.members, { keys: m.settings.keys, friendlyFire: m.settings.friendlyFire, enemies: m.settings.enemies, size: m.settings.size, dificuldade: m.settings.dificuldade ?? 'normal' });
         const mine = local.players.get(this.myId)!;
         this.map = local.map;
         this.predictor = new Predictor(local.map, { ...mine.body }, modsOf(mine));

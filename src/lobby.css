@@ -28,7 +28,7 @@
 .lobby-members .ok.on { color: #b9dc9a; }
 .lobby-settings { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px; font-size: 15px; color: #c9c0ad; background: linear-gradient(rgba(12, 11, 12, 0.82), rgba(5, 5, 7, 0.88)); border: 1px solid #3d3631; }
 .lobby-settings .set { display: flex; align-items: center; gap: 6px; }
-.lobby-settings .set > span { width: 72px; font-size: 11px; letter-spacing: 0.24em; color: #8d8676; }
+.lobby-settings .set > span { width: 112px; flex-shrink: 0; font-size: 11px; letter-spacing: 0.24em; color: #8d8676; }
 .lobby-settings em { font-size: 13px; color: #8d8676; }
 .lobby-settings .num { min-width: 2ch; text-align: center; color: #f3ece0; }
 .chip { all: unset; cursor: pointer; padding: 3px 9px; font-size: 13px; letter-spacing: 0.08em; color: #a39c8c; border: 1px solid #3d3631; background: rgba(0, 0, 0, 0.45); }

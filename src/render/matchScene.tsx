@@ -40,6 +40,7 @@ import { WireVeil } from './wires';
 import { MORTE_SECS, podePular } from './carniceiro/morte';
 import { ZMORTE_SECS, ZM_DIST, ZM_ROSTO, ZM_PEITO, zmAnim, zmErgue, zmArames, zmEscuro, zmEventos, zmOlhar } from './zeladorMorte';
 import type { PesKind } from '../sim/zelador';
+import { bandaNaDificuldade } from '../sim/dificuldade';
 import { SonhadorHud, PesadeloHud, ResultScreen, followSkill, type LocalSkill } from '../matchHud';
 
 const FOG = 0x101417, FACE = new THREE.Vector3(), HAND = new THREE.Vector3();
@@ -329,6 +330,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
       }
       if (any) { band = terrorBand(near, chase); tension = Math.max(0, Math.min(1, 1 - near / 30)); }
     }
+    band = bandaNaDificuldade(band, session.dificuldade);   // the Pesadelo: only the chase is heard
     audio.terror(band, band !== null && kindOf(who) === 'zelador' ? MUSICA : undefined);
     (window as unknown as Record<string, unknown>).__terror = band;
 
