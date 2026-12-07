@@ -48,6 +48,8 @@ export class CameraRig {
    * `face`, and is then raised on the blade (`lift` 0..1), head hanging, looking down at him.
    */
   impale(t: number, face: { x: number; y: number; z: number }, lift: number) { this.kill(t, face); this.hang = Math.max(0, Math.min(1, lift)); }
+  /** The kill scene is over (a dreamer in the match gets up again): the view is their own again. */
+  endKill() { this.killT = null; this.hang = null; this.aimYaw = sp(); this.aimPitch = sp(); this.back = sp(); this.bx = 0; this.bz = -1; this.kPitch = sp(); this.kYaw = sp(); this.kRoll = sp(); this.kFov = sp(); this.trauma = 0; }
   /** A stab lands: the view jerks, one side then the other. */
   jolt() { this.joltSide = -this.joltSide; this.kPitch.v += 1.1; this.kRoll.v += 1.6 * this.joltSide; this.kFov.v -= 30; this.shake(0.3); }
 

@@ -1,4 +1,7 @@
 import type { SnapPlayer, WorldState } from '../sim/match';
+import type { PesKind } from '../sim/zelador';
+import { pesHidden } from '../terror';
+import { MORTE_ALCANCE } from './carniceiro/morte';
 import type { MState } from '../sim/monster';
 import { SCRATCH_LIFE, AIM_CONE } from '../sim/mrules';
 import { H } from '../sim/map';
@@ -87,4 +90,19 @@ export function tagShown(pes: SnapPlayer['pes'] | undefined, mySide: 'sonhador' 
   const w = pes?.power;
   if (mySide === 'pesadelo' || !w) return true;
   return !(w.mode === 'teleporte' || w.mode === 'armario' || w.mode === 'saindo' || w.stealth > 0);
+}
+
+/**
+ * Who killed a dreamer, for the kill scene on their screen (carniceiro/morte.ts, zeladorMorte.ts): the nearest
+ * nightmare within MORTE_ALCANCE of where they fell, on that floor and out of its power. Null (a plain fall) for the
+ * Zelador's wire from afar, a Retorcido, or a locker capture (that one has its own scene).
+ */
+export function quemMatou(at: { x: number; y: number; z: number }, players: SnapPlayer[]): { id: string; kind: PesKind } | null {
+  let best: { id: string; kind: PesKind } | null = null, bd = MORTE_ALCANCE;
+  for (const p of players) {
+    if (!p.pes || pesHidden(p.pes) || Math.abs(p.y - at.y) > 1.5) continue;
+    const d = Math.hypot(p.x - at.x, p.z - at.z);
+    if (d <= bd) { bd = d; best = { id: p.id, kind: p.pes.kind ?? 'carniceiro' }; }
+  }
+  return best;
 }

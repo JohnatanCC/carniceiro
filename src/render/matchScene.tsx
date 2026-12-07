@@ -26,13 +26,23 @@ import { ShotgunView } from './shotgun';
 import { wrapAngle } from './anim';
 import { nameSprite, standInColor, standInGeometry, STAND_IN_H } from './stand-in';
 import { MatchMarks } from './matchMarks';
-import { pesAnim, spectateTarget, aimLocker, lockerMarks, tagShown } from './matchLook';
+import { pesAnim, spectateTarget, aimLocker, lockerMarks, tagShown, quemMatou } from './matchLook';
 import { MenuList } from '../menuList';
 import { Nav } from '../sim/nav';
 import { terrorBand, isChase, pesHidden } from '../terror';
+import { ScreenPass } from './ps2';
+import { ScreenFx } from './screenFx';
+import { FogView } from './fogView';
+import { Flicker } from './flicker';
+import { WireVeil } from './wires';
+import { MORTE_SECS, podePular } from './carniceiro/morte';
+import { ZMORTE_SECS, ZM_DIST, ZM_ROSTO, ZM_PEITO, zmAnim, zmErgue, zmArames, zmEscuro, zmEventos, zmOlhar } from './zeladorMorte';
+import type { PesKind } from '../sim/zelador';
 import { SonhadorHud, PesadeloHud, ResultScreen, followSkill, type LocalSkill } from '../matchHud';
 
-const FOG = 0x101417;
+const FOG = 0x101417, FACE = new THREE.Vector3(), HAND = new THREE.Vector3();
+/** this dreamer's kill scene, as in the game alone: who killed them, seconds in, and where the Zelador stands for his */
+interface Kill { id: string; kind: PesKind; t: number; skip: boolean; z: { x: number; z: number; yaw: number } | null }
 interface Props { session: Session; controls: Controls; audio: AudioEngine }
 interface Other { id: string; group: THREE.Group; tag: THREE.Sprite; mv?: MonsterView; m?: MonsterLike; /** O Zelador, in place of the Carniceiro */ zv?: ZeladorView; zm?: ZeladorLike }
 interface Rig {
@@ -41,6 +51,8 @@ interface Rig {
   /** a black veil before the eyes: the locker view darkens the world, a teleport fades out and in */
   shade: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; fade: number; power: PowerSnap | null;
   /** the school's enemies, drawn from the world's lists (made when the first list arrives) */
+  /** the screen as in the game alone: the effects pass (blood, heartbeat, PS2), the drifting fog, the flashlight that shakes with fear, the Zelador's wire over the eyes */
+  screen: ScreenPass; fx: ScreenFx; fog: FogView; flick: Flicker; veil: WireVeil; kill: Kill | null;
   foes: { tex: ReturnType<typeof makeTextures>; tl: Twisted[]; hl: Hand[]; tw: TwistedView | null; hv: HandsView | null; viewer: { x: number; y: number; z: number } };
 }
 const _dir = new THREE.Vector3();
@@ -65,8 +77,10 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     const hemi = new THREE.HemisphereLight(0x8090a8, 0x201814, 0.35);
     const shade = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false }));
     shade.position.z = -0.1; shade.renderOrder = 5; shade.visible = false;
-    camera.add(spot, spot.target, near, gun.group, shade);
-    scene.add(world.group, dyn.group, marks.group, wires.group, camera, hemi);
+    const fog = new FogView(map, world.light, tex), veil = new WireVeil();
+    camera.add(spot, spot.target, near, gun.group, shade, veil.group);
+    scene.add(world.group, dyn.group, marks.group, wires.group, fog.group, camera, hemi);
+    gl.localClippingEnabled = true;
     const geo = standInGeometry(), people = new THREE.Group(); scene.add(people);
     const others = new Map<string, Other>();
     const make = (id: string): Other => {
@@ -90,9 +104,14 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     controls.yaw = session.view().me.yaw; controls.pitch = 0;
     void audio.init(); audio.resume();
     if (session.roster.some((x) => x.side === 'pesadelo' && x.kind === 'zelador')) audio.warm(MUSICA);
-    rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, wires, gun, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0, shade, fade: 0, power: null, foes: { tex, tl: [], hl: [], tw: null, hv: null, viewer: { x: 0, y: 0, z: 0 } } };
-    Object.assign(window, { __net: session, __controls: controls }); // for checking by hand in the console, like __dbg
+    rig.current = { cam: new CameraRig(), others, make, spot, dyn, fake, marks, wires, gun, nav: new Nav(map), look: { yaw: controls.yaw, pitch: 0 }, time: 0, shade, fade: 0, power: null, screen: new ScreenPass(), fx: new ScreenFx(), fog, flick: new Flicker(), veil, kill: null, foes: { tex, tl: [], hl: [], tw: null, hv: null, viewer: { x: 0, y: 0, z: 0 } } };
+    Object.assign(window, { __net: session, __controls: controls, __mrig: rig }); // for checking by hand in the console, like __dbg
+    // any key or click skips the kill scene, once the scream is over
+    const skip = (e: Event) => { const k = rig.current?.kill; if (k && !(e as KeyboardEvent).repeat && podePular(k.t)) k.skip = true; };
+    window.addEventListener('keydown', skip); window.addEventListener('pointerdown', skip);
     return () => {
+      window.removeEventListener('keydown', skip); window.removeEventListener('pointerdown', skip);
+      scene.remove(fog.group); camera.remove(veil.group); veil.dispose(); rig.current?.screen.dispose();
       scene.remove(world.group, dyn.group, marks.group, wires.group, camera, hemi, people); wires.dispose(); controls.sens = 1; camera.remove(spot, spot.target, near, gun.group, shade); shade.geometry.dispose(); shade.material.dispose();
       for (const o of others.values()) { o.mv?.dispose(); o.zv?.dispose(); o.tag.material.map?.dispose(); o.tag.material.dispose(); o.group.traverse((x) => { if (x instanceof THREE.Mesh && x.geometry === geo) (x.material as THREE.Material).dispose(); }); }
       geo.dispose(); world.dispose(); dyn.dispose(); marks.dispose(); gun.dispose(); Object.values(tex).forEach((t) => t.dispose());
@@ -101,7 +120,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
       if (f?.hv) { scene.remove(f.hv.group); f.hv.dispose(); }
       audio.stopAllLoops(); audio.terror(null); rig.current = null;
     };
-  }, [session, scene, camera, controls, audio]);
+  }, [session, scene, camera, gl, controls, audio]);
 
   useFrame((_, delta) => {
     const r = rig.current; if (!r || (session.phase !== 'partida' && session.phase !== 'resultado')) return;
@@ -124,6 +143,11 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     controls.sens = playing && mine?.pes?.wire?.down ? DRAG_SENS : 1;
     const state = new Map(v.players.map((p) => [p.id, p]));
     r.time += dt;
+    // this dreamer's kill scene runs its course (or is skipped), then they watch the others as before
+    const k = r.kill, killing = !!k && !k.skip && k.t < (k.kind === 'zelador' ? ZMORTE_SECS : MORTE_SECS) && v.others.has(k.id);
+    if (k && !killing) { r.cam.endKill(); r.kill = null; }
+    const kt0 = k?.t ?? 0; if (k && killing) k.t += dt;
+    const fell = mine?.son?.corpse ?? me;
 
     // the others: a stand-in for a dreamer (gone while down or out), the Carniceiro for a nightmare
     let breaker: { x: number; y: number; z: number } | null = null, inside: PowerSnap | null = null;
@@ -131,10 +155,14 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
       const o = r.others.get(id) ?? r.make(id), st = state.get(id);
       o.group.position.set(p.x, p.y, p.z);
       if (o.zv && o.zm) {
-        Object.assign(o.zm, { x: p.x, y: p.y, z: p.z, yaw: p.yaw + Math.PI, anim: zelAnim(st?.pes, p.moving) });
+        if (killing && k!.id === id && k!.z) {
+          // his kill, on this dreamer's screen alone: square in front of them, the fist for the eyes, the blade for the chest
+          const ey = camera.position.y;
+          Object.assign(o.zm, { x: k!.z.x, y: fell.y, z: k!.z.z, yaw: k!.z.yaw, anim: zmAnim(k!.t), alvo: { rosto: { x: fell.x, y: ey - ZM_ROSTO, z: fell.z }, peito: { x: fell.x, y: ey - ZM_PEITO, z: fell.z } } });
+        } else Object.assign(o.zm, { x: p.x, y: p.y, z: p.z, yaw: p.yaw + Math.PI, anim: zelAnim(st?.pes, p.moving), alvo: undefined });
         if (st?.pes?.breaking) breaker = p;
-        o.zv.update(dt, o.zm);
-        o.group.position.set(0, 0, 0); o.tag.position.set(p.x, p.y + 3, p.z); o.tag.visible = tagShown(st?.pes, mySide);
+        o.group.position.set(0, 0, 0); o.zv.update(dt, o.zm);
+        o.tag.position.set(p.x, p.y + 3, p.z); o.tag.visible = tagShown(st?.pes, mySide) && !(killing && k!.id === id);
         // no footsteps: his breath, and the blade grinding the floor while he drags it
         const at: [number, number, number] = [p.x, p.y + 1.9, p.z];
         if (playing) { audio.loop('resp' + id, 'zelResp', at, 1); audio.moveLoop('resp' + id, at); } else audio.stopLoop('resp' + id);
@@ -145,8 +173,9 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         if (st?.pes?.breaking) breaker = p;
         const w = st?.pes?.power;
         if (w && (w.mode === 'armario' || w.mode === 'saindo')) inside = w;
-        o.m.t += dt; o.mv.update(dt, o.m, camera);
-        o.group.position.set(0, 0, 0); o.tag.position.set(p.x, p.y + 3, p.z); o.tag.visible = tagShown(st?.pes, mySide);
+        // he places himself (inner, in world terms): his group stays at the origin, or his kill scene, placed from the camera, would be off by where he stands
+        o.group.position.set(0, 0, 0); o.m.t += dt; o.mv.update(dt, o.m, camera, killing && k!.id === id);   // his kill plays at this dreamer's camera
+        o.tag.position.set(p.x, p.y + 3, p.z); o.tag.visible = tagShown(st?.pes, mySide) && !(killing && k!.id === id);
       } else {
         o.group.rotation.y = p.yaw;
         o.group.visible = !st?.son || (st.son.life === 'vivo' && !st.son.hide);
@@ -185,10 +214,22 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         case 'palletHit': case 'stun': if (kindOf(e.kind) === 'zelador') audio.play('zelGolpe', pos(e, 1.8), 1.0, 0.6); else audio.play('roar1', pos(e, 1.8), 1.0); break;
         case 'hit':
           if (state.get(e.kind ?? '')?.son?.caught) audio.play('roar1', pos(e, 1.8), 1.0, rnd(0.9, 1.1));
-          if (mineE(e)) { audio.play('hit', null, 1); r.cam.shake(0.7); }
+          if (mineE(e)) { audio.play('hit', null, 1); r.cam.shake(0.7); r.fx.hit(); }
           else audio.play('hit', pos(e), 0.9);
           break;
-        case 'death': if (mineE(e)) { audio.play('jumpscare', null, 1.2); r.cam.shake(0.9); } else audio.play('scream2', pos(e), 1.1); break;
+        case 'death': if (mineE(e)) {
+          audio.play('jumpscare', null, 1.2); r.cam.shake(0.9); r.fx.hit();
+          // killed by a nightmare within reach (where the host has him now, not the eased view of him): their scene, as in the game alone (a locker capture has its own)
+          const who = e.x === undefined ? null : quemMatou({ x: e.x, y: e.y ?? me.y, z: e.z ?? me.z }, v.players);
+          if (who) {
+            let z: Kill['z'] = null;
+            if (who.kind === 'zelador') {
+              const o = v.others.get(who.id)!, dx = o.x - e.x!, dz = o.z - (e.z ?? 0), h = Math.hypot(dx, dz), ux = h > 0.05 ? dx / h : -Math.sin(controls.yaw), uz = h > 0.05 ? dz / h : -Math.cos(controls.yaw);
+              z = { x: e.x! + ux * ZM_DIST, z: (e.z ?? 0) + uz * ZM_DIST, yaw: Math.atan2(-ux, -uz) };
+            }
+            r.kill = { ...who, t: 0, skip: false, z };
+          }
+        } else audio.play('scream2', pos(e), 1.1); break;
         case 'respawn': if (mineE(e)) audio.play('skill_good', null, 0.8); break;
         case 'palletDrop': audio.play('pallet_drop', pos(e), 1.3); r.cam.shake(nearMe(e, 8) * 0.35); break;
         case 'palletBreak': audio.play('pallet_break', pos(e), 1.3); r.cam.shake(nearMe(e, 10) * 0.45); break;
@@ -271,7 +312,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     r.shade.visible = r.shade.material.opacity > 0.01;
 
     // the terror radius: a living dreamer hears the nearest nightmare (the chase when it runs at them in sight)
-    let band: number | null = null, who: string | undefined;
+    let band: number | null = null, who: string | undefined, tension = 0;
     if (playing && mine?.son?.life === 'vivo') {
       let near = Infinity, chase = false, any = false;
       for (const p of v.players) if (p.pes && !pesHidden(p.pes)) {
@@ -280,7 +321,7 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
         any = true; if (d < near) { near = d; who = p.id; }
         if (isChase({ ...p, x: o.x, y: o.y, z: o.z }, me, seen)) chase = true;
       }
-      if (any) band = terrorBand(near, chase);
+      if (any) { band = terrorBand(near, chase); tension = Math.max(0, Math.min(1, 1 - near / 30)); }
     }
     audio.terror(band, band !== null && kindOf(who) === 'zelador' ? MUSICA : undefined);
     (window as unknown as Record<string, unknown>).__terror = band;
@@ -289,10 +330,38 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     const s = mine?.son, alive = !s || s.life === 'vivo';
     const cam = camera as THREE.PerspectiveCamera;
     let fx = -Math.sin(controls.yaw), fz = -Math.cos(controls.yaw);
-    if (alive) {
+    const kc = r.kill;
+    // from the frame of the death itself (the scene starts there, at the dreamer's own eyes: he is placed from them)
+    if (kc && (killing || kc.t === 0)) {
+      // the kill scene: the view held on the killer's face (the Carniceiro's scream, the fall; the Zelador's fist, the blade, the lift)
+      const o = r.others.get(kc.id);
+      if (kc.kind === 'zelador' && o?.zv) {
+        o.zv.bonePos('cabeca', FACE).setY(FACE.y + 0.12); FACE.y += (o.zv.bonePos('mao_dir', HAND).y - FACE.y) * zmOlhar(kc.t);
+        r.cam.impale(kc.t, FACE, zmErgue(kc.t));
+        for (const ev of zmEventos(kt0, kc.t)) {
+          if (ev === 'soco') { audio.play('hit', null, 1); audio.play('baque', null, 0.7, 1.3); r.cam.hit(kc.z!.x, kc.z!.z); r.fx.hit(); }
+          else if (ev === 'finca') { audio.play('golpe', null, 1.1, 0.85); audio.play('zelGolpe', null, 0.9); r.cam.jolt(); r.cam.shake(0.5); r.fx.hit(); }
+          else if (ev === 'ergue') audio.play('zelGolpe', null, 0.8, 0.6);
+          else { audio.play('arameSobe', null, 0.7, rnd(0.8, 1.2)); audio.play('arame', null, 0.5, rnd(0.8, 1.1)); }
+        }
+      } else if (o?.mv) {
+        r.cam.kill(o.mv.deathT, o.mv.rig.bonePos('cabeca_topo', FACE));
+        const at = (s0: number) => kt0 < s0 && kc.t >= s0;
+        if (at(0.9)) { audio.play('baque', null, 1.2); r.cam.shake(0.6); }
+        if (at(1.6)) audio.play('tesoura', null, 0.9);
+        if (at(2.05)) audio.play('tesoura', null, 0.8, 1.15);
+        for (let i = 0; i < o.mv.golpesAgora.length; i++) { if (i < 2) audio.play('golpe', null, 1, rnd(0.85, 1.15)); r.cam.jolt(); r.fx.hit(); }
+      }
+      controls.pitch *= Math.max(0, 1 - dt * 6);
+      const c = r.cam.update(dt, { x: fell.x, y: fell.y, z: fell.z, yaw: controls.yaw, pitch: controls.pitch, moving: false, running: false, sneaking: false, vault: null, held: false, dead: true, hp: 0, maxHp: MAX_HP, tension: 1 });
+      camera.rotation.order = 'YXZ';
+      camera.rotation.set(controls.pitch + c.pitch, controls.yaw + c.yaw, c.roll);
+      camera.position.set(c.x, c.y, c.z);
+      if (Math.abs(cam.fov - c.fov) > 0.01) { cam.fov = c.fov; cam.updateProjectionMatrix(); }
+    } else if (alive) {
       const vault = me.vault ? Math.min(1, me.vault.t / me.vault.dur) : null;
       const hp = s ? (s.hp / SON_HP) * MAX_HP : MAX_HP;
-      const c = r.cam.update(dt, { x: me.x, y: me.y, z: me.z, yaw: controls.yaw, pitch: controls.pitch, moving: me.moving, running: me.running, sneaking: me.sneaking, vault, held: !!s?.held, dead: false, hp, maxHp: MAX_HP, tension: 0 });
+      const c = r.cam.update(dt, { x: me.x, y: me.y, z: me.z, yaw: controls.yaw, pitch: controls.pitch, moving: me.moving, running: me.running, sneaking: me.sneaking, vault, held: !!s?.held, dead: false, hp, maxHp: MAX_HP, tension });
       camera.rotation.order = 'YXZ';
       camera.rotation.set(controls.pitch + c.pitch, controls.yaw + c.yaw, c.roll);
       camera.position.set(c.x, c.y, c.z);
@@ -316,11 +385,16 @@ function Match({ session, controls, audio, pick, skill, aim }: Props & { pick: R
     r.look.yaw = controls.yaw; r.look.pitch = controls.pitch;
     if (s) r.gun.update(dt, { loaded: s.loaded, reserve: s.reserve, reloading: s.reloading, cooldown: 0 }, me.moving, me.running, alive && !me.vault && playing && !s.hide && !s.caught, turn);
     else r.gun.update(dt, { loaded: 0, reserve: 0, reloading: 0, cooldown: 0 }, false, false, false);
-    r.spot.intensity = controls.flashlight && alive ? 34 : 0;
+    r.spot.intensity = controls.flashlight && alive ? 34 * r.flick.step(dt, tension) : 0;
     r.dyn.update(dt, camera);
     const cp = Math.cos(controls.pitch);
     audio.setListener([camera.position.x, camera.position.y, camera.position.z], [fx * cp, Math.sin(controls.pitch), fz * cp]);
-    gl.render(scene, camera);
+    // the screen as in the game alone: hurt, fear and the heartbeat, the kill scene's red and its cut to black, the PS2 filter
+    const zk = killing && k!.kind === 'zelador';
+    const sfx = r.fx.update(dt, { hp: alive && s ? (s.hp / SON_HP) * MAX_HP : MAX_HP, maxHp: MAX_HP, tension: alive ? tension : 0, dead: killing, held: alive && !!s?.held, kill: killing ? k!.t : undefined, dim: zk ? zmEscuro(k!.t) : 0 });
+    r.veil.update(zk ? zmArames(k!.t) : 0, cam.aspect, cam.fov);
+    _dir.set(fx, 0, fz); r.fog.update(dt, camera, alive ? me.y : camera.position.y - 1.6, controls.flashlight && alive, _dir);
+    r.screen.render(gl, scene, camera, controls.ps2, sfx, r.time);
   }, 1);
   return null;
 }

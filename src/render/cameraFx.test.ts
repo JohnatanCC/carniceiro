@@ -137,4 +137,13 @@ describe('CameraRig', () => {
     while (t < 6) step();
     expect(Math.abs(o.pitch - calm.pitch)).toBeLessThan(0.05);
   });
+  it('depois da cena de morte (endKill), quem renasce olha para a frente de novo, de pé e no lugar', () => {
+    const rig = new CameraRig(), face = { x: 0, y: 2.4, z: -0.8 };
+    for (let t = 0; t < 4; t += DT) { rig.kill(t, face); rig.update(DT, base({ dead: true })); }
+    rig.endKill();
+    let o = rig.update(DT, base());
+    for (let t = 0; t < 2; t += DT) o = rig.update(DT, base());
+    expect(Math.abs(o.pitch)).toBeLessThan(0.03); expect(Math.abs(o.yaw)).toBeLessThan(0.03);
+    expect(Math.abs(o.x) + Math.abs(o.z)).toBeLessThan(0.05); expect(Math.abs(o.y - 1.62)).toBeLessThan(0.05);
+  });
 });

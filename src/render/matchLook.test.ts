@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { spectateTarget, aurasFor, pesAnim, scratchAlpha, aimLocker, lockerMarks, tagShown } from './matchLook';
+import { spectateTarget, aurasFor, pesAnim, scratchAlpha, aimLocker, lockerMarks, tagShown, quemMatou } from './matchLook';
 import type { SnapPlayer, WorldState } from '../sim/match';
 import { SCRATCH_LIFE } from '../sim/mrules';
 
@@ -118,5 +118,22 @@ describe('tagShown', () => {
     expect(tagShown(P('livre', 2), 'sonhador')).toBe(false);
     expect(tagShown(P('livre'), 'sonhador')).toBe(true); expect(tagShown(P('matando'), 'sonhador')).toBe(true);
     expect(tagShown(P('armario'), 'pesadelo')).toBe(true); expect(tagShown(undefined, 'sonhador')).toBe(true);
+  });
+});
+
+describe('quemMatou: a cena de morte de quem caiu', () => {
+  const at = (p: SnapPlayer, x: number, z: number, extra: Partial<SnapPlayer> = {}): SnapPlayer => ({ ...p, x, z, ...extra });
+  const zel = (id: string) => { const p = pes(id); return { ...p, pes: { ...p.pes!, kind: 'zelador' as const } }; };
+  it('o pesadelo ao alcance (2,5 m) de onde o sonhador caiu, o mais perto', () => {
+    expect(quemMatou({ x: 0, y: 0, z: 0 }, [son('s', 'morto'), at(pes('a'), 2, 0), at(pes('b'), 1, 0)])).toEqual({ id: 'b', kind: 'carniceiro' });
+    expect(quemMatou({ x: 0, y: 0, z: 0 }, [at(zel('z'), 0, 1.5)])).toEqual({ id: 'z', kind: 'zelador' });
+  });
+  it('ninguém ao alcance, noutro andar, ou no poder (armário, teleporte, matando no armário): queda simples', () => {
+    expect(quemMatou({ x: 0, y: 0, z: 0 }, [at(pes('a'), 4, 0)])).toBeNull();
+    expect(quemMatou({ x: 0, y: 0, z: 0 }, [at(pes('a'), 1, 0, { y: 3 })])).toBeNull();
+    for (const mode of ['armario', 'teleporte', 'matando'] as const) {
+      const p = at(pes('a'), 1, 0); p.pes = { ...p.pes!, power: { ...FREE, mode } };
+      expect(quemMatou({ x: 0, y: 0, z: 0 }, [p])).toBeNull();
+    }
   });
 });
